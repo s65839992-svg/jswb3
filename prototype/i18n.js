@@ -75,3 +75,17 @@ for(const [zh,en] of Object.entries({
  '最多 10 张图片，每张不超过 5 MB':'Upload up to 10 images, no larger than 5 MB each.',
  '放款后的质保投诉可提交平台处理。':'Submit a warranty issue for platform review.','交付超期退款':'Late delivery refund'
 })) english.set(zh,en);
+for(const [zh,en] of Object.entries({
+ '交易对方联系方式':'Counterparty contact','该旧挂单未填写联系方式。':'This older listing has no contact information.',
+ '官方客服':'Official support','平台客服联系方式':'Platform support contacts','暂无平台客服配置。':'No platform support contacts have been configured.',
+ '联系方式渠道':'Contact channel','联系方式':'Contact details','交易对方仅凭此联系方式与你咨询沟通，请认真填写。':'The other party will use this contact information to reach you. Please enter it carefully.',
+ '订单发布时间':'Listing published at','订单创建时间':'Order created at','订单支付时间':'Payment time','未支付':'Unpaid','交易对方邮箱号':'Counterparty email','对方联系方式':'Counterparty contact',
+ '买家邮箱号':'Buyer email','商家邮箱号':'Seller email','核销状态筛查':'Filter by reconciliation status',
+ '一键联系':'Contact now','新增客服':'Add support agent','按客服分组保存，可为同一位客服配置多个渠道。':'Group contact channels by support agent.',
+ '管理后台登录':'Admin sign-in','管理员须同时验证用户名、密码和 Google 验证器动态码。':'Administrators must provide their username, password, and Google Authenticator code.',
+ '登录管理后台':'Sign in to admin','Google 验证器动态码':'Google Authenticator code','设置 Google 验证器':'Set up Google Authenticator','设置密码':'Set password',
+ '原型使用演示动态码，不会绑定真实验证器。':'This prototype uses a demo code and does not enroll a real authenticator.','已完成演示绑定。':'Demo enrollment complete.',
+ '管理员凭证不匹配':'Administrator credentials do not match.','管理员用户名必须唯一':'Administrator usernames must be unique.',
+ '请输入正确的演示绑定码':'Enter the valid demo enrollment code.','退出后台':'Sign out of admin','系统':'System','请填写联系方式':'Enter the contact details.',
+ '留空保留现有密码':'Leave blank to keep the current password','演示绑定码 654321':'Demo enrollment code: 654321'
+})) english.set(zh,en);

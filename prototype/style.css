@@ -10,3 +10,9 @@
 .record-summary dd{margin:0;overflow-wrap:anywhere}
 .permissions{max-height:none}
 @media(max-width:680px){.record-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.support-panel{border-color:#89ac94;background:#f0f7ee}
+.support-panel h2{margin:0}
+.support-group{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.contact-line{margin-top:6px;overflow-wrap:anywhere}
+.contact-editor{margin:0;padding:12px;min-width:0;border:1px solid var(--line);border-radius:9px}
+.contact-editor legend{font-weight:700;padding:0 5px}
