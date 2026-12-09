@@ -1,0 +1,453 @@
+const app = document.querySelector('#app');
+const money = n => Number(n).toFixed(2);
+const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const demo = {
+  market:[
+    {id:'m1',name:'效率工具 · iOS 白包',type:'上架应用',platform:'App Store',price:500,term:'48 小时',seller:'北岸应用工作室',note:'支持 H5 链接更换、状态栏颜色调整与 AD 埋点。质保 14 天。',icon:'A'},
+    {id:'m2',name:'Google Play 上架服务',type:'上架服务',platform:'Google Play',price:360,term:'7 天',seller:'远山开发团队',note:'支持定制应用名称、Logo、简介和展示图。交付包含提交记录。',icon:'G'},
+    {id:'m3',name:'企业开发者账号',type:'开发者账号',platform:'App Store',price:820,term:'72 小时',seller:'海盐数字',note:'交付内容及适用条件以双方确认的交易条款为准。',icon:'ID'},
+    {id:'m4',name:'生活实用 · Android 功能包',type:'上架应用',platform:'Google Play',price:420,term:'72 小时',seller:'北岸应用工作室',note:'支持内部与外部跳转、AF 埋点。',icon:'P'},
+    {id:'m5',name:'iOS 白包上架协作',type:'上架服务',platform:'App Store',price:680,term:'10 天',seller:'海盐数字',note:'服务范围包括上架材料协作和交付凭证。',icon:'S'},
+    {id:'m6',name:'带功能包账号',type:'开发者账号',platform:'Google Play',price:950,term:'96 小时',seller:'远山开发团队',note:'交付前确认账号类型、交付范围和验收凭证。',icon:'ID'}
+  ],
+  demand:[
+    {id:'d1',name:'求购 iOS 工具类白包',type:'求购应用',platform:'App Store',low:300,high:500,term:'72 小时',seller:'需求方 · Lin',note:'支持更换 H5 链接与 AD 埋点，希望覆盖日韩及东南亚。',icon:'求'},
+    {id:'d2',name:'求购企业开发者账号',type:'求购账号',platform:'Google Play',low:500,high:900,term:'96 小时',seller:'需求方 · Mint',note:'企业注册类型，交付范围与期限由双方确认。',icon:'企'},
+    {id:'d3',name:'求购生活工具功能包',type:'求购应用',platform:'Google Play',low:260,high:460,term:'48 小时',seller:'需求方 · Chen',note:'需要外部跳转能力，支持 AF 埋点。',icon:'求'}
+  ],
+  orders:[],
+  cases:[{id:'C-082',order:'O-1204',title:'交付超期退款',status:'待裁决',reason:'商家未在约定交付期内提交交付证明。',contact:'buyer@example.test',paid:549.50}],
+  ledger:[{id:'X-041',type:'归属不明',chain:'TRC20',amount:549.50,note:'相同地址及金额对应旧订单与新订单。',status:'待核对'},{id:'X-042',type:'迟付',chain:'BEP20',amount:529.50,note:'链上入块时间超过付款截止。',status:'待核对'},{id:'X-043',type:'少付',chain:'TRC20',amount:359,note:'实收金额小于应付金额。',status:'待核对'},{id:'X-044',type:'多付',chain:'BEP20',amount:555,note:'实收金额大于应付金额。',status:'待核对'},{id:'X-045',type:'重复付款',chain:'TRC20',amount:549.50,note:'订单已有一条成功核销记录。',status:'待核对'}],
+  transfers:[{id:'W-027',amount:20,chain:'TRC20',address:'原型收款地址',status:'广播结果待核查',note:'原交易状态未返回，继续预留 20.00 USDT。'}],
+  users:[{id:'U-109',name:'Lin',role:'普通用户',status:'正常'},{id:'U-221',name:'北岸应用工作室',role:'商家',status:'正常'},{id:'U-338',name:'海盐数字',role:'商家',status:'冻结'}],
+  words:['站外收款','保证过审'],
+  links:[{name:'jsweb3.dev',url:'https://jsweb3.dev'}],
+  contacts:{QQ:'80000000',微信:'JSwb3Demo',邮箱:'support@jswb3.example',Telegram:'@jswb3_support_demo',WhatsApp:'+00 000 0000'},
+  audit:[],
+  free:100
+};
+let state;
+try { state = JSON.parse(localStorage.getItem('jswb3-prototype-v1')) || structuredClone(demo); } catch { state = structuredClone(demo); }
+const previousDefaultLink = state.links.find(item => item.name === 'jsweb3.com' && item.url === 'https://jsweb3.com');
+if (previousDefaultLink) {
+  Object.assign(previousDefaultLink, demo.links[0]);
+  try { save(); } catch {}
+}
+const sample = (id,title,status,more={}) => ({id,title,status,type:'商品订单',price:500,fee:50,side:'买家',discount:.5,chain:'TRC20',term:'48 小时',...more});
+const samples = {
+  'O-1201':sample('O-1201','效率工具 · iOS 白包','待付款'),
+  'O-1202':sample('O-1202','求购 iOS 工具类白包','待报价',{type:'需求订单',price:550,fee:55}),
+  'O-1203':sample('O-1203','Google Play 上架担保','待对方确认',{type:'担保订单',price:500,fee:30,term:'7 天',terms:'交付上架信息、提交记录与验收材料。'}),
+  'O-1204':sample('O-1204','效率工具 · iOS 白包','仲裁中'),
+  'O-1205':sample('O-1205','iOS 白包上架协作','待验收',{proof:'提交记录、交付清单与验收说明'}),
+  'O-1206':sample('O-1206','效率工具 · iOS 白包','待链上确认'),
+  'O-1207':sample('O-1207','Google Play 上架服务','履约中',{price:360,fee:36,term:'7 天'})
+};
+function save(){localStorage.setItem('jswb3-prototype-v1',JSON.stringify(state));}
+function route(path){location.hash = path;}
+function flash(msg){
+  const t=document.querySelector('#toast');
+  t.textContent=msg;t.style.display='block';
+  clearTimeout(flash.timeout);flash.timeout=setTimeout(()=>t.style.display='none',2700);
+}
+function audit(message){state.audit.unshift({message,time:new Date().toLocaleString('zh-CN')});}
+function link(path,label,cl=''){return `<a href="#${path}" class="${cl}">${label}</a>`;}
+const btn=(label,action,cl='')=>`<button type="button" data-act="${safe(action)}" class="${cl}">${label}</button>`;
+const pill=(x)=>`<span class="badge ${/待|异常|冻结|仲裁|预留/.test(x)?'warn':''}">${safe(x)}</span>`;
+const brand = (path = '/', onDark = false) => link(
+  path,
+  `<span class="mark"><img src="logo-${onDark ? 'light' : 'dark'}.png" alt="" width="56" height="38"></span> JSwb3`,
+  'brand'
+);
+const notice=()=>`<div class="notice"><strong>交易安全提示</strong><br>如果未经平台下单完成交易，私底下交易将失去所有售后保障和合法权益，所有风险由用户本身承担。</div>`;
+const title=(heading,desc='',controls='')=>`<div class="pagehead"><div><h1>${heading}</h1>${desc?`<p class="muted">${desc}</p>`:''}</div>${controls}</div>`;
+const panel=(heading,body)=>`<section class="panel">${heading?`<h2>${heading}</h2>`:''}${body}</section>`;
+const rows=(kv)=>`<div class="rows">${kv.map(([k,v])=>`<div><span class="muted">${k}</span><b>${v}</b></div>`).join('')}</div>`;
+const back=(path,label='返回')=>link(path,'← '+label,'back');
+const options=(items,selected)=>items.map(x=>`<option ${x===selected?'selected':''}>${safe(x)}</option>`).join('');
+const field=(label,name,attr='',type='text')=>`<label>${label}<input name="${name}" type="${type}" ${attr}></label>`;
+const select=(label,name,values,sel)=>`<label>${label}<select name="${name}">${options(values,sel)}</select></label>`;
+const area=(label,name,attr='')=>`<label class="full">${label}<textarea name="${name}" ${attr}></textarea></label>`;
+const checks=(values,name)=>`<div class="checks">${values.map(x=>`<label class="checkrow"><input type="checkbox" name="${name}" value="${safe(x)}"><span>${safe(x)}</span></label>`).join('')}</div>`;
+const form=(action,body,label,id='')=>`<form class="stack" data-form="${action}" data-id="${id}"><div class="fields">${body}</div><div class="actions"><button class="primary">${label}</button></div></form>`;
+const mainNav=[['/','首页'],['/market','商品市场'],['/demand','需求大厅'],['/escrow','担保交易'],['/orders','我的订单'],['/wallet','资金中心']];
+const adminNav=[['/admin','工作台'],['/admin/users','用户与商家'],['/admin/listings','发布管理'],['/admin/orders','交易订单'],['/admin/cases','退款与仲裁'],['/admin/ledger','异常入账'],['/admin/transfers','提现处理'],['/admin/risk','敏感词'],['/admin/settings','客服与链接'],['/admin/audit','操作记录']];
+function nav(items,path){return items.map(([p,n])=>link(p,n,p===path || (p!=='/'&&p!=='/admin'&&path.startsWith(p+'/'))?'active':'')).join('');}
+function shell(path,body){
+  if(path.startsWith('/admin'))return `<div class="wrap admin"><aside class="rail">${brand('/admin', true)}<span class="eyebrow">管理后台</span>${nav(adminNav,path)}</aside><main class="adminmain"><div class="adminbar"><div>${brand('/admin')} <small>管理后台 · 演示</small></div>${link('/','返回前台','btn')}</div><nav class="adminnav" aria-label="后台导航">${nav(adminNav,path)}</nav>${body}</main></div>`;
+  return `<header class="top"><div class="top-inner">${brand()}<nav class="nav" aria-label="前台导航">${nav(mainNav,path)}</nav><div class="actions">${link('/login','登录','btn subtle')}${link('/publish','发布','btn primary')}</div></div></header><main class="wrap">${body}</main><footer class="foot"><div class="top-inner"><nav class="nav">${link('/sitemap','网站地图')}${link('/claim','认领发布')}${link('/admin','管理后台')}</nav><div class="nav">${state.links.filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a href="${safe(x.url)}" target="_blank" rel="noopener">${safe(x.name)} ↗</a>`).join('')}</div><small>交互原型 · 请勿转账</small></div></footer>`;
+}
+const statusById = item => getOrders().find(o=>o.source===item.id && o.status!=='已关闭');
+function getOrders(){return [...state.orders,...Object.values(samples).filter(x=>!state.orders.some(y=>y.id===x.id))];}
+const getOrder=id=>getOrders().find(x=>x.id===id);
+const getItem=(id)=>[...state.market,...state.demand].find(x=>x.id===id);
+function itemCard(x, demand=false){
+  return `<article class="card"><div class="tile"><div class="tile-icon ${x.icon==='ID'?'gold':x.platform==='Google Play'?'blue':''}">${safe(x.icon)}</div><div><strong>${safe(x.name)}</strong><br><small>${safe(x.seller)}</small></div></div><p class="tags">${pill(x.type)} ${pill(x.platform)}</p><div class="between divider"><div><span class="deal">${demand?safe(x.low)+'–'+safe(x.high):safe(x.price)}</span> <small>USDT</small></div>${link((demand?'/demand/':'/market/')+x.id,'查看详情 →','btn')}</div></article>`;
+}
+function home(){
+ const featured=[state.market.find(x=>x.type==='上架应用'&&!x.hidden&&!statusById(x)),state.market.find(x=>x.type==='上架服务'&&!x.hidden&&!statusById(x)),state.market.find(x=>x.type==='开发者账号'&&!x.hidden&&!statusById(x))].filter(Boolean);
+ return `<section class="hero"><div><div class="eyebrow">APP STORE / GOOGLE PLAY</div><h1>应用交易与<br>需求撮合</h1><p>发现应用、上架服务和开发者资源。<br>从双方确认条款到交付验收，在线跟进每一步。</p><div class="actions">${link('/market','浏览商品 →','btn lime')}${link('/demand','查看需求','btn')}</div></div><div class="hero-art"><div class="art-card"><div class="between"><b>担保订单</b><span style="border:0;padding:0">↗</span></div><strong>529.50 <small>USDT</small></strong><span>托管支付　→　交付验收</span></div></div></section>
+ <section class="section"><div class="between"><h2>商品市场</h2>${link('/market','查看全部 →','btn subtle')}</div><div class="grid">${featured.map(x=>itemCard(x)).join('')}</div></section>
+ <section class="section"><div class="between"><h2>最新求购需求</h2>${link('/demand','进入需求大厅 →','btn subtle')}</div><div class="grid">${state.demand.filter(x=>!x.hidden&&!statusById(x)).slice(0,3).map(x=>itemCard(x,true)).join('')}</div></section>`;
+}
+function listing(demand){
+ const path=demand?'/demand':'/market';
+ const list=(demand?state.demand:state.market).filter(x=>!statusById(x)&&!x.hidden);
+ return title(demand?'需求大厅':'商品市场',demand?'浏览需求与参考预算，拍下后与买家确认成交价。':'浏览应用、上架服务与开发者资源。',link(demand?'/publish/demand-app':'/publish/app',demand?'+ 发布需求':'+ 发布商品','btn primary'))+
+ `<div class="search"><input aria-label="搜索标题" id="list-search" placeholder="搜索标题或分类" type="search"><select aria-label="筛选平台" id="list-platform">${options(['全部平台','App Store','Google Play'])}</select><select aria-label="筛选类型" id="list-type">${options(demand?['全部类型','求购应用','求购账号']:['全部类型','上架应用','上架服务','开发者账号'])}</select></div><div id="list-output" class="grid"></div>`;
+}
+function hydrateList(demand){
+ const target=document.querySelector('#list-output');
+ const draw=()=>{
+   const query=document.querySelector('#list-search').value.trim().toLowerCase();
+   const platform=document.querySelector('#list-platform').value;
+   const type=document.querySelector('#list-type').value;
+   const found=(demand?state.demand:state.market).filter(x=>!x.hidden&&!statusById(x)&&(x.name+x.type).toLowerCase().includes(query)&&(platform==='全部平台'||x.platform===platform)&&(type==='全部类型'||x.type===type));
+   target.innerHTML=found.length?found.map(x=>itemCard(x,demand)).join(''):'<div class="panel empty">没有匹配的挂单</div>';
+ };
+ document.querySelector('.search').addEventListener('input',draw);draw();
+}
+function detail(x){
+ if(!x)return title('未找到挂单');
+ const d=x.id.startsWith('d'), locked=statusById(x);
+ return back(d?'/demand':'/market',d?'需求大厅':'商品市场')+title(safe(x.name),safe(x.seller),pill(locked?'已锁定':'可交易'))+
+ `<div class="split"><div class="stack">${notice()}${panel('交易内容',`<p>${safe(x.note)}</p>`+rows([['平台',safe(x.platform)],['类型',safe(x.type)],['交付周期',safe(x.term)],['担保费','成交价的 10%'],['担保费承担方',safe(x.side||'买家')]]))}${panel('联系交易方',`<div class="actions">${btn('复制交易方联系方式','copy|merchant@example.test')}${btn('复制平台客服','copy|'+state.contacts.邮箱)}${/^\S+@\S+\.\S+$/.test(state.contacts.邮箱)?`<a class="btn" href="mailto:${safe(state.contacts.邮箱)}">联系平台客服</a>`:''}</div>`)}</div>
+ ${panel(d?'参考预算':'商品售价',`<div class="amount">${d?safe(x.low)+'–'+safe(x.high):money(x.price)}</div><p class="muted">USDT</p><p>${d?'预算供参考，最终金额由双方协商。':'拍下后锁定商品，并生成 45 分钟付款窗口。'}</p>${locked?link('/order/'+locked.id,'查看订单','btn'):btn(d?'商家拍下需求':'买家拍下商品','buy|'+x.id,'primary')}`)}</div>`;
+}
+const platform=['App Store','Google Play'];
+const classes=['金融','游戏','财务','工具','社交','娱乐','购物/电商','效率办公','健康医疗','教育','生活实用','摄影与录像','新闻资讯','出行导航','其他'];
+const features=['任意更换 H5 链接','状态栏颜色调整','内外部跳转','内部跳转','外部跳转','热更新'];
+let countryNames;
+function regions(){
+ if(!countryNames){
+  const names=new Intl.DisplayNames(['zh-CN'],{type:'region',fallback:'none'});
+  const defaults=['中国','中国香港特别行政区','中国台湾','日本','韩国','新加坡','马来西亚','美国','英国','德国','法国'];
+  const values=[];
+  for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){
+   const country=names.of(String.fromCharCode(a,b));
+   if(country && !values.includes(country) && !/未知/.test(country))values.push(country);
+  }
+  countryNames=[...new Set([...defaults,...values])].slice(0,177);
+ }
+ return countryNames;
+}
+const countries=()=>`<div class="full"><strong>上架地区（177 个选项样例）</strong><div class="actions" style="margin:6px 0">${btn('全选','regions|all')}${btn('反选','regions|invert')}${btn('清空','regions|none')}</div>${checks(regions(),'regions')}</div>`;
+const publishTypes=[['app','上架应用'],['service','上架服务'],['account','账号商品'],['demand-app','求购应用'],['demand-account','求购账号']];
+function publish(kind){
+ if(!kind)return title('发布中心','选择商品或求购需求类型。')+`<div class="grid">${publishTypes.map(([p,n])=>link('/publish/'+p,`<h3>${n}</h3><p class="muted">填写发布信息 →</p>`,'card')).join('')}</div>`;
+ const name=publishTypes.find(x=>x[0]===kind)?.[1];
+ if(!name)return publish('');
+ const demand=kind.startsWith('demand'), pkg=kind==='app'||kind==='demand-app';
+ let f=field('标题','name','required maxlength="80"')+select('平台','platform',platform);
+ if(pkg) f+=select('包类型','package',['白包','功能包','现包'])+select('应用分类','category',classes)+countries()+`<div class="full"><strong>功能要求</strong>${checks(features,'features')}</div>`+select('埋点','tracking',['不需要','AD','AF','AD / AF'])+select('质保','warranty',['无质保','有质保'])+field('质保天数','days','min="1" step="1"','number');
+ if(kind==='service') f+=select('上架方式','package',['马甲包','白包','功能包','AB 包'])+select('服务能力（互斥）','delivery_mode',['支持 H5 链接更换','支持原生包上架'])+`<div class="full"><strong>定制能力</strong>${checks(['埋点','Logo','APP 名称','应用类型','应用简介','应用展示图'],'features')}</div>`;
+ if(kind.includes('account')) f+=select('账号类型','account',['开发者账号','带白包账号','带功能包账号'])+(demand?select('注册类型','entity',['企业','个人']):'');
+ f+=(demand?field('最低预算（USDT）','low','required min="1" step="1"','number')+field('最高预算（USDT）','high','required min="1" step="1"','number'):field('价格（USDT）','price','required min="1" step="'+(kind==='app'?'1':'0.01')+'"','number'));
+ f+=field(kind==='service'?'交付周期（天）':'交付周期（小时）','term','required min="1" step="1"','number')+select('担保费承担方','side',['买家','商家'])+area('交付或需求说明','note','required maxlength="600"');
+ f+=select('发布方式','auth',['免登录发布','已登录发布（演示）'])+field('联系邮箱','email','required','email')+select('账号标识类型','provider',['Apple ID','QQ','X','Telegram','Google'])+field('账号标识','handle','required')+`<p class="notice full">邮箱和公开账号标识仅作认领线索。后续认领须通过邮箱验证码或对应 OAuth 授权。</p>`;
+ return back('/publish','发布中心')+title(name+'发布','填写交易信息，提交前核对担保费承担方。')+panel('',form('publish',f,'提交发布',kind));
+}
+function authPage(claim){
+ const inputs=field('邮箱','email','required','email')+(claim?field('发布编号','listing','required'):select('登录方式','method',['邮箱验证码','邮箱密码']))+
+   field('邮箱验证码','code','inputmode="numeric" maxlength="6" placeholder="演示验证码 123456"')+
+   (!claim?field('密码','password','placeholder="适用于邮箱密码方式"','password'):'')+
+   `<div class="full">${btn('获取演示验证码','otp')}</div>`;
+ return `<div class="center">${title(claim?'认领匿名发布':'邮箱登录 / 注册',claim?'使用发布时填写的邮箱，或对应授权账号。':'使用邮箱或第三方账号进入。')}${panel('',form(claim?'claim':'login',inputs,claim?'验证并认领':'继续')+`<div class="divider"><div class="actions">${['Google','Apple ID','X','Telegram','QQ'].map(x=>btn(x,'oauth|'+x)).join('')}</div></div><div class="divider"><small>演示账号冲突时，由客服核验归属。</small></div>`)}</div>`;
+}
+function escrow(){
+ return title('担保交易','双方确认条款后付款，凭证验收后放款。',link('/escrow/new','+ 发起担保','btn primary'))+
+ `<div class="split">${panel('我的担保订单',getOrders().filter(x=>x.type==='担保订单').map(orderRow).join(''))}${panel('费用规则',rows([['担保费率','3%'],['最低担保费','30 USDT'],['邀请确认','60 分钟'],['付款时限','45 分钟']]))}</div>`;
+}
+function escrowNew(){
+ return back('/escrow','担保交易')+title('发起担保交易','对方须在 60 分钟内确认同一份条款。')+panel('',form('escrow',
+ select('服务类型','service',['上架','买包','开发者账户'])+select('平台','platform',[...platform,'其他'])+field('担保本金（USDT）','price','required min="0.01" step="0.01"','number')+select('费用承担方','side',['买家','商家'])+field('买家联系方式','buyer','required')+field('商家联系方式','seller','required')+field('交付期限','term','required placeholder="例如 7 天"')+area('担保条款','terms','required')+notice(),'发送担保邀请'));
+}
+function orderRow(o){
+ return `<div class="workrow"><div><strong>${safe(o.title)}</strong><br><small>${safe(o.id)}</small></div><div class="work-meta">${safe(o.type)}</div><div>${pill(o.status)}</div>${link('/order/'+o.id,'查看','btn')}</div>`;
+}
+function orderList(){
+ return title('我的订单','查看付款、履约、售后与结算进度。')+
+ panel('',`<div class="search"><input id="order-search" type="search" placeholder="搜索订单编号或标题" aria-label="搜索订单"><select id="order-status" aria-label="订单状态">${options(['全部状态',...new Set(getOrders().map(o=>o.status))])}</select></div><div id="order-results">${getOrders().map(orderRow).join('')}</div>`);
+}
+function figures(o){
+ const base=o.price+(o.side==='买家'?o.fee:0);
+ return {base,pay:base-o.discount,net:o.price-(o.side==='商家'?o.fee:0),income:o.fee-o.discount};
+}
+function timeLabel(o){
+ if(!o.deadline) return {'待对方确认':'60:00','待报价':'45:00','待商家确认价格':'45:00','待付款':'45:00','待验收':'24:00:00'}[o.status]||'';
+ const secs=Math.max(0,Math.ceil((o.deadline-Date.now())/1000));
+ const mm=String(Math.floor(secs/60)%60).padStart(2,'0'),ss=String(secs%60).padStart(2,'0');
+ return secs>=3600?String(Math.floor(secs/3600)).padStart(2,'0')+':'+mm+':'+ss:mm+':'+ss;
+}
+function orderPage(o){
+ if(!o)return title('未找到订单');
+ const {base,pay,net,income}=figures(o);
+ const status=o.status, clock=timeLabel(o);
+ const stages=['确认条款','支付核验','交付验收','结算'];
+ const active=['待对方确认','待报价','待商家确认价格'].includes(status)?0:['待付款','待链上确认'].includes(status)?1:['履约中','待验收','仲裁中'].includes(status)?2:3;
+ const extras=rows([['订单编号',safe(o.id)],['订单类型',safe(o.type)],['交付期限',safe(o.term)],['担保费承担方',safe(o.side)],['成交价 / 担保本金',money(o.price)+' USDT'],['担保费',money(o.fee)+' USDT'],['原应付',money(base)+' USDT'],['平台优惠','−'+money(o.discount)+' USDT'],['实付金额',money(pay)+' USDT'],['正常履约商家应收',money(net)+' USDT'],['正常履约平台收入',money(income)+' USDT']]);
+ let box='';
+ if(status==='待对方确认'){
+   box=panel('确认担保条款',`<p>${safe(o.terms)}</p>${rows([['买家',safe(o.buyer||'演示买家')],['商家',safe(o.seller||'演示商家')],['担保本金',money(o.price)+' USDT'],['期限',safe(o.term)]])}<div class="actions divider">${btn('对方确认条款','advance|'+o.id+'|待付款','primary')}${link('/order/'+o.id+'/terms','修改待确认条款','btn')}${btn('模拟邀请超时','advance|'+o.id+'|已关闭')}</div>`);
+ } else if(status==='待报价'||status==='待商家确认价格'){
+   box=panel('需求成交报价',`<p>双方在报价截止前确认同一金额。修改报价后须重新确认，原报价时限继续计算。</p>${form('quote',field('买家协商价（USDT）','price','required min="0.01" step="0.01" value="'+safe(o.price)+'"','number'),'买家提交报价',o.id)}<div class="actions divider">${status==='待商家确认价格'?btn('商家确认 '+money(o.price)+' USDT','advance|'+o.id+'|待付款','primary'):''}${btn('模拟报价超时','advance|'+o.id+'|已关闭')}</div>`);
+ } else if(status==='待付款'||status==='待链上确认'){
+   box=panel(status==='待付款'?'链上付款':'等待链上确认',`<div class="amount">${money(pay)}</div><p class="muted">应付金额 · USDT</p><div class="notice">请按页面显示的网络和金额转账。当前为原型，示意地址无法收款。</div><div class="actions divider">${['TRC20','BEP20'].map(x=>btn(x,'chain|'+o.id+'|'+x,x===o.chain?'primary':'')).join('')}</div><p class="address">${safe(o.chain)} · DEMO-ADDRESS-DO-NOT-TRANSFER</p><div class="actions">${btn('复制示意地址','copy|DEMO-ADDRESS-DO-NOT-TRANSFER')}${status==='待付款'?btn('模拟截止前入块','advance|'+o.id+'|待链上确认','primary')+btn('模拟无付款关单','advance|'+o.id+'|已关闭'):btn('模拟最终确认','advance|'+o.id+'|履约中','primary')}</div>`);
+ } else if(status==='履约中'){
+   box=panel('商家交付',form('deliver',area('交付说明与验收凭证','proof','required placeholder="填写交付清单和凭证说明"')+field('凭证文件（演示）','file','','file'),'商家提交完工',o.id)+`<div class="divider">${link('/order/'+o.id+'/case','申请退款 / 投诉','btn')}</div>`);
+ } else if(status==='待验收'){
+   box=panel('验收与放款',`<p>${safe(o.proof||'商家已提交交付说明与凭证。')}</p><p class="notice">提交交付凭证后开始 24 小时验收。有退款或投诉时暂停放款。</p><div class="actions">${btn('付款方确认放款','advance|'+o.id+'|已放款','primary')}${link('/order/'+o.id+'/case','申请退款 / 投诉','btn')}${btn('模拟到期自动放款','advance|'+o.id+'|已放款')}</div>`);
+ } else{
+  const copy={'已放款':'款项已结算至商家可提现余额。','已退款':'买家实际支付金额已转入买家可提现余额。','已关闭':'订单关闭。迟到款项由客服核对。','仲裁中':'平台正在审核交付情况。放款已暂停。'};
+  box=panel('订单结果',`<p>${copy[status]||safe(status)}</p>${status==='已放款'?link('/order/'+o.id+'/case','提交质保投诉','btn'):''}${status==='仲裁中'?link('/admin/cases','查看后台仲裁','btn'):''}`);
+ }
+ return back('/orders','我的订单')+title(safe(o.title),safe(o.id)+' · '+safe(o.type),pill(status))+`<div class="stepbar">${stages.map((x,i)=>`<span class="${i===active?'current':''}">${x}</span>`).join('')}</div><div class="split"><div class="stack">${o.type==='担保订单'?notice():''}${clock?panel('',`<div class="between"><div><small>${status==='待验收'?'验收剩余':status==='待付款'?'付款剩余':status==='待对方确认'?'邀请确认剩余':'报价确认剩余'}</small><div class="deal" id="countdown" data-id="${o.id}">${clock}</div></div>${pill(status)}</div>`):''}${box}</div>${panel('交易快照',extras)}</div>`;
+}
+function casePage(o){
+ if(!o) return title('订单不存在');
+ const warranty=o.status==='已放款';
+ return back('/order/'+o.id,'订单详情')+title(warranty?'提交质保投诉':'申请退款 / 投诉',warranty?'放款后的质保投诉不触发资金赔付。':'平台审核交付情况，批准退款时按实付金额全额退回。')+
+ panel('',form('case',select('申请类型','type',warranty?['质保投诉']:['退款','投诉'])+field('本人联系方式','contact','required')+field('对方联系方式','other','required')+
+ area('申请理由','reason','required maxlength="800"')+`<label class="full">证明截图（0–10 张，每张不超过 5 MB）<input type="file" name="proofs" accept="image/*" multiple></label>`,'提交申请',o.id));
+}
+function wallet(){
+ const held=state.transfers.filter(x=>!['已确认','已释放'].includes(x.status)).reduce((sum,x)=>sum+x.amount,0);
+ return title('资金中心','查看余额、预留与提现处理进度。',link('/wallet/withdraw','申请提现','btn primary'))+
+ `<div class="grid metrics">${[['可提现余额',state.free],['提现预留',held],['资金托管中',getOrders().filter(x=>['履约中','待验收','仲裁中'].includes(x.status)).reduce((s,x)=>s+figures(x).pay,0)]].map(([k,v])=>panel('',`<small>${k}</small><div class="metric">${money(v)}</div><small>USDT</small>`)).join('')}</div><section class="section">${panel('提现记录',state.transfers.map(x=>work(x.id,money(x.amount)+' USDT',x.chain,x.status,'/wallet/transfer/'+x.id)).join(''))}</section>`;
+}
+function withdraw(){
+ return back('/wallet','资金中心')+title('申请提现','所有申请由平台客服处理，提交后预留整笔申请金额。')+
+ `<div class="split">${panel('',form('withdraw',field('申请金额（USDT）','amount',`required min="2.51" max="${money(state.free)}" step="0.01"`,'number')+select('网络','chain',['TRC20','BEP20'])+`<label class="full">收款地址<input required name="address" placeholder="填写演示收款地址"></label>`,'提交提现'))}${panel('到账预估',rows([['当前可提现',money(state.free)+' USDT'],['固定手续费','2.50 USDT'],['预计到账','<span id="net">—</span>']]))}</div>`;
+}
+const work=(id,label,meta,status,path)=>`<div class="workrow"><div><b>${safe(label)}</b><br><small>${safe(id)}</small></div><div class="work-meta">${safe(meta)}</div><div>${pill(status)}</div>${link(path,'查看','btn')}</div>`;
+const adminLists={
+ users:{label:'用户与商家',source:()=>state.users,display:x=>[x.name,x.role,x.status]},
+ listings:{label:'发布管理',source:()=>[...state.market,...state.demand],display:x=>[x.name,x.type,x.hidden?'已下架':statusById(x)?'已锁定':'展示中']},
+ orders:{label:'交易订单',source:getOrders,display:x=>[x.title,x.type,x.status]},
+ cases:{label:'退款与仲裁',source:()=>state.cases,display:x=>[x.title,x.order,x.status]},
+ ledger:{label:'异常入账',source:()=>state.ledger,display:x=>[x.type,x.chain+' · '+money(x.amount)+' USDT',x.status]},
+ transfers:{label:'提现处理',source:()=>state.transfers,display:x=>[money(x.amount)+' USDT',x.chain,x.status]}
+};
+function adminDashboard(){
+ const stats=[
+  ['待裁决',state.cases.filter(x=>x.status==='待裁决').length,'/admin/cases'],
+  ['待核对入账',state.ledger.filter(x=>x.status==='待核对').length,'/admin/ledger'],
+  ['待处理提现',state.transfers.filter(x=>!['已确认','已释放'].includes(x.status)).length,'/admin/transfers']
+ ];
+ return title('运营工作台','查看待办、订单进度和资金异常。',pill('演示工作区'))+
+ `<div class="grid metrics">${stats.map(([k,v,path])=>link(path,`<small>${k}</small><div class="metric">${String(v).padStart(2,'0')}</div><small>查看队列 →</small>`,'card')).join('')}</div><div class="split section">${panel('优先处理',state.cases.slice(0,2).map(x=>work(x.id,x.title,x.order,x.status,'/admin/cases/'+x.id)).join('')+state.ledger.slice(0,2).map(x=>work(x.id,x.type,x.chain,x.status,'/admin/ledger/'+x.id)).join('')+state.transfers.slice(0,1).map(x=>work(x.id,'提现核查',x.chain,x.status,'/admin/transfers/'+x.id)).join(''))}
+ ${panel('资金概况',rows([['链上付款网络','TRC20 / BEP20'],['异常队列',String(state.ledger.length)],['提现固定费','2.50 USDT'],['放款窗口','24 小时']])+ `<div class="divider">${link('/admin/audit','操作记录 →','btn')}</div>`)}</div>`;
+}
+function adminList(key){
+ const def=adminLists[key];
+ return title(def.label)+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="搜索编号或名称"></div><div id="admin-results">${adminRows(key,'')}</div>`);
+}
+function adminRows(key,query){
+ const def=adminLists[key];
+ const entries=def.source().filter(x=>[x.id,...def.display(x)].join(' ').toLowerCase().includes(query.toLowerCase()));
+ return entries.map(x=>work(x.id,...def.display(x),'/admin/'+key+'/'+x.id)).join('')||'<p class="muted">没有匹配记录。</p>';
+}
+function adminDetail(key,id){
+ const section=adminLists[key];
+ const x=section.source().find(row=>row.id===id);
+ if(!x)return title('记录不存在');
+ const [label,meta,status]=section.display(x);
+ let body='';
+ if(key==='users'){
+  body=panel('账户资料',form('user',field('显示名称','name','required value="'+safe(x.name)+'"')+select('用户角色','role',['普通用户','商家'],x.role),'保存资料',id)+`<div class="actions divider">${btn(x.status==='冻结'?'解冻账号':'冻结账号','user-status|'+id,'primary')}</div>`);
+ }else if(key==='listings'){
+  body=panel('发布资料',rows([['标题',safe(x.name)],['平台',safe(x.platform)],['类型',safe(x.type)],['说明',safe(x.note)]])+`<div class="actions divider">${link((x.id.startsWith('d')?'/demand/':'/market/')+x.id,'查看前台','btn')}${btn(x.hidden?'恢复展示':'下架','listing-status|'+id)}</div>`);
+ }else if(key==='orders'){
+  const f=figures(x);
+  body=panel('订单核对',rows([['订单类型',safe(x.type)],['原应付',money(f.base)+' USDT'],['优惠',money(x.discount)+' USDT'],['应付',money(f.pay)+' USDT'],['交付期限',safe(x.term)],['当前状态',pill(x.status)]])+`<div class="actions divider">${link('/order/'+id,'查看前台订单','btn')}${link('/admin/cases','退款与仲裁','btn')}${link('/admin/ledger','异常入账','btn')}</div>`);
+ }else if(key==='cases'){
+  body=`<div class="split">${panel('申请与凭证',rows([['关联订单',link('/admin/orders/'+x.order,safe(x.order))],['申请理由',safe(x.reason)],['申请人',safe(x.contact)],['交易对方',safe(x.other||'merchant@example.test')],['凭证',safe((x.proofs||[]).join('、')||'无截图')]]))}${panel('裁决',`<p>${x.warranty?'质保投诉，处理结果不包含资金赔付。':'批准退款金额为实际支付全额，退款进入买家可提现余额。'}</p>`+rows([['核对金额',money(x.paid)+' USDT'],['状态',pill(x.status)]])+(x.status==='待裁决'?form('decide',select('裁决结果','decision',x.warranty?['质保已处理','驳回申请']:['批准全额退款','驳回申请'])+area('裁决说明','note','required'),'提交裁决',id):`<p class="divider">${safe(x.note||'已处理')}</p>`))}</div>`;
+ }else if(key==='ledger'){
+  body=`<div class="split">${panel('链上事件',rows([['网络',safe(x.chain)],['实收金额',money(x.amount)+' USDT'],['异常类型',safe(x.type)],['匹配结果',safe(x.note)],['核销状态',pill(x.status)]]))}${panel('人工核对',`<p>归属不明确时继续保留在异常台账。只有核验唯一归属后才可作关联记录。</p>`+form('ledger',select('处理结果','choice',['保留待核对','核验后记录归属','已联系付款方'])+field('关联订单号','order','placeholder="仅确认归属后填写"')+area('核验依据','note','required'),'保存处理记录',id))}</div>`;
+ }else if(key==='transfers'){
+  body=transferDetail(x,true);
+ }
+ return back('/admin/'+key,section.label)+title(label,safe(id)+' · '+safe(meta),pill(status))+body;
+}
+function transferDetail(x,admin=false){
+ if(!x)return title('提现记录不存在');
+ const details=panel('提现明细',rows([['申请额',money(x.amount)+' USDT'],['手续费','2.50 USDT'],['净到账',money(x.amount-2.5)+' USDT'],['网络',safe(x.chain)],['收款地址',safe(x.address)],['预留状态',pill(x.status)],['客服处理记录',safe(x.note||'等待客服处理')]]));
+ const transitions={
+  '待客服处理':['进入待广播','确认未转出且原交易无法执行'],
+  '待广播':['记录已广播','记录广播结果待核查','确认未转出且原交易无法执行'],
+  '已广播':['确认链上成功','记录广播结果待核查'],
+  '广播结果待核查':['确认链上成功','确认未转出且原交易无法执行','记录广播结果待核查']
+ };
+ if(admin&&transitions[x.status]) return `<div class="split">${details}${panel('客服处理',`<p>广播结果不明时保持预留并查询原交易。</p>`+form('transfer',select('处理结果','choice',transitions[x.status])+field('原交易哈希 / 托管单号','tx','value="'+safe(x.tx||'')+'"')+area('处理依据','note','required'),'记录处理结果',x.id))}</div>`;
+ return details;
+}
+function adminSettings(){
+ const contacts=Object.entries(state.contacts).map(([k,v])=>field(k,k,'value="'+safe(v)+'"')).join('');
+ return title('客服与站点链接')+`<div class="split">${panel('平台客服',form('contacts',contacts,'保存客服配置'))}${panel('友情链接',state.links.map((x,i)=>`<div class="between divider"><span>${safe(x.name)}</span>${btn('删除','link-remove|'+i)}</div>`).join('')+ `<div class="divider">${form('link',field('链接名称','name','required')+field('链接地址','url','required placeholder="https://"','url'),'添加链接')}</div>`)}</div>`;
+}
+function adminRisk(){
+ return title('敏感词管理')+`<div class="split">${panel('词条',state.words.map((x,i)=>`<div class="between divider"><span>${safe(x)}</span><div class="actions">${btn('编辑','word-edit|'+i)}${btn('删除','word-remove|'+i)}</div></div>`).join(''))}${panel('维护词条',form('risk',field('敏感词','word','required maxlength="80"')+'<input name="index" type="hidden" value="">','保存词条'))}</div>`;
+}
+function sitemap(){
+ return title('网站地图')+`<div class="grid">${[...mainNav,['/publish','发布中心'],['/claim','认领发布'],['/admin','管理后台']].map(([p,n])=>link(p,'<h3>'+n+' →</h3>','card')).join('')}</div>`;
+}
+function render(){
+ const path=location.hash.slice(1)||'/';
+ const [,first,second,third]=path.split('/');
+ let html='';
+ if(path==='/')html=home();
+ else if(path==='/market'||path==='/demand')html=listing(first==='demand');
+ else if(first==='market'||first==='demand')html=detail(getItem(second));
+ else if(first==='publish')html=publish(second);
+ else if(first==='login'||first==='claim')html=authPage(first==='claim');
+ else if(path==='/escrow')html=escrow();
+ else if(path==='/escrow/new')html=escrowNew();
+ else if(path==='/orders')html=orderList();
+ else if(first==='order'&&third==='case')html=casePage(getOrder(second));
+ else if(first==='order'&&third==='terms'){
+  const o=getOrder(second);
+  html=o&&o.status==='待对方确认'?back('/order/'+second,'担保邀请')+title('修改担保条款','新版本需重新取得双方确认。')+panel('',form('terms',field('担保本金（USDT）','price','required min="0.01" step="0.01" value="'+safe(o.price)+'"','number')+select('费用承担方','side',['买家','商家'],o.side)+field('交付期限','term','required value="'+safe(o.term)+'"')+`<label class="full">担保条款<textarea name="terms" required>${safe(o.terms)}</textarea></label>`,'保存为待确认条款',o.id)):title('当前状态无法修改条款');
+ } else if(first==='order')html=orderPage(getOrder(second));
+ else if(path==='/wallet')html=wallet();
+ else if(path==='/wallet/withdraw')html=withdraw();
+ else if(path.startsWith('/wallet/transfer/'))html=back('/wallet','资金中心')+title('提现处理进度')+transferDetail(state.transfers.find(x=>x.id===third));
+ else if(path==='/admin')html=adminDashboard();
+ else if(first==='admin'&&adminLists[second])html=third?adminDetail(second,third):adminList(second);
+ else if(path==='/admin/settings')html=adminSettings();
+ else if(path==='/admin/risk')html=adminRisk();
+ else if(path==='/admin/audit')html=title('操作记录')+panel('',state.audit.length?state.audit.map(x=>`<div class="between divider"><span>${safe(x.message)}</span><small>${safe(x.time)}</small></div>`).join(''):'<p class="muted">当前演示会话暂无操作记录。</p>');
+ else if(path==='/sitemap')html=sitemap();
+ else html=title('未找到页面','',link('/','返回首页','btn primary'));
+ app.innerHTML=shell(path,html);
+ if(path==='/market'||path==='/demand')hydrateList(first==='demand');
+ if(path==='/orders'){
+  const input=document.querySelector('#order-search');
+  const filter=document.querySelector('#order-status');
+  const draw=()=>document.querySelector('#order-results').innerHTML=getOrders().filter(x=>(x.title+x.id).toLowerCase().includes(input.value.toLowerCase())&&(filter.value==='全部状态'||filter.value===x.status)).map(orderRow).join('')||'<p>暂无匹配订单。</p>';
+  input.oninput=draw;filter.oninput=draw;
+ }
+ if(first==='admin'&&adminLists[second]&&!third)document.querySelector('#admin-search').oninput=e=>document.querySelector('#admin-results').innerHTML=adminRows(second,e.target.value);
+ if(path==='/wallet/withdraw')document.querySelector('[name=amount]').oninput=e=>document.querySelector('#net').textContent=Number(e.target.value)>2.5?money(Number(e.target.value)-2.5)+' USDT':'—';
+}
+function storeOrder(o){const index=state.orders.findIndex(x=>x.id===o.id);if(index<0)state.orders.unshift(o);else state.orders[index]=o;save();}
+const idFor=prefix=>prefix+'-'+Date.now().toString().slice(-8);
+const setOrder=(id,changes)=>{const o=getOrder(id);if(o)storeOrder({...o,...changes});};
+function advance(id,status){
+ const o=getOrder(id);if(!o)return;
+ const allowed={'待对方确认':['待付款','已关闭'],'待报价':['已关闭'],'待商家确认价格':['待付款','已关闭'],'待付款':['待链上确认','已关闭'],'待链上确认':['履约中'],'待验收':['已放款']};
+ if(!allowed[o.status]?.includes(status)){flash('当前状态不能执行该操作');return;}
+ if(o.deadline&&Date.now()>=o.deadline&&['待对方确认','待商家确认价格'].includes(o.status)&&status==='待付款'){flash('确认已超时');return;}
+ if(status==='已放款')state.free+=figures(o).net;
+ setOrder(id,{status,deadline:status==='待付款'?Date.now()+45*60000:null});
+ audit(id+' → '+status);save();render();flash(status);
+}
+app.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-act]');
+ if(!button)return;
+ const [action,id,value]=button.dataset.act.split('|');
+ if(action==='copy'){
+  try{await navigator.clipboard.writeText(id);flash('已复制');}
+  catch{const field=document.createElement('textarea');field.value=id;document.body.append(field);field.select();const ok=document.execCommand('copy');field.remove();flash(ok?'已复制':'复制失败：'+id);}
+ }else if(action==='buy'){
+  const x=getItem(id);
+  if(!x||x.hidden||statusById(x)){flash('此挂单已不可用');return;}
+  const demand=id.startsWith('d'),price=Number(demand?x.low:x.price);
+  const o=sample(idFor('O'),x.name,demand?'待报价':'待付款',{type:demand?'需求订单':'商品订单',price,fee:price*.1,source:id,side:x.side||'买家',term:x.term,deadline:Date.now()+45*60000});
+  storeOrder(o);route('/order/'+o.id);
+ }else if(action==='advance')advance(id,value);
+ else if(action==='chain'){setOrder(id,{chain:value});render();}
+ else if(action==='otp')flash('演示验证码为 123456');
+ else if(action==='oauth')flash(id+' 授权入口演示。实际授权由登录服务处理。');
+ else if(action==='regions'){
+  for(const el of document.querySelectorAll('[name=regions]'))el.checked=id==='all'||(id==='invert'&&!el.checked);
+ }else if(action==='user-status'){
+  const x=state.users.find(u=>u.id===id);x.status=x.status==='冻结'?'正常':'冻结';audit(id+' → '+x.status);save();render();
+ }else if(action==='listing-status'){
+  const x=getItem(id);x.hidden=!x.hidden;audit(id+' → '+(x.hidden?'已下架':'恢复展示'));save();render();
+ }else if(action==='link-remove'){state.links.splice(Number(id),1);save();render();}
+ else if(action==='word-remove'){state.words.splice(Number(id),1);save();render();}
+ else if(action==='word-edit'){
+  const form=document.querySelector('[data-form=risk]');form.elements.word.value=state.words[Number(id)];form.elements.index.value=id;form.elements.word.focus();
+ }
+});
+app.addEventListener('submit',e=>{
+ const f=e.target;
+ if(!f.matches('[data-form]'))return;
+ e.preventDefault();
+ const data=new FormData(f),v=Object.fromEntries(data),id=f.dataset.id,action=f.dataset.form;
+ const o=getOrder(id);
+ if(action==='publish'){
+  const demand=id.startsWith('demand');
+  if(demand&&Number(v.low)>Number(v.high)){flash('最高预算须大于或等于最低预算');return;}
+  if(v.warranty==='有质保'&&Number(v.days)<1){flash('请填写有效质保天数');return;}
+  if(state.words.some(word=>(v.name+v.note).includes(word))){flash('发布信息含有受限词条');return;}
+  const x={id:idFor(demand?'d':'m'),name:v.name,platform:v.platform,type:publishTypes.find(x=>x[0]===id)[1].replace('账号商品','开发者账号'),seller:'我的发布',price:Number(v.price),low:Number(v.low),high:Number(v.high),term:v.term+(id==='service'?' 天':' 小时'),side:v.side,note:v.note,icon:demand?'求':'新',fields:{...v,features:data.getAll('features'),regions:data.getAll('regions')}};
+  state[demand?'demand':'market'].unshift(x);save();route((demand?'/demand/':'/market/')+x.id);flash('已提交演示发布');
+ }else if(action==='login'||action==='claim'){
+  if(v.method==='邮箱密码'?!v.password:v.code!=='123456'){flash('请输入有效演示凭证');return;}
+  flash(action==='claim'?'已验证演示凭证。实际归属需核验发布记录。':'已完成演示登录');
+  if(action==='login')route('/');
+ }else if(action==='escrow'){
+  const price=Number(v.price);
+  if(v.side==='商家'&&price<30){flash('当前本金不足以覆盖商家承担的 30 USDT 担保费');return;}
+  const row=sample(idFor('O'),v.platform+' '+v.service+'担保','待对方确认',{type:'担保订单',price,fee:Math.max(price*.03,30),side:v.side,term:v.term,terms:v.terms,buyer:v.buyer,seller:v.seller,deadline:Date.now()+60*60000});
+  storeOrder(row);route('/order/'+row.id);flash('担保邀请已发出');
+ }else if(action==='terms'&&o?.status==='待对方确认'){
+  if(o.deadline&&Date.now()>=o.deadline){flash('邀请已超时');return;}
+  const price=Number(v.price);
+  if(v.side==='商家'&&price<30){flash('当前本金不足以覆盖商家承担的担保费');return;}
+  setOrder(id,{price,fee:Math.max(price*.03,30),side:v.side,term:v.term,terms:v.terms});route('/order/'+id);flash('待双方确认新条款');
+ }else if(action==='quote'&&['待报价','待商家确认价格'].includes(o?.status)){
+  if(o.deadline&&Date.now()>=o.deadline){flash('报价已超时');return;}
+  const price=Number(v.price);setOrder(id,{price,fee:price*.1,status:'待商家确认价格'});render();flash('报价已提交，等待商家确认');
+ }else if(action==='deliver'&&o?.status==='履约中'){
+  setOrder(id,{proof:v.proof+(v.file?.name?' · '+v.file.name:''),status:'待验收',deadline:Date.now()+24*3600000});render();flash('已开始 24 小时验收');
+ }else if(action==='case'&&o){
+  const proofs=data.getAll('proofs').filter(x=>x.name);
+  if(proofs.length>10||proofs.some(x=>x.size>5*1024*1024||!x.type.startsWith('image/'))){flash('最多 10 张图片，每张不超过 5 MB');return;}
+  if(state.cases.some(x=>x.order===o.id&&x.status==='待裁决')){flash('该订单已有待处理申请');return;}
+  const warranty=o.status==='已放款';
+  state.cases.unshift({id:idFor('C'),order:o.id,title:v.type,status:'待裁决',reason:v.reason,contact:v.contact,other:v.other,proofs:proofs.map(x=>x.name),paid:figures(o).pay,warranty,previous:o.status});
+  if(!warranty)setOrder(o.id,{status:'仲裁中'});save();route('/order/'+o.id);flash('已提交平台审核');
+ }else if(action==='withdraw'){
+  const amount=Number(v.amount);
+  if(!(amount>2.5&&amount<=state.free)){flash('金额须大于 2.50 USDT 且不超过可用余额');return;}
+  state.free-=amount;const x={id:idFor('W'),amount,chain:v.chain,address:v.address,status:'待客服处理'};
+  state.transfers.unshift(x);audit(x.id+' 预留 '+money(amount)+' USDT');save();route('/wallet/transfer/'+x.id);flash('申请已提交，金额已预留');
+ }else if(action==='decide'){
+  const x=state.cases.find(c=>c.id===id);
+  if(!x||x.status!=='待裁决')return;
+  x.status=v.decision;x.note=v.note;
+  const target=getOrder(x.order);
+  if(target&&!x.warranty){
+   if(v.decision==='批准全额退款'){state.free+=x.paid;setOrder(target.id,{status:'已退款'});}
+   else{setOrder(target.id,{status:x.previous||'履约中'});}
+  }
+  audit(id+' → '+x.status);save();render();flash('裁决已记录');
+ }else if(action==='transfer'){
+  const x=state.transfers.find(w=>w.id===id);
+  if(!x||['已确认','已释放'].includes(x.status))return;
+  const map={'进入待广播':'待广播','记录已广播':'已广播','记录广播结果待核查':'广播结果待核查','确认链上成功':'已确认','确认未转出且原交易无法执行':'已释放'};
+  if(['记录已广播','确认链上成功'].includes(v.choice)&&!v.tx.trim()){flash('请填写原交易哈希或托管单号');return;}
+  x.status=map[v.choice];x.note=v.note;x.tx=v.tx;
+  if(x.status==='已释放')state.free+=x.amount;
+  audit(id+' → '+x.status);save();render();flash('提现处理已记录');
+ }else if(action==='ledger'){
+  const x=state.ledger.find(y=>y.id===id);
+  if(v.choice==='核验后记录归属'&&!getOrder(v.order)){flash('请输入存在的订单编号');return;}
+  x.status=v.choice==='保留待核对'?'待核对':v.choice;x.note=v.note+(v.order?' · '+v.order:'');
+  audit(id+' → '+x.status);save();render();flash('记录已保存');
+ }else if(action==='user'){
+  const x=state.users.find(u=>u.id===id);x.name=v.name;x.role=v.role;audit(id+' 修改资料');save();render();
+ }else if(action==='risk'){
+  if(v.index==='')state.words.push(v.word);else state.words[Number(v.index)]=v.word;
+  save();render();
+ }else if(action==='contacts'){state.contacts=v;save();render();flash('客服配置已保存');}
+ else if(action==='link'){
+  if(!/^https?:\/\//i.test(v.url)){flash('请填写 HTTP 或 HTTPS 链接');return;}
+  state.links.push(v);save();render();
+ }
+});
+window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
+setInterval(()=>{const clock=document.querySelector('#countdown');if(clock){const o=getOrder(clock.dataset.id);if(o)clock.textContent=timeLabel(o);}},1000);
+render();
