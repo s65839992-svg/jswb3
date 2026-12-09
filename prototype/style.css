@@ -5,3 +5,8 @@
 [data-warranty-days] label{display:grid;gap:5px;font-weight:620}
 [data-credential] label{display:grid;gap:5px;font-weight:620}
 [data-credential][hidden],[data-warranty-days][hidden]{display:none}
+.record-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px 12px;background:var(--paper);border-radius:8px;margin:0 0 9px;padding:9px 12px}
+.record-summary dt{color:var(--muted);font-size:12px}
+.record-summary dd{margin:0;overflow-wrap:anywhere}
+.permissions{max-height:none}
+@media(max-width:680px){.record-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
