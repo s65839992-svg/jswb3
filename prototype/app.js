@@ -280,6 +280,7 @@ function escrowIsParticipant(order){
  return !!actor&&(actor===p.buyerId||actor===p.sellerId);
 }
 function scenarioActor(){
+ if(!demoActor())return '';
  const accounts=state.users.filter(x=>x.registration==='注册'&&x.status==='正常'&&x.email);
  return panel('原型演示账号',`<label class="formfield">当前登录账号<select data-actor-select>${accounts.map(x=>`<option value="${safe(x.id)}" ${x.id===demoActor()?.id?'selected':''}>${safe(x.name)} · ${safe(x.email)}</option>`).join('')}</select></label><p class="muted divider">切换演示账号可体验另一方的操作。</p>`);
 }
@@ -529,7 +530,7 @@ function adminDetail(key,id){
  const [label,meta,status]=section.display(x);
  let body='';
  if(key==='users'){
-  body=panel('账户资料',form('user',field('显示名称','name','required value="'+safe(x.name)+'"')+select('用户角色','role',['普通用户','商家'],x.role)+field('邮箱号','email','value="'+safe(x.email)+'"','email')+field('账户标识','handle','value="'+safe(x.handle)+'"'),'保存资料',id)+`<div class="actions divider">${btn(x.status==='冻结'?'解冻账号':'冻结账号','user-status|'+id,'primary')}</div>`);
+  body=panel('账户资料',form('user',field('显示名称','name','required value="'+safe(x.name)+'"')+select('用户角色','role',['普通用户','商家'],x.role)+field('邮箱号','email','readonly value="'+safe(x.email)+'"','email')+field('账户标识','handle','value="'+safe(x.handle)+'"'),'保存资料',id)+`<div class="actions divider">${btn(x.status==='冻结'?'解冻账号':'冻结账号','user-status|'+id,'primary')}</div>`);
  }else if(key==='listings'){
   body=panel('发布资料',rows([['标题',safe(x.name)],['平台',safe(x.platform)],['类型',safe(x.type)],['说明',safe(x.note)]])+`<div class="actions divider">${link((x.id.startsWith('d')?'/demand/':'/market/')+x.id,'查看前台','btn')}${btn(x.hidden?'恢复展示':'下架','listing-status|'+id)}</div>`);
  }else if(key==='orders'){
@@ -956,7 +957,7 @@ app.addEventListener('submit',async e=>{
   x.status=v.choice==='保留待核对'?'待核对':v.choice;x.order=v.choice==='核验后记录归属'?v.order:x.order;x.note=v.note+(v.order?' · '+v.order:'');
   audit(id+' → '+x.status);save();render();flash('记录已保存');
  }else if(action==='user'){
-  const x=state.users.find(u=>u.id===id);x.name=v.name;x.role=v.role;x.email=v.email;x.handle=v.handle;audit(id+' 修改资料');save();render();
+  const x=state.users.find(u=>u.id===id);x.name=v.name;x.role=v.role;x.handle=v.handle;audit(id+' 修改资料');save();render();
  }else if(action==='risk'){
   if(v.index==='')state.words.push(v.word);else state.words[Number(v.index)]=v.word;
   save();render();
