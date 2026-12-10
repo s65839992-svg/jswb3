@@ -1,6 +1,6 @@
 # JSwb3
 
-最新需求以 [Google Drive 中的 PRD](https://docs.google.com/document/d/1KVtfmtCX7RJkoYD-prE0eHrgUmubOk_O/edit) 为准。
+当前版本为 [Google Drive 中的 PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit)。每次开始开发或部署前，请先在 Google Drive 的 PRD 文件夹确认并读取最新版，以该版本为准。
 
 ## 仓库目录
 
