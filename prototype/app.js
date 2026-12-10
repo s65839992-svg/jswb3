@@ -376,14 +376,28 @@ function casePage(o){
  panel('',form('case',select('申请类型','type',warranty?['质保投诉']:['退款','投诉'])+field('本人联系方式','contact','required')+field('对方联系方式','other','required')+
  area('申请理由','reason','required maxlength="800"')+`<label class="full">证明截图（0–10 张，每张不超过 5 MB）<input type="file" name="proofs" accept="image/*" multiple></label>`,'提交申请',o.id));
 }
+const accountBalance=(uid=demoActor()?.id)=>uid==='U-109'?state.free:state.accountBalances?.[uid]||0;
+function adjustBalance(uid,amount){
+ if(!uid)return;
+ if(uid==='U-109')state.free=Math.round((state.free+amount)*100)/100;
+ else {
+  state.accountBalances??={};
+  state.accountBalances[uid]=Math.round((accountBalance(uid)+amount)*100)/100;
+ }
+}
+function releaseFunds(order){
+ const sellerId=order.type==='担保订单'?escrowParties(order).sellerId:'U-109';
+ adjustBalance(sellerId,figures(order).net);
+}
 function wallet(){
- const held=state.transfers.filter(x=>!['已确认','已释放'].includes(x.status)).reduce((sum,x)=>sum+x.amount,0);
+ const transfers=state.transfers.filter(x=>(x.userId||'U-109')===demoActor()?.id);
+ const held=transfers.filter(x=>!['已确认','已释放'].includes(x.status)).reduce((sum,x)=>sum+x.amount,0);
  return title('资金中心','查看余额、预留与提现处理进度。',link('/wallet/withdraw','申请提现','btn primary'))+
- `<div class="grid metrics">${[['可提现余额',state.free],['提现预留',held],['资金托管中',getOrders().filter(x=>['履约中','待验收','仲裁中'].includes(x.status)).reduce((s,x)=>s+figures(x).pay,0)]].map(([k,v])=>panel('',`<small>${k}</small><div class="metric">${money(v)}</div><small>USDT</small>`)).join('')}</div><section class="section">${panel('提现记录',state.transfers.map(x=>work(x.id,money(x.amount)+' USDT',x.chain,x.status,'/wallet/transfer/'+x.id)).join(''))}</section>`;
+ `<div class="grid metrics">${[['可提现余额',accountBalance()],['提现预留',held],['资金托管中',getOrders().filter(x=>(x.type!=='担保订单'||escrowIsParticipant(x))&&['履约中','待验收','仲裁中'].includes(x.status)).reduce((s,x)=>s+figures(x).pay,0)]].map(([k,v])=>panel('',`<small>${k}</small><div class="metric">${money(v)}</div><small>USDT</small>`)).join('')}</div><section class="section">${panel('提现记录',transfers.map(x=>work(x.id,money(x.amount)+' USDT',x.chain,x.status,'/wallet/transfer/'+x.id)).join(''))}</section>`;
 }
 function withdraw(){
  return back('/wallet','资金中心')+title('申请提现','所有申请由平台客服处理，提交后预留整笔申请金额。')+
- `<div class="split">${panel('',form('withdraw',field('申请金额（USDT）','amount',`required min="2.51" max="${money(state.free)}" step="0.01"`,'number')+select('网络','chain',['TRC20','BEP20'])+`<label class="full">收款地址<input required name="address" placeholder="填写演示收款地址"></label>`,'提交提现'))}${panel('到账预估',rows([['当前可提现',money(state.free)+' USDT'],['固定手续费','2.50 USDT'],['预计到账','<span id="net">—</span>']]))}</div>`;
+ `<div class="split">${panel('',form('withdraw',field('申请金额（USDT）','amount',`required min="2.51" max="${money(accountBalance())}" step="0.01"`,'number')+select('网络','chain',['TRC20','BEP20'])+`<label class="full">收款地址<input required name="address" placeholder="填写演示收款地址"></label>`,'提交提现'))}${panel('到账预估',rows([['当前可提现',money(accountBalance())+' USDT'],['固定手续费','2.50 USDT'],['预计到账','<span id="net">—</span>']]))}</div>`;
 }
 const work=(id,label,meta,status,path)=>`<div class="workrow"><div><b>${safe(label)}</b><br><small>${safe(id)}</small></div><div class="work-meta">${safe(meta)}</div><div>${pill(status)}</div>${link(path,'查看','btn')}</div>`;
 function userRecord(id){return state.users.find(user=>user.id===id);}
@@ -586,7 +600,7 @@ function render(){
  else if(first==='order')html=orderPage(getOrder(second));
  else if(path==='/wallet')html=wallet();
  else if(path==='/wallet/withdraw')html=withdraw();
- else if(path.startsWith('/wallet/transfer/'))html=back('/wallet','资金中心')+title('提现处理进度')+transferDetail(state.transfers.find(x=>x.id===third));
+ else if(path.startsWith('/wallet/transfer/'))html=back('/wallet','资金中心')+title('提现处理进度')+transferDetail(state.transfers.find(x=>x.id===third&&(x.userId||'U-109')===demoActor()?.id));
  else if(path==='/admin/login')html=adminLogin();
  else if(path==='/admin')html=adminDashboard();
  else if(first==='admin'&&adminLists[second])html=third?adminDetail(second,third):adminList(second);
@@ -633,7 +647,7 @@ function advance(id,status){
  }
 
  if(o.deadline&&Date.now()>=o.deadline&&['待对方确认','待商家确认价格'].includes(o.status)&&status==='待付款'){flash('确认已超时');return;}
- if(status==='已放款')state.free+=figures(o).net;
+ if(status==='已放款')releaseFunds(o);
  const timestamp=new Date().toISOString();
  setOrder(id,{status,deadline:status==='待付款'?Date.now()+45*60000:null,
   paymentObservedAt:status==='待链上确认'?timestamp:o.paymentObservedAt,
@@ -811,8 +825,8 @@ app.addEventListener('submit',async e=>{
   if(!warranty)setOrder(o.id,{status:'仲裁中'});save();route('/order/'+o.id);flash('已提交平台审核');
  }else if(action==='withdraw'){
   const amount=Number(v.amount);
-  if(!(amount>2.5&&amount<=state.free)){flash('金额须大于 2.50 USDT 且不超过可用余额');return;}
-  state.free-=amount;const x={id:idFor('W'),userId:'U-109',createdAt:new Date().toISOString(),amount,chain:v.chain,address:v.address,status:'待客服处理'};
+  if(!(amount>2.5&&amount<=accountBalance())){flash('金额须大于 2.50 USDT 且不超过可用余额');return;}
+  const userId=demoActor().id;adjustBalance(userId,-amount);const x={id:idFor('W'),userId,createdAt:new Date().toISOString(),amount,chain:v.chain,address:v.address,status:'待客服处理'};
   state.transfers.unshift(x);audit(x.id+' 预留 '+money(amount)+' USDT');save();route('/wallet/transfer/'+x.id);flash('申请已提交，金额已预留');
  }else if(action==='decide'){
   const x=state.cases.find(c=>c.id===id);
@@ -820,7 +834,7 @@ app.addEventListener('submit',async e=>{
   x.status=v.decision;x.note=v.note;
   const target=getOrder(x.order);
   if(target&&!x.warranty){
-   if(v.decision==='批准全额退款'){state.free+=x.paid;setOrder(target.id,{status:'已退款'});}
+   if(v.decision==='批准全额退款'){adjustBalance(target.type==='担保订单'?escrowParties(target).buyerId:'U-109',x.paid);setOrder(target.id,{status:'已退款'});}
    else{setOrder(target.id,{status:x.previous||'履约中'});}
   }
   audit(id+' → '+x.status);save();render();flash('裁决已记录');
@@ -830,7 +844,7 @@ app.addEventListener('submit',async e=>{
   const map={'进入待广播':'待广播','记录已广播':'已广播','记录广播结果待核查':'广播结果待核查','确认链上成功':'已确认','确认未转出且原交易无法执行':'已释放'};
   if(['记录已广播','确认链上成功'].includes(v.choice)&&!v.tx.trim()){flash('请填写原交易哈希或托管单号');return;}
   x.status=map[v.choice];x.note=v.note;x.tx=v.tx;
-  if(x.status==='已释放')state.free+=x.amount;
+  if(x.status==='已释放')adjustBalance(x.userId||'U-109',x.amount);
   audit(id+' → '+x.status);save();render();flash('提现处理已记录');
  }else if(action==='ledger'){
   const x=state.ledger.find(y=>y.id===id);
@@ -879,7 +893,7 @@ function applyEscrowDeadlines(){
   if(o.status==='待对方确认'){
    o.status='已关闭';o.deadline=null;audit(o.id+' → '+o.status,null);changed=true;
   }else if(o.status==='待验收'&&!state.cases.some(c=>c.order===o.id&&c.status==='待裁决')){
-   o.status='已放款';o.deadline=null;state.free+=figures(o).net;audit(o.id+' → '+o.status,null);changed=true;
+   o.status='已放款';o.deadline=null;releaseFunds(o);audit(o.id+' → '+o.status,null);changed=true;
   }
  }
  if(changed)save();
