@@ -1,2 +1,9 @@
-# jswb3
-JSwb3 Web and H5 interactive prototype and screenshot gallery
+# JSwb3 原型
+
+需求来源为 [Google Drive 上的 PRD v0.12](https://docs.google.com/document/d/1KVtfmtCX7RJkoYD-prE0eHrgUmubOk_O/edit)。
+
+- 打开 `index.html` 进入可点击原型。首页底部可以切换管理后台。
+- 打开 `gallery.html` 按页面查看桌面 Web（1440px）和移动 H5（390px）原图。
+- 前台提供商品、求购、担保、发布、邮箱登录、个人中心、发布记录、订单和资金中心。后台提供用户、挂单、交易、仲裁、异常入账、提现、敏感词、客服、站点链接和操作记录。
+- 前台可用 lin@example.test 登录现有演示账号。获取验证码后输入 `123456`。后台使用登录页展示的管理员用户名、密码和演示动态码。支付与最终确认、关单及自动放款使用显式的模拟动作。页面资料保存在当前浏览器的本地存储。新建无痕窗口可重新体验初始数据。
+- 地区选择器中的 177 个地区为界面示例。正式地区清单以各应用商店实际支持范围为准。验证码、授权、凭证存储、链上处理及财务资金均为演示。

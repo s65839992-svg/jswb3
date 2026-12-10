@@ -17,3 +17,7 @@
 .contact-editor{margin:0;padding:12px;min-width:0;border:1px solid var(--line);border-radius:9px}
 .contact-editor legend{font-weight:700;padding:0 5px}
 .invalid-feedback{color:#a12828;font-weight:650}
+
+.profile-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.pager{justify-content:flex-end}
+.search select,.search input{min-width:0}
