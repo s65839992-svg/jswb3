@@ -135,9 +135,24 @@ const form=(action,body,label,id='')=>`<form class="stack" data-form="${action}"
 const mainNav=[['/','首页'],['/market','APP应用市场'],['/demand','需求大厅'],['/escrow','担保交易'],['/my','我的']];
 const adminNav=[['/admin','工作台'],['/admin/users','用户与商家'],['/admin/listings','发布管理'],['/admin/orders','交易订单'],['/admin/cases','退款与仲裁'],['/admin/ledger','异常入账'],['/admin/deposits','入账记录'],['/admin/transfers','提现处理'],['/admin/risk','敏感词'],['/admin/settings','客服与链接'],['/admin/admins','管理员管理'],['/admin/roles','角色管理'],['/admin/audit','操作记录']];
 function nav(items,path){return items.map(([p,n])=>link(p,n,p===path || (p!=='/'&&p!=='/admin'&&path.startsWith(p+'/'))?'active':'')).join('');}
+function accountNav(path){
+ const active=path==='/my'||myNav.some(([url])=>path===url||path.startsWith(url+'/'))||path.startsWith('/order/');
+ if(!demoActor())return link('/my','我的 <span aria-hidden="true">▾</span>',active?'active':'');
+ return `<button type="button" class="account-toggle ${active?'active':''}" popovertarget="account-menu">我的 <span aria-hidden="true">▾</span></button>
+ <div id="account-menu" class="account-menu" popover aria-label="我的">${nav(myNav,path)}</div>`;
+}
+function positionAccountMenu(){
+ const toggle=app.querySelector('.account-toggle');
+ const menu=app.querySelector('#account-menu');
+ if(!menu?.matches(':popover-open'))return;
+ const bounds=toggle.getBoundingClientRect();
+ const left=Math.max(8,Math.min(bounds.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8));
+ menu.style.left=left+'px';
+ menu.style.top=(bounds.bottom+6)+'px';
+}
 function shell(path,body){
   if(path.startsWith('/admin'))return `<div class="wrap admin"><aside class="rail">${brand('/admin', true)}<span class="eyebrow">管理后台</span>${currentAdmin()?nav(adminNav,path):''}</aside><main class="adminmain"><div class="adminbar"><div>${brand('/admin')} <small>管理后台 · 演示</small></div><div class="actions">${currentAdmin()?btn('退出后台','admin-logout'):''}${languageButton()}${link('/','返回前台','btn')}</div></div><nav class="adminnav" aria-label="后台导航">${currentAdmin()?nav(adminNav,path):''}</nav>${body}</main></div>`;
-  return `<header class="top"><div class="top-inner">${brand()}<nav class="nav" aria-label="前台导航">${nav(mainNav,path)}</nav><div class="actions">${languageButton()}${demoActor()?btn('退出登录','logout','subtle'):link('/login','登录','btn subtle')}${link('/publish','发布','btn primary')}</div></div></header><main class="wrap">${body}</main><footer class="foot"><div class="top-inner"><nav class="nav">${link('/sitemap','网站地图')}${link('/admin','管理后台')}</nav><div class="nav">${state.links.filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a href="${safe(x.url)}" target="_blank" rel="noopener">${safe(x.name)} ↗</a>`).join('')}</div><small>交互原型 · 请勿转账</small></div></footer>`;
+  return `<header class="top"><div class="top-inner">${brand()}<nav class="nav" aria-label="前台导航">${nav(mainNav.slice(0,-1),path)}${accountNav(path)}</nav><div class="actions">${languageButton()}${demoActor()?btn('退出登录','logout','subtle'):link('/login','登录','btn subtle')}${link('/publish','发布','btn primary')}</div></div></header><main class="wrap">${body}</main><footer class="foot"><div class="top-inner"><nav class="nav">${link('/sitemap','网站地图')}${link('/admin','管理后台')}</nav><div class="nav">${state.links.filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a href="${safe(x.url)}" target="_blank" rel="noopener">${safe(x.name)} ↗</a>`).join('')}</div><small>交互原型 · 请勿转账</small></div></footer>`;
 }
 const statusById = item => getOrders().find(o=>o.source===item.id && o.status!=='已关闭');
 function getOrders(){return [...state.orders,...Object.values(samples).filter(x=>!state.orders.some(y=>y.id===x.id))];}
@@ -652,6 +667,15 @@ function render(){
  else if(path==='/sitemap')html=sitemap();
  else html=title('未找到页面','',link('/','返回首页','btn primary'));
  app.innerHTML=shell(path,html);
+ const menu=app.querySelector('#account-menu');
+ if(menu){
+  menu.addEventListener('beforetoggle',event=>{
+   if(event.newState==='open')requestAnimationFrame(positionAccountMenu);
+  });
+  menu.addEventListener('click',event=>{
+   if(event.target.closest('a'))menu.hidePopover();
+  });
+ }
  if(path==='/market'||path==='/demand')hydrateList(first==='demand');
  if(path==='/publish/mine'){
   const search=document.querySelector('#publication-search'),status=document.querySelector('#publication-status');
@@ -1006,3 +1030,6 @@ function applyEscrowDeadlines(){
 }
 setInterval(()=>{if(applyEscrowDeadlines()){render();return;}const clock=document.querySelector('#countdown');if(clock){const o=getOrder(clock.dataset.id);if(o)clock.textContent=timeLabel(o);}},1000);
 render();
+
+window.addEventListener('resize',positionAccountMenu);
+window.addEventListener('scroll',positionAccountMenu,true);
