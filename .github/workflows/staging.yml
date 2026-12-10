@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      adopt_api_deployment:
+        description: Replace the existing API-managed staging Worker after checking its settings
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,10 +52,16 @@ jobs:
       - name: Migrate and deploy staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADOPT_API_DEPLOYMENT: ${{ inputs.adopt_api_deployment }}
         run: |
           npm run migrate:staging
           npm run migrate:staging
-          npm run deploy:staging
+          if [ "$ADOPT_API_DEPLOYMENT" = true ]; then
+            test "$GITHUB_REF" = refs/heads/main
+            npm run deploy:staging -- --force
+          else
+            npm run deploy:staging
+          fi
       - name: Check both pages and the D1 binding
         run: |
           base=https://jswb3-staging.bitmorgan.workers.dev
