@@ -21,3 +21,10 @@
 .profile-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .pager{justify-content:flex-end}
 .search select,.search input{min-width:0}
+
+.top .nav .account-toggle{flex:none;white-space:nowrap;background:transparent;border:0;padding:8px 12px;color:inherit;font-weight:inherit}
+.top .nav .account-toggle.active,.top .nav .account-toggle:hover,.top .nav:has(.account-menu:popover-open) .account-toggle{background:var(--mint,#e8f2e8)}
+.account-menu{position:fixed;inset:auto;margin:0;min-width:154px;padding:5px;background:white;color:var(--ink);border:1px solid #dce4dc;border-radius:10px;box-shadow:0 8px 20px #17292124}
+.top .nav .account-menu a{display:block;padding:9px 12px;white-space:nowrap}
+.top .nav .account-menu a:hover,.top .nav .account-menu a:focus-visible{background:#e8f2e8}
+@media(max-width:680px){.top .nav .account-toggle{padding:8px 9px}}
