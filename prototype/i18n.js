@@ -89,3 +89,21 @@ for(const [zh,en] of Object.entries({
  '请输入正确的演示绑定码':'Enter the valid demo enrollment code.','退出后台':'Sign out of admin','系统':'System','请填写联系方式':'Enter the contact details.',
  '留空保留现有密码':'Leave blank to keep the current password','演示绑定码 654321':'Demo enrollment code: 654321'
 })) english.set(zh,en);
+for(const [zh,en] of Object.entries({
+ '我的发布':'My listings','暂无发布记录。':'No listings yet.','仅可取消尚未匹配的挂单。':'Only unmatched listings can be cancelled.','返回发布中心':'Back to publishing center',
+ '我是商家':'I am the seller','我是买家':'I am the buyer','如果你是买家，请发布购买APP申请。':'If you are buying, post an app request.',
+ '如果你是买家，请发布购买开发者账户申请。':'If you are buying, post a developer account request.',
+ '如果你是商家，请发布APP出售申请。':'If you are selling, post an app listing.',
+ '如果你是商家，请发布出售开发者账户申请。':'If you are selling, post a developer account listing.',
+ '取消未匹配挂单':'Cancel unmatched listing','仅发布者可取消未匹配挂单':'Only the publisher can cancel an unmatched listing.','已取消':'Cancelled','挂单已取消':'Listing cancelled',
+ '原型演示账号':'Prototype demo account','当前登录账号':'Current account','切换演示账号可体验另一方的操作。':'Switch demo accounts to try the other party’s actions.',
+ '确认发起角色':'Choose your role','发起角色':'Initiator role','暂无担保订单。':'No escrow orders yet.','此邮箱号不属于本平台担保用户，请核对后再填写':'No registered escrow account uses this email. Please check it and try again.',
+ '已找到平台账号':'Platform account found','买家和商家须为不同账号':'Buyer and seller must be different accounts.',
+ '所选角色的邮箱必须是当前登录账号的绑定邮箱':'The selected role must use the email linked to your current account.',
+ '邀请已发送，等待被邀请方确认。':'Invitation sent. Waiting for the invited party to confirm.',
+ '当前账号不能执行该担保操作':'Your current account cannot perform this escrow action.',
+ '该账号无权查看此担保订单':'This account cannot view the escrow order.',
+ '等待买家付款':'Awaiting buyer payment','买家付款并经平台核验后，商家可提交交付。':'The seller can submit delivery after the platform verifies the buyer’s payment.',
+ '等待商家交付':'Awaiting seller delivery','商家提交完工及交付凭证后，开始 24 小时验收。':'The 24-hour acceptance period starts after the seller submits delivery evidence.',
+ '仅商家可提交完工及交付凭证':'Only the seller can submit delivery evidence.','仅买家可提交退款或投诉':'Only the buyer can request a refund or file a complaint.'
+})) english.set(zh,en);

@@ -16,3 +16,4 @@
 .contact-line{margin-top:6px;overflow-wrap:anywhere}
 .contact-editor{margin:0;padding:12px;min-width:0;border:1px solid var(--line);border-radius:9px}
 .contact-editor legend{font-weight:700;padding:0 5px}
+.invalid-feedback{color:#a12828;font-weight:650}
