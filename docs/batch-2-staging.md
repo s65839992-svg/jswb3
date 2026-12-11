@@ -23,3 +23,7 @@
 | 管理员 | `ADMIN_TOTP_KEY`、`ADMIN_BOOTSTRAP_TOKEN` | TOTP 密文使用 32 字节 base64url 随机密钥。首次在 `/admin/` 使用一次性随机令牌初始化管理员，验证 Google 验证器动态码后再登录。初始化完成后可移除 bootstrap 令牌。保留同一 TOTP 密钥以便现有账号登录。 |
 
 本地使用 Node.js 24，执行 `npm ci`、`npm run build`、`npm test`、`npm run migrate:local`。本地账号集成测试启动独立 Worker 和 D1，使用随机测试密钥。
+
+### 运行时配置复核
+
+预发已保存 Resend 发送密钥、发件地址、Google 客户端 ID 和预发回调地址。Cloudflare Worker 尚未显示 `AUTH_CODE_KEY`、`GOOGLE_CLIENT_SECRET`、`ADMIN_TOTP_KEY` 和 `ADMIN_BOOTSTRAP_TOKEN`。预发 D1 中管理员数量为 0。Resend 已验证 `notify.jswb3.dev` 的发送能力，但该子域没有公开 MX 记录，真实送达验收仍需一个可收信的测试地址。三项端到端验收待完成。
