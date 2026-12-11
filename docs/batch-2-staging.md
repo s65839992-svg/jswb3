@@ -27,3 +27,7 @@
 ### 运行时配置复核
 
 预发已保存 Resend 发送密钥、发件地址、Google 客户端 ID 和预发回调地址。Cloudflare Worker 尚未显示 `AUTH_CODE_KEY`、`GOOGLE_CLIENT_SECRET`、`ADMIN_TOTP_KEY` 和 `ADMIN_BOOTSTRAP_TOKEN`。预发 D1 中管理员数量为 0。Resend 已验证 `notify.jswb3.dev` 的发送能力，但该子域没有公开 MX 记录，真实送达验收仍需一个可收信的测试地址。三项端到端验收待完成。
+
+### Google OAuth 初始化受阻
+
+原 Google Cloud 项目 `meta-will-515803-g3` 创建 Web OAuth 客户端失败，跟踪编号 `c8516756014727294`。去掉回调后重试，客户端列表仍为空。新建专用项目 `ancient-tractor-517404-v0` 后，Google Auth Platform 在品牌初始化阶段返回「创建 OAuth 配置时出错」，尚未到达客户端及回调配置阶段。预发 Google 登录端到端验收待完成。
