@@ -1,0 +1,249 @@
+"use strict";
+
+const messages = {
+  invalid: ["请检查输入。", "Check your input."],
+  invalid_email: ["请输入有效邮箱。", "Enter a valid email address."],
+  invalid_code: ["验证码错误、过期或已使用。", "The code is incorrect, expired or already used."],
+  credentials: ["登录凭证无效。", "The sign-in credentials are invalid."],
+  password_length: ["密码须为 12–128 个字符。", "Use a password with 12–128 characters."],
+  email_unavailable: ["预发邮件服务暂不可用。", "Staging email is unavailable."],
+  admin_unavailable: ["预发管理员凭证尚未配置。", "Staging administrator credentials are unavailable."],
+  email_conflict: ["此邮箱已有归属，请联系客服核验。", "This email already belongs to an account. Contact support for verification."],
+  email_already_bound: ["该账号已有验证邮箱。", "This account already has a verified email."],
+  rate: ["操作过于频繁，请稍后再试。", "Too many attempts. Try again later."],
+  forbidden: ["当前账号没有这项权限。", "Your account does not have permission."],
+  conflict: ["资料已变化或编号已占用，请刷新重试。", "The record changed or is already in use. Refresh and retry."],
+  login_required: ["请先登录。", "Sign in to continue."],
+  admin_login: ["请重新登录后台。", "Sign in to the admin area again."],
+  sent: ["验证码已发送。", "Verification code sent."],
+  done: ["操作成功。", "Changes saved."],
+  error: ["操作暂未完成，请重试。", "The request could not be completed. Try again."],
+};
+
+function localize(zh, en) {
+  return document.body.dataset.locale === "en" ? en : zh;
+}
+
+function copyFor(element, zh, en) {
+  element.dataset.zh = zh;
+  element.dataset.en = en;
+  element.textContent = localize(zh, en);
+  return element;
+}
+
+function feedback(output, code, error = false) {
+  copyFor(output, ...(messages[code] ?? messages.error));
+  output.dataset.error = error;
+}
+
+document.querySelector("#language").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  const next = localize("en", "zh");
+  try {
+    const response = await fetch("/api/language?lang=" + next);
+    if (!response.ok) return;
+    document.body.dataset.locale = next;
+    document.documentElement.lang = next === "en" ? "en" : "zh-CN";
+    document.title = localize(document.body.dataset.titleZh, document.body.dataset.titleEn);
+    button.lang = next === "en" ? "zh-CN" : "en";
+    button.textContent = localize("English", "简体中文");
+    for (const target of document.querySelectorAll("[data-zh][data-en]")) {
+      target.textContent = localize(target.dataset.zh, target.dataset.en);
+    }
+    const url = new URL(location.href);
+    url.searchParams.delete("lang");
+    history.replaceState(null, "", url);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function api(endpoint, body) {
+  const response = await fetch(endpoint, body == null ? undefined : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+function payload(form) {
+  const values = Object.fromEntries(new FormData(form));
+  for (const element of form.querySelectorAll('input[type="number"]')) {
+    values[element.name] = element.value ? Number(element.value) : null;
+  }
+  for (const name of ["enabled", "frozen"]) {
+    if (form.elements[name]) values[name] = form.elements[name].checked;
+  }
+  if (form.querySelector('[name="permissions"]')) {
+    values.permissions = new FormData(form).getAll("permissions");
+  }
+  values.language = document.body.dataset.locale;
+  return values;
+}
+
+document.addEventListener("submit", async event => {
+  const form = event.target;
+  if (!form.dataset.api) return;
+  event.preventDefault();
+  const button = event.submitter ?? form.querySelector("button");
+  button.disabled = true;
+  const output = form.querySelector("output");
+  try {
+    const body = payload(form);
+    const result = await api(form.dataset.api, body);
+    for (const field of form.querySelectorAll('input[type="password"]')) field.value = "";
+    if (result.destination) {
+      location.assign(result.destination);
+      return;
+    }
+    if (form.dataset.copyEmail) document.getElementById(form.dataset.copyEmail).elements.email.value = body.email;
+    if (form.dataset.enroll === "start") {
+      const panel = form.nextElementSibling;
+      panel.querySelector("[data-enroll-secret]").textContent = result.secret;
+      panel.hidden = false;
+    }
+    if (form.dataset.api === "/api/user/password" && !form.elements.current) {
+      location.reload();
+      return;
+    }
+    feedback(output, form.dataset.copyEmail ? "sent" : "done");
+    if (form.dataset.reloadList) await lists.get(form.dataset.reloadList)?.load();
+  } catch (error) {
+    feedback(output, error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function make(tag, text = "") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+function field(name, zh, en, value, type = "text") {
+  const label = make("label");
+  const input = make("input");
+  input.type = type;
+  input.name = name;
+  if (type === "checkbox") input.checked = Boolean(value);
+  else input.value = value ?? "";
+  label.append(copyFor(make("span"), zh, en), input);
+  return label;
+}
+
+function editable(endpoint, fields, record, reloadList) {
+  const form = make("form");
+  form.method = "post";
+  form.action = endpoint;
+  form.dataset.api = endpoint;
+  form.dataset.reloadList = reloadList;
+  const id = make("input");
+  id.type = "number";
+  id.name = "id";
+  id.value = record.id;
+  id.hidden = true;
+  const submit = copyFor(make("button"), "保存", "Save");
+  const output = make("output");
+  output.setAttribute("role", "status");
+  form.append(id, ...fields, submit, output);
+  return form;
+}
+
+function formatTime(seconds) {
+  return new Date(seconds * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
+}
+
+function makeRecord(kind, item) {
+  const article = make("article");
+  if (kind === "users") {
+    article.append(make("strong", item.uid + " · " + (item.username || "—")),
+      make("p", [item.email || "—", item.account_label || "—", formatTime(item.created_at)].join(" · ")));
+    const method = item.registration_method === "google" ? ["Google", "Google"] : ["邮箱验证码", "Email code"];
+    article.append(copyFor(make("p"), ...method));
+    const password = item.has_password ? ["已设密码", "Password set"] : ["未设密码", "Password unset"];
+    article.append(copyFor(make("p"), ...password));
+    const status = item.frozen ? ["已冻结", "Frozen"] : ["正常", "Active"];
+    article.append(copyFor(make("p"), ...status));
+    if (document.querySelector("#admin-permissions").dataset.canEdit === "true") {
+      article.append(editable("/api/admin/user", [
+        field("username", "用户名", "Username", item.username),
+        field("accountLabel", "账户标识", "Account label", item.account_label),
+        field("frozen", "冻结", "Freeze", item.frozen, "checkbox"),
+      ], item, kind));
+    }
+  } else if (kind === "admins") {
+    article.append(make("strong", "A" + String(item.id).padStart(5, "0") + " · " + item.username),
+      copyFor(make("p"), "角色 " + item.role_id, "Role " + item.role_id),
+      item.enabled ? copyFor(make("p"), "已启用", "Enabled") : copyFor(make("p"), "已停用", "Disabled"));
+    if (item.role_id > 1) {
+      article.append(editable("/api/admin/account", [
+        field("roleId", "角色编号", "Role ID", item.role_id, "number"),
+        field("enabled", "启用", "Enabled", item.enabled, "checkbox"),
+      ], item, kind));
+    }
+  } else if (kind === "roles") {
+    article.append(make("strong", String(item.id) + " · " + item.name), make("p", JSON.parse(item.permissions).join(" · ") || "—"));
+    if (item.id > 1) {
+      const edit = copyFor(make("button"), "编辑角色", "Edit role");
+      edit.type = "button";
+      edit.addEventListener("click", () => {
+        const form = document.querySelector('[data-api="/api/admin/role"]');
+        form.elements.id.value = item.id;
+        form.elements.name.value = item.name;
+        const permissions = JSON.parse(item.permissions);
+        for (const checkbox of form.querySelectorAll('[name="permissions"]')) checkbox.checked = permissions.includes(checkbox.value);
+        form.elements.name.focus();
+      });
+      article.append(edit);
+    }
+  } else {
+    const actions = {
+      "user.freeze": ["冻结用户", "Freeze user"], "user.update": ["更新用户", "Update user"],
+      "admin.create": ["新增管理员", "Create admin"], "admin.update": ["更新管理员", "Update admin"],
+      "admin.disable": ["停用管理员", "Disable admin"], "role.create": ["新增角色", "Create role"],
+      "role.update": ["更新角色", "Update role"],
+    };
+    article.append(copyFor(make("strong"), ...(actions[item.action] ?? [item.action, item.action])),
+      make("p", [formatTime(item.occurred_at), item.target, item.admin_username, item.adminUid].join(" · ")));
+  }
+  return article;
+}
+
+const lists = new Map();
+for (const section of document.querySelectorAll("[data-list]")) {
+  const kind = section.dataset.list;
+  const records = section.querySelector("[data-records]");
+  const pagination = section.querySelector("[data-pagination]");
+  const previous = section.querySelector('[data-page="-1"]');
+  const next = section.querySelector('[data-page="1"]');
+  let page = 1;
+  let query = "";
+  let request = 0;
+  async function load(requested = page) {
+    const serial = ++request;
+    const endpoint = kind === "users" || kind === "audit" ? "/api/admin/" + kind : "/api/admin/access";
+    try {
+      const result = await api(endpoint + "?" + new URLSearchParams({ page: requested, q: query, kind }));
+      if (serial !== request) return;
+      page = result.page;
+      records.replaceChildren(...(result.users ?? result.records).map(item => makeRecord(kind, item)));
+      copyFor(pagination, `第 ${page} / ${result.totalPages} 页`, `Page ${page} of ${result.totalPages}`);
+      previous.disabled = page <= 1;
+      next.disabled = page >= result.totalPages;
+    } catch (error) {
+      feedback(pagination, error.message, true);
+    }
+  }
+  lists.set(kind, { load });
+  previous.addEventListener("click", () => load(page - 1));
+  next.addEventListener("click", () => load(page + 1));
+  section.querySelector("[data-search]")?.addEventListener("submit", event => {
+    event.preventDefault();
+    query = event.target.elements.q.value;
+    load(1);
+  });
+  load();
+}
