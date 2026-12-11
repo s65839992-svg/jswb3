@@ -6,6 +6,7 @@ export default defineConfig({
   worker: {
     name: "jswb3-staging",
     compatibilityDate: "2026-12-10",
+    compatibilityFlags: ["nodejs_compat"],
     entrypoint,
     env: {
       DB: bindings.d1({ id: "74069c96-e73b-4f8d-b4d5-29aed62a6c99" }),

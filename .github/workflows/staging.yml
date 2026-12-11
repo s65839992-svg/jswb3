@@ -33,8 +33,10 @@ jobs:
         run: |
           npm run migrate:local
           npm run migrate:local
+      - name: Verify account and admin flows
+        run: npm test
   deploy:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/jswb3-batch-1')
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/jswb3-batch-2')
     needs: build
     runs-on: ubuntu-latest
     environment: staging
@@ -67,4 +69,7 @@ jobs:
           base=https://jswb3-staging.bitmorgan.workers.dev
           curl -fsS --retry 5 --retry-all-errors "$base/" | grep -F 'APP 应用市场'
           curl -fsS --retry 5 --retry-all-errors "$base/admin/" | grep -F '管理工作台'
-          curl -fsS --retry 5 --retry-all-errors "$base/api/health" | jq -e '.status == "ok" and .environment == "staging" and .schemaVersion == "1"'
+          curl -fsS --retry 5 --retry-all-errors "$base/api/health" | jq -e '.status == "ok" and .environment == "staging" and .schemaVersion == "1" and .accountsSchemaVersion == "2"'
+          curl -fsS --retry 5 --retry-all-errors "$base/login" | grep -F '注册与登录'
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "$base/api/admin/users")
+          test "$code" = 401

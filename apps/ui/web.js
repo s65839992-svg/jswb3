@@ -1,0 +1,57 @@
+import { escape, form, hidden, input, submit, words } from "./layout.js";
+
+const email = ["邮箱", "Email"];
+const code = ["邮箱验证码", "Email verification code"];
+const password = ["密码", "Password"];
+const emailInput = () => input("email", email, "email", { autocomplete: "email" });
+
+export function loginPage(next, googleEnabled) {
+  const returnTo = hidden("destination", next);
+  const codeRequest = form("/api/email/code", emailInput() + hidden("purpose", "login") +
+    submit("发送验证码", "Send verification code"), 'data-copy-email="login-email"');
+  return {
+    title: ["JSwb3 登录", "JSwb3 sign in"],
+    heading: ["注册与登录", "Register or sign in"],
+    content: `<div class="grid"><section><h2>${words("邮箱验证码登录", "Email code")}</h2>${codeRequest}
+      ${form("/api/user/login", emailInput() + input("code", code, "text", { autocomplete: "one-time-code" }) +
+        hidden("method", "code") + returnTo + submit("验证并登录", "Verify and sign in"), 'id="login-email"')}</section>
+      <section><h2>${words("密码登录", "Password sign-in")}</h2>
+      ${form("/api/user/login", emailInput() + input("password", password, "password", { autocomplete: "current-password" }) +
+        hidden("method", "password") + returnTo + submit("登录", "Sign in"))}</section></div>
+      <section><h2>Google</h2>
+      ${googleEnabled ? '<a href="/auth/google/start?next=' + encodeURIComponent(next) + '">' + words("使用 Google 登录", "Sign in with Google") + "</a>"
+        : words("Google 登录暂不可用。", "Google sign-in is unavailable.")}</section>`,
+  };
+}
+
+export function profilePage(user, returnTo = "/my") {
+  const profile = form("/api/user/profile", input("username", ["用户名", "Username"], "text", { value: user.username }) +
+    input("accountLabel", ["账户标识", "Account label"], "text", { value: user.account_label, optional: true }) +
+    submit("保存资料", "Save profile"));
+  const credentials = form("/api/user/password",
+    (user.password_hash ? input("current", ["当前密码", "Current password"], "password", { autocomplete: "current-password" }) : "") +
+    input("password", ["新密码（12–128 字符）", "New password (12–128 characters)"], "password", { autocomplete: "new-password" }) +
+    submit("保存密码", "Save password"));
+  const binding = user.email ? `<p>${escape(user.email)} · ${words("已验证", "Verified")}</p>`
+    : form("/api/email/code", emailInput() + hidden("purpose", "bind") +
+      submit("发送绑定验证码", "Send binding code"), 'data-copy-email="bind-email"')
+      + form("/api/user/bind", emailInput() + input("code", code, "text", { autocomplete: "one-time-code" }) +
+        hidden("destination", returnTo) + submit("验证并绑定", "Verify and bind"), 'id="bind-email"');
+  return {
+    title: ["JSwb3 个人中心", "JSwb3 profile"],
+    heading: ["个人中心", "My account"],
+    content: `<p>UID ${escape("U" + String(user.id).padStart(5, "0"))}</p>
+      <div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
+      <section><h2>${words("邮箱绑定", "Email binding")}</h2>${binding}</section>
+      <section><h2>${words("密码", "Password")}</h2>${credentials}</section></div>
+      <section>${form("/api/user/logout", submit("退出登录", "Sign out"))}</section>`,
+  };
+}
+
+export function publishPage() {
+  return {
+    title: ["JSwb3 发布资格", "JSwb3 publishing eligibility"],
+    heading: ["发布资格", "Publishing eligibility"],
+    content: `<p>${words("邮箱已验证。发布表单将在后续批次开放。", "Your email is verified. Listing forms will open in a later release.")}</p>`,
+  };
+}

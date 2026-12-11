@@ -1,75 +1,141 @@
-import { admin } from "../admin/home.js";
 import { home } from "../web/home.js";
+import { adminLoginPage, adminPage } from "../ui/admin.js";
+import { layout, words } from "../ui/layout.js";
+import { loginPage, profilePage, publishPage } from "../ui/web.js";
+import client from "../ui/account-client.js?raw";
+import {
+  adminLogin, adminLogout, currentAdmin, enrollFinish, enrollStart, listAccess, listAudit,
+  listUsers, saveRole, updateAdmin, updateUser,
+} from "./auth/admin.js";
+import { HttpError, clearSession, cookie, cookieValue, destination, json, readBody, redirect } from "./auth/http.js";
+import {
+  beginGoogle, bindEmail, currentUser, finishGoogle, requirePublisher, saveProfile, sendCode, setPassword, userLogin,
+} from "./auth/users.js";
 
-function render(page, locale) {
-  const english = locale === "en";
-  const { title, heading, description } = page[locale];
-  return `<!doctype html>
-<html lang="${english ? "en" : "zh-CN"}">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>${title}</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; color: #15283e; background: #eef3f8; font: 1rem/1.6 system-ui, sans-serif; }
-  header, main { width: min(90%, 62rem); margin: auto; }
-  header { display: flex; justify-content: space-between; gap: 1rem; padding: 1.5rem 0; }
-  main { margin-top: 3rem; padding: clamp(1.5rem, 6vw, 4rem); background: white; border: 1px solid #d6e0ea; border-radius: .75rem; }
-  h1 { margin: 0; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.2; }
-  p { max-width: 34rem; margin-bottom: 0; }
-  a { color: #24589b; }
-</style>
-<header><strong>JSwb3</strong>
-<a href="?lang=${english ? "zh" : "en"}" lang="${english ? "zh-CN" : "en"}">${english ? "简体中文" : "English"}</a>
-</header>
-<main><h1>${heading}</h1><p>${description}</p></main>
-</html>`;
+const get = {
+  "/api/admin/access": listAccess,
+  "/api/admin/audit": listAudit,
+  "/api/admin/users": listUsers,
+  "/api/user/publish-eligibility": async context => json(await requirePublisher(context)),
+  "/api/language": ({ url }) => {
+    const lang = url.searchParams.get("lang");
+    if (lang !== "zh" && lang !== "en") return json({ error: "invalid" }, 400);
+    return json({ ok: true }, 200, { "Set-Cookie": cookie(url, "jswb3_lang", lang, 31_536_000) });
+  },
+};
+
+const post = {
+  "/api/admin/account": updateAdmin,
+  "/api/admin/bootstrap": (context, body) => enrollStart(context, body, true),
+  "/api/admin/enroll/finish": enrollFinish,
+  "/api/admin/enroll/start": enrollStart,
+  "/api/admin/login": adminLogin,
+  "/api/admin/logout": adminLogout,
+  "/api/admin/role": saveRole,
+  "/api/admin/user": updateUser,
+  "/api/email/code": sendCode,
+  "/api/user/bind": bindEmail,
+  "/api/user/login": userLogin,
+  "/api/user/logout": async context => json({ ok: true, destination: "/" }, 200,
+    { "Set-Cookie": await clearSession(context, "user") }),
+  "/api/user/password": setPassword,
+  "/api/user/profile": saveProfile,
+};
+
+async function health(db) {
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version')").all();
+  const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
+  if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
+    return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2" });
+  }
+  return json({ status: "unavailable", environment: "staging" }, 503);
 }
 
-async function health(env) {
-  try {
-    const version = await env.DB.prepare(
-      "SELECT value FROM app_metadata WHERE key = 'schema_version'",
-    ).first("value");
-    if (version === "1") {
-      return Response.json({ status: "ok", environment: "staging", schemaVersion: version },
-        { headers: { "Cache-Control": "no-store" } });
-    }
-  } catch (error) {
-    console.error(JSON.stringify({ event: "staging_d1_health_failed", message: error.message }));
+function render(context, page, status = 200) {
+  const { request, url } = context;
+  const preference = url.searchParams.get("lang");
+  const selected = preference === "zh" || preference === "en";
+  const locale = selected ? preference : cookieValue(request, "jswb3_lang") === "en" ? "en" : "zh";
+  const headers = new Headers({
+    "Content-Type": "text/html; charset=UTF-8",
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex, nofollow",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  });
+  if (selected) headers.set("Set-Cookie", cookie(url, "jswb3_lang", locale, 31_536_000));
+  return new Response(layout({ ...page, locale }), { status, headers });
+}
+
+async function page(context, pathname) {
+  const { db, env, url } = context;
+  if (pathname === "/") {
+    return render(context, {
+      title: [home.zh.title, home.en.title], heading: [home.zh.heading, home.en.heading],
+      content: `<p>${words(home.zh.description, home.en.description)}</p><a href="/publish">${words("查看发布资格", "Check publishing eligibility")}</a>`,
+    });
   }
-  return Response.json({ status: "unavailable", environment: "staging" },
-    { status: 503, headers: { "Cache-Control": "no-store" } });
+  if (pathname === "/login") {
+    const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
+      env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
+    return render(context, loginPage(destination(url.searchParams.get("next")), google));
+  }
+  if (pathname === "/my" || pathname === "/publish") {
+    const user = await currentUser(context, true);
+    if (!user) return redirect("/login?next=" + encodeURIComponent(pathname));
+    if (pathname === "/publish") {
+      return user.email ? render(context, publishPage()) : redirect("/my?next=%2Fpublish");
+    }
+    return render(context, profilePage(user, destination(url.searchParams.get("next"))));
+  }
+  if (pathname === "/admin" || pathname === "/admin/") {
+    const admin = await currentAdmin(context);
+    const bootstrap = !admin && env.ADMIN_BOOTSTRAP_TOKEN && env.ADMIN_TOTP_KEY &&
+      !(await db.prepare("SELECT 1 FROM admins LIMIT 1").first());
+    return render(context, admin ? adminPage(admin) : adminLoginPage(bootstrap));
+  }
+  return new Response("Not found", { status: 404 });
 }
 
 export default {
   async fetch(request, env) {
-    if (request.method !== "GET") {
-      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
-    }
-
     const url = new URL(request.url);
-    if (url.pathname === "/api/health") return health(env);
-    const page = url.pathname === "/" ? home : url.pathname.replace(/\/$/, "") === "/admin" ? admin : null;
-    if (!page) return new Response("Not found", { status: 404 });
-
-    const preference = url.searchParams.get("lang");
-    const cookies = (request.headers.get("Cookie") ?? "").split(";").map(part => part.trim());
-    const locale = preference === "zh" || preference === "en"
-      ? preference
-      : cookies.includes("jswb3_lang=en") ? "en" : "zh";
-    const headers = new Headers({
-      "Content-Type": "text/html; charset=UTF-8",
-      "Cache-Control": "no-store",
-      "X-Robots-Tag": "noindex, nofollow",
-      "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-    });
-    if (preference === "zh" || preference === "en") {
-      const secure = url.protocol === "https:" ? "; Secure" : "";
-      headers.set("Set-Cookie", `jswb3_lang=${locale}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
+    const pathname = url.pathname;
+    const context = { request, url, env, db: env.DB };
+    try {
+      if (request.method === "POST" && Object.hasOwn(post, pathname)) {
+        return await post[pathname](context, await readBody(request, url));
+      }
+      if (request.method !== "GET" || Object.hasOwn(post, pathname)) {
+        return new Response("Method not allowed", { status: 405, headers: { Allow: Object.hasOwn(post, pathname) ? "POST" : "GET" } });
+      }
+      if (pathname === "/api/health") return await health(env.DB);
+      if (pathname === "/assets/account.js") return new Response(client, {
+        headers: { "Content-Type": "text/javascript; charset=UTF-8", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" },
+      });
+      if (pathname === "/auth/google/start") return await beginGoogle(context);
+      if (pathname === "/auth/google/callback") return await finishGoogle(context);
+      if (Object.hasOwn(get, pathname)) return await get[pathname](context);
+      return await page(context, pathname);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        if (pathname.startsWith("/auth/google/")) {
+          const message = error.message === "email_conflict"
+            ? ["此邮箱已有归属，请联系平台客服核验。", "This email already belongs to an account. Contact support for verification."]
+            : error.message === "google_unavailable"
+              ? ["Google 登录暂不可用。", "Google sign-in is unavailable."]
+              : ["Google 登录未完成，请重新发起登录。", "Google sign-in did not complete. Start again."];
+          return render(context, {
+            title: ["Google 登录", "Google sign-in"], heading: ["Google 登录", "Google sign-in"],
+            content: `<p>${words(...message)}</p><a href="/login">${words("返回登录", "Return to sign-in")}</a>`,
+          }, error.status);
+        }
+        return json({ error: error.message }, error.status);
+      }
+      console.error(JSON.stringify({ event: "request_failed", route: pathname, error: error.name }));
+      if (pathname === "/api/health") return json({ status: "unavailable", environment: "staging" }, 503);
+      return json({ error: "error" }, 500);
     }
-    return new Response(render(page, locale), { headers });
   },
 };
