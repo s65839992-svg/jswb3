@@ -189,11 +189,13 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.doesNotMatch(await (await oauth("/my/listings")).text(), /L000001/);
   await oauth("/api/listings/cancel", { body: { id: "1" }, status: 404 });
   await viewer("/api/admin/listings", { status: 403 });
+  await viewer("/api/admin/listing", { body: { id: "1", status: "hidden" }, status: 403 });
   const found = await (await owner("/api/admin/listings?q=U00145&status=open")).json();
   assert.equal(found.records.length,5);
   assert.equal(found.records[0].owner_email,email);
   await owner("/api/admin/listing", { body: { id:"1",status:"hidden" } });
   await browser()("/listings/1", { status: 404 });
+  await viewer("/api/admin/listing", { body: { id: "1", status: "open" }, status: 403 });
   await owner("/api/admin/listing", { body: { id:"1",status:"open" } });
   assert.match(await (await browser()("/listings/1")).text(), /Staging &lt;listing&gt;/);
   for (const { id } of found.records) {
