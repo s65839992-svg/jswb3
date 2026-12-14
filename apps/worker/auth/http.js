@@ -62,7 +62,8 @@ export function emailAddress(value) {
 }
 
 export function destination(value) {
-  return ["/my", "/publish"].includes(value) ? value : "/my";
+  if (["/my", "/my/listings", "/publish"].includes(value)) return value;
+  return typeof value === "string" && /^\/publish\?kind=(sell-app|service|sell-account|buy-app|buy-account)$/.test(value) ? value : "/my";
 }
 
 export function cookieValue(request, name) {

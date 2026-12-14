@@ -30,12 +30,16 @@ export function form(endpoint, controls, attributes = "") {
 export function layout({ title, heading, locale, content, admin = false }) {
   const english = locale === "en";
   const nav = admin ? '<a href="/admin/">' + words("管理工作台", "Admin workspace") + "</a>"
-    : '<a href="/">' + words("APP 应用市场", "App Marketplace") + '</a><a href="/my">' + words("我的", "My account") + "</a>";
+    : '<a href="/">' + words("APP 应用市场", "App Marketplace") + '</a><a href="/demand">' + words("需求大厅", "Requests") + '</a><a href="/publish">' + words("发布中心", "Publish") + '</a><a href="/my">' + words("我的", "My account") + "</a>";
   const headingText = words(...heading);
   // Translate before returning HTML so the selected language also works without JavaScript.
   const translate = markup => !english ? markup : markup.replace(
     /(<span data-zh="[^"]*" data-en="([^"]*)">)[^<]*<\/span>/g,
     (_, open, value) => open + value + "</span>",
+  );
+  const translateOptions = markup => !english ? markup : markup.replace(
+    /(<option [^>]*data-en="([^"]*)"[^>]*>)[^<]*<\/option>/g,
+    (_, open, value) => open + value + "</option>",
   );
   return `<!doctype html>
 <html lang="${english ? "en" : "zh-CN"}">
@@ -65,6 +69,12 @@ export function layout({ title, heading, locale, content, admin = false }) {
   output { color: #334b66; }
   output[data-error=true] { color: #a01b25; }
   .records article { padding: .75rem 0; border-block-end: 1px solid #d6e0ea; overflow-wrap: anywhere; }
+  fieldset { margin: .85rem 0; border: 1px solid #b7c7d7; border-radius: .4rem; min-width: 0; }
+  .listing-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap: .15rem 1rem; max-height: 16rem; overflow: auto; }
+  fieldset button { margin: .25rem 0; }
+  dl { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0,3fr); gap: .5rem; }
+  dt { font-weight: 600; }
+  dd { margin: 0; overflow-wrap: anywhere; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 <script src="/assets/account.js" defer></script>
@@ -72,6 +82,6 @@ export function layout({ title, heading, locale, content, admin = false }) {
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
 <header><strong>JSwb3</strong><nav aria-label="JSwb3">${translate(nav)}</nav>
 <button type="button" id="language" lang="${english ? "zh-CN" : "en"}">${english ? "简体中文" : "English"}</button></header>
-<main><h1>${translate(headingText)}</h1>${translate(content)}</main>
+<main><h1>${translate(headingText)}</h1>${translateOptions(translate(content))}</main>
 </body></html>`;
 }

@@ -40,18 +40,10 @@ export function profilePage(user, returnTo = "/my") {
   return {
     title: ["JSwb3 个人中心", "JSwb3 profile"],
     heading: ["个人中心", "My account"],
-    content: `<p>UID ${escape("U" + String(user.id).padStart(5, "0"))}</p>
+    content: `<p>UID ${escape("U" + String(user.id).padStart(5, "0"))} · <a href="/my/listings">${words("我的发布","My listings")}</a></p>
       <div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
       <section><h2>${words("邮箱绑定", "Email binding")}</h2>${binding}</section>
       <section><h2>${words("密码", "Password")}</h2>${credentials}</section></div>
       <section>${form("/api/user/logout", submit("退出登录", "Sign out"))}</section>`,
-  };
-}
-
-export function publishPage() {
-  return {
-    title: ["JSwb3 发布资格", "JSwb3 publishing eligibility"],
-    heading: ["发布资格", "Publishing eligibility"],
-    content: `<p>${words("邮箱已验证。发布表单将在后续批次开放。", "Your email is verified. Listing forms will open in a later release.")}</p>`,
   };
 }

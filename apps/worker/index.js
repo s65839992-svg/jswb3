@@ -1,18 +1,22 @@
-import { home } from "../web/home.js";
 import { adminLoginPage, adminPage } from "../ui/admin.js";
 import { layout, words } from "../ui/layout.js";
-import { loginPage, profilePage, publishPage } from "../ui/web.js";
+import { loginPage, profilePage } from "../ui/web.js";
 import client from "../ui/account-client.js?raw";
 import {
   adminLogin, adminLogout, currentAdmin, enrollFinish, enrollStart, listAccess, listAudit,
-  listUsers, saveRole, updateAdmin, updateUser,
+  listUsers, requireAdmin, saveRole, updateAdmin, updateUser,
 } from "./auth/admin.js";
 import { HttpError, clearSession, cookie, cookieValue, destination, json, readBody, redirect } from "./auth/http.js";
 import {
   beginGoogle, bindEmail, currentUser, finishGoogle, requirePublisher, saveProfile, sendCode, setPassword, userLogin,
 } from "./auth/users.js";
 
+import { adminListings, cancelListing, createListing, listListings, listingDetail, listingId, moderateListing } from "../listings/service.js";
+import { kinds } from "../listings/schema.js";
+import { detailPage, listingIndex, publishPage } from "../listings/views.js";
+
 const get = {
+  "/api/admin/listings": adminListings,
   "/api/admin/access": listAccess,
   "/api/admin/audit": listAudit,
   "/api/admin/users": listUsers,
@@ -25,6 +29,9 @@ const get = {
 };
 
 const post = {
+  "/api/listings": createListing,
+  "/api/listings/cancel": cancelListing,
+  "/api/admin/listing": moderateListing,
   "/api/admin/account": updateAdmin,
   "/api/admin/bootstrap": (context, body) => enrollStart(context, body, true),
   "/api/admin/enroll/finish": enrollFinish,
@@ -43,10 +50,11 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
-    return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2" });
+    return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
+      ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}) });
   }
   return json({ status: "unavailable", environment: "staging" }, 503);
 }
@@ -70,23 +78,32 @@ function render(context, page, status = 200) {
 
 async function page(context, pathname) {
   const { db, env, url } = context;
-  if (pathname === "/") {
-    return render(context, {
-      title: [home.zh.title, home.en.title], heading: [home.zh.heading, home.en.heading],
-      content: `<p>${words(home.zh.description, home.en.description)}</p><a href="/publish">${words("查看发布资格", "Check publishing eligibility")}</a>`,
-    });
+  if (pathname === "/" || pathname === "/demand") {
+    const scope = pathname === "/" ? "market" : "demand";
+    return render(context, listingIndex(scope, await listListings(context, scope)));
+  }
+  if (pathname.startsWith("/listings/")) {
+    return render(context, detailPage(await listingDetail(context, listingId(pathname.slice("/listings/".length))), env.PLATFORM_SUPPORT));
+  }
+  if (pathname === "/admin/listings") {
+    await requireAdmin(context, "listings.manage");
+    return render(context, listingIndex("admin", await listListings(context, "admin")));
   }
   if (pathname === "/login") {
     const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
     return render(context, loginPage(destination(url.searchParams.get("next")), google));
   }
-  if (pathname === "/my" || pathname === "/publish") {
+  if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {
+    const requestedKind = url.searchParams.get("kind");
+    const kind = Object.hasOwn(kinds, requestedKind) ? requestedKind : null;
+    const requestedPage = pathname === "/publish" && kind ? pathname + "?kind=" + kind : pathname;
     const user = await currentUser(context, true);
-    if (!user) return redirect("/login?next=" + encodeURIComponent(pathname));
+    if (!user) return redirect("/login?next=" + encodeURIComponent(requestedPage));
     if (pathname === "/publish") {
-      return user.email ? render(context, publishPage()) : redirect("/my?next=%2Fpublish");
+      return user.email ? render(context, publishPage(kind)) : redirect("/my?next=" + encodeURIComponent(requestedPage));
     }
+    if (pathname === "/my/listings") return render(context, listingIndex("mine", await listListings(context,"mine",user)));
     return render(context, profilePage(user, destination(url.searchParams.get("next"))));
   }
   if (pathname === "/admin" || pathname === "/admin/") {
@@ -120,6 +137,11 @@ export default {
       return await page(context, pathname);
     } catch (error) {
       if (error instanceof HttpError) {
+        if (!pathname.startsWith("/api/") && (error.status === 401 || error.status === 403 || error.status === 404)) {
+          if (error.status === 401 && pathname.startsWith("/admin/")) return redirect("/admin/");
+          const heading = error.status === 404 ? ["发布记录不可用","Listing unavailable"] : ["没有访问权限","Access denied"];
+          return render(context, { title: heading, heading, content: `<p><a href="/">${words("返回首页","Return home")}</a></p>` }, error.status);
+        }
         if (pathname.startsWith("/auth/google/")) {
           const message = error.message === "email_conflict"
             ? ["此邮箱已有归属，请联系平台客服核验。", "This email already belongs to an account. Contact support for verification."]

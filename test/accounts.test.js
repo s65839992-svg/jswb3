@@ -48,7 +48,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     await db.batch(sql.split(";").map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
   }
@@ -116,8 +116,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const callback = await googleCallback(303);
   assert.equal(callback.headers.get("Location"), "/publish");
   await oauth("/api/user/publish-eligibility", { status: 403 });
-  const publish = await oauth("/publish", { status: 303 });
-  assert.equal(publish.headers.get("Location"), "/my?next=%2Fpublish");
+  const publishRedirect = await oauth("/publish", { status: 303 });
+  assert.equal(publishRedirect.headers.get("Location"), "/my?next=%2Fpublish");
   await oauth("/api/email/code", { body: { email, purpose: "bind" } });
   await oauth("/api/user/bind", { body: { email, code: sent.text.match(/\d{6}/)[0] }, status: 409 });
   await oauth("/api/email/code", { body: { email: google.email, purpose: "bind" } });
@@ -151,6 +151,58 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await viewer("/api/admin/login", { body: { ...viewerData, code: await totp(pending.secret, currentStep + 1) } });
   const query = await (await viewer("/api/admin/users?q=U00145")).json();
   assert.deepEqual(query.users.map(record => record.uid), ["U00145"]);
+  const common = {
+    title: "Staging <listing>", platform: "apple", warranty: "no", warrantyDays: "8",
+    payer: "buyer", channel: "telegram", contact: "@listing_test",
+  };
+  const app = { regions: ["US","CN"], category: "tools", package: "white", features: ["h5"], tracking: "ad", days: "2" };
+  const cases = [
+    { kind: "sell-app", ...app, price: "100" },
+    { kind: "service", mode: "white", regions: ["US"], custom: [], tracking: "none", days: "2", price: "23.50" },
+    { kind: "sell-account", account: "new", hours: "4", price: "80" },
+    { kind: "buy-app", ...app, min: "10", max: "12" },
+    { kind: "buy-account", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
+  ];
+  const first = { ...common, ...cases[0], submission: randomToken(16) };
+  await browser()("/api/listings", { body: first, status: 401 });
+  await user("/api/listings", { body: { ...first, regions: [] }, status: 400 });
+  await user("/api/listings", { body: { ...common, ...cases[1], submission: randomToken(16), custom: ["h5","native"] }, status: 400 });
+  await user("/api/listings", { body: { ...common, ...cases[3], submission: randomToken(16), min: "13" }, status: 400 });
+  await user("/api/listings", { body: { ...first, contact: " " }, status: 400 });
+  await user("/api/listings", { body: { ...first, warranty: "yes", warrantyDays: "0" }, status: 400 });
+  await user("/api/listings", { body: first, status: 201 });
+  await user("/api/listings", { body: first });
+  await user("/api/listings", { body: { ...first, title: "Other" }, status: 409 });
+  for (const item of cases.slice(1)) {
+    await user("/api/listings", { body: { ...common, ...item, submission: randomToken(16), title: item.kind }, status: 201 });
+  }
+  const publish = await (await user("/publish?kind=sell-app&lang=en")).text();
+  assert.equal([...publish.matchAll(/name="regions"/g)].length,177);
+  assert.match(publish, /Sell an app/);
+  assert.match(await (await user("/")).text(), /Staging &lt;listing&gt;/);
+  assert.match(await (await user("/demand")).text(), /buy-account/);
+  assert.doesNotMatch(await (await user("/demand")).text(), /Staging &lt;listing&gt;/);
+  const detail = await (await user("/listings/1")).text();
+  assert.match(detail,/https:\/\/t.me\/listing_test/);
+  assert.doesNotMatch(detail,/user@example.test/);
+  assert.match(await (await user("/my/listings?q=L000001&status=open")).text(), /L000001/);
+  assert.doesNotMatch(await (await oauth("/my/listings")).text(), /L000001/);
+  await oauth("/api/listings/cancel", { body: { id: "1" }, status: 404 });
+  await viewer("/api/admin/listings", { status: 403 });
+  const found = await (await owner("/api/admin/listings?q=U00145&status=open")).json();
+  assert.equal(found.records.length,5);
+  assert.equal(found.records[0].owner_email,email);
+  await owner("/api/admin/listing", { body: { id:"1",status:"hidden" } });
+  await browser()("/listings/1", { status: 404 });
+  await owner("/api/admin/listing", { body: { id:"1",status:"open" } });
+  assert.match(await (await browser()("/listings/1")).text(), /Staging &lt;listing&gt;/);
+  for (const { id } of found.records) {
+    await user("/api/listings/cancel", { body: {id:String(id)} });
+    await browser()("/listings/"+id, { status:404 });
+  }
+  await user("/api/listings/cancel", { body: {id:"1"} });
+  assert.equal((await (await owner("/api/admin/listings?q=U00145&status=cancelled")).json()).records.length,5);
+
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });
@@ -162,5 +214,5 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
   await viewer("/api/admin/users", { status: 401 });
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3" });
 });
