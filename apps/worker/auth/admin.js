@@ -7,7 +7,7 @@ import {
 } from "./http.js";
 import { userView } from "./users.js";
 
-const permissions = ["users.read", "users.write", "audit.read"];
+const permissions = ["users.read", "users.write", "audit.read", "listings.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();
@@ -26,7 +26,7 @@ export async function currentAdmin(context) {
   return { ...admin, uid: uid(admin.id, "A"), owner: admin.role_id === 1, permissions: JSON.parse(admin.permissions) };
 }
 
-async function requireAdmin(context, permission) {
+export async function requireAdmin(context, permission) {
   const admin = await currentAdmin(context);
   requireCondition(admin, 401, "admin_login");
   requireCondition(permission === "owner" ? admin.owner : admin.permissions.includes(permission), 403, "forbidden");

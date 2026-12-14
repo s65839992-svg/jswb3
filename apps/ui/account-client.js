@@ -16,6 +16,14 @@ const messages = {
   login_required: ["请先登录。", "Sign in to continue."],
   admin_login: ["请重新登录后台。", "Sign in to the admin area again."],
   sent: ["验证码已发送。", "Verification code sent."],
+  listing_invalid: ["请填写标题、联系方式及必填选项。", "Fill in the title, contact details, and required options."],
+  listing_regions: ["请至少选择一个上架地区。", "Choose at least one region."],
+  listing_number: ["请检查金额或交付、质保时长。", "Check the amounts and delivery or warranty durations."],
+  listing_budget: ["最低预算不能高于最高预算。", "The minimum budget cannot exceed the maximum."],
+  listing_exclusive: ["任意更换 H5 链接与原生包上架只能选择一项。", "Choose at most one of changing the H5 URL and native app publishing."],
+  listing_state: ["挂单状态已变化，请刷新。", "The listing status changed. Refresh the page."],
+  verify_email: ["请先验证邮箱。", "Verify your email first."],
+  copied: ["已复制。", "Copied."],
   done: ["操作成功。", "Changes saved."],
   error: ["操作暂未完成，请重试。", "The request could not be completed. Try again."],
 };
@@ -79,6 +87,10 @@ function payload(form) {
   if (form.querySelector('[name="permissions"]')) {
     values.permissions = new FormData(form).getAll("permissions");
   }
+  for (const group of form.querySelectorAll("[data-multiple]")) {
+    const name = group.dataset.multiple;
+    values[name] = new FormData(form).getAll(name);
+  }
   values.language = document.body.dataset.locale;
   return values;
 }
@@ -87,6 +99,7 @@ document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
   event.preventDefault();
+  if (Object.hasOwn(form.dataset, "confirmListing") && !confirm(localize("确认取消此发布？", "Cancel this listing?"))) return;
   const button = event.submitter ?? form.querySelector("button");
   button.disabled = true;
   const output = form.querySelector("output");
@@ -94,6 +107,10 @@ document.addEventListener("submit", async event => {
     const body = payload(form);
     const result = await api(form.dataset.api, body);
     for (const field of form.querySelectorAll('input[type="password"]')) field.value = "";
+    if (Object.hasOwn(form.dataset, "refresh")) {
+      location.reload();
+      return;
+    }
     if (result.destination) {
       location.assign(result.destination);
       return;
@@ -205,6 +222,7 @@ function makeRecord(kind, item) {
       "admin.create": ["新增管理员", "Create admin"], "admin.update": ["更新管理员", "Update admin"],
       "admin.disable": ["停用管理员", "Disable admin"], "role.create": ["新增角色", "Create role"],
       "role.update": ["更新角色", "Update role"],
+      "listing.hide": ["下架发布", "Hide listing"], "listing.restore": ["恢复发布", "Restore listing"],
     };
     article.append(copyFor(make("strong"), ...(actions[item.action] ?? [item.action, item.action])),
       make("p", [formatTime(item.occurred_at), item.target, item.admin_username, item.adminUid].join(" · ")));
@@ -246,4 +264,40 @@ for (const section of document.querySelectorAll("[data-list]")) {
     load(1);
   });
   load();
+}
+
+for (const group of document.querySelectorAll("[data-multiple]")) {
+  const boxes = [...group.querySelectorAll('input[type="checkbox"]')];
+  const update = () => { group.querySelector("[data-selected-count]").textContent = boxes.filter(box => box.checked).length; };
+  group.addEventListener("change", update);
+  for (const button of group.querySelectorAll("[data-selection]")) {
+    button.addEventListener("click", () => {
+      for (const box of boxes) box.checked = button.dataset.selection === "invert" ? !box.checked : button.dataset.selection === "all";
+      update();
+    });
+  }
+  update();
+}
+for (const form of document.querySelectorAll("[data-listing-form]")) {
+  const days = form.querySelector("[data-warranty-days]");
+  const warranty = form.elements.warranty;
+  const update = () => {
+    const enabled = warranty.value === "yes";
+    days.hidden = !enabled;
+    days.querySelector("input").required = enabled;
+    if (!enabled) days.querySelector("input").value = "";
+  };
+  warranty.addEventListener("change", update);
+  update();
+}
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const output = button.parentElement.querySelector("output");
+    try {
+      await navigator.clipboard.writeText(button.dataset.copy);
+      feedback(output,"copied");
+    } catch {
+      feedback(output,"error",true);
+    }
+  });
 }
