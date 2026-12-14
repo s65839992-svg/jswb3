@@ -137,9 +137,8 @@ export async function listListings({ db, url }, scope, actor) {
     const columns = scope === "admin"
       ? ["printf('U%05d',owner_id)", "owner_name", "owner_email"]
       : ["printf('L%06d',id)", "title"];
-    where.push("(" + columns.map(column => column + " LIKE ? ESCAPE '\\'").join(" OR ") + ")");
-    const pattern = "%" + q.replace(/[\\%_]/g,"\\$&") + "%";
-    values.push(...columns.map(() => pattern));
+    where.push("(" + columns.map(column => "instr(lower(" + column + "), lower(?)) > 0").join(" OR ") + ")");
+    values.push(...columns.map(() => q));
   }
   const clause = where.length ? "WHERE " + where.join(" AND ") : "";
   const { total } = await db.prepare("SELECT count(*) AS total FROM listings " + clause).bind(...values).first();

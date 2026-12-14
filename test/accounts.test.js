@@ -174,13 +174,13 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/listings", { body: first });
   await user("/api/listings", { body: { ...first, title: "Other" }, status: 409 });
   for (const item of cases.slice(1)) {
-    await user("/api/listings", { body: { ...common, ...item, submission: randomToken(16), title: item.kind }, status: 201 });
+    await user("/api/listings", { body: { ...common, ...item, submission: randomToken(16), title: item.kind + " 1234567890".repeat(6) }, status: 201 });
   }
   const publish = await (await user("/publish?kind=sell-app&lang=en")).text();
   assert.equal([...publish.matchAll(/name="regions"/g)].length,177);
   assert.match(publish, /Sell an app/);
   assert.match(await (await user("/")).text(), /Staging &lt;listing&gt;/);
-  assert.match(await (await user("/demand")).text(), /buy-account/);
+  assert.match(await (await user("/demand?q=" + encodeURIComponent("buy-account" + " 1234567890".repeat(6)))).text(), /buy-account/);
   assert.doesNotMatch(await (await user("/demand")).text(), /Staging &lt;listing&gt;/);
   const detail = await (await user("/listings/1")).text();
   assert.match(detail,/https:\/\/t.me\/listing_test/);
