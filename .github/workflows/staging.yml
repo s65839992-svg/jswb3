@@ -68,7 +68,16 @@ jobs:
           else
             npm run deploy:staging
           fi
-      - name: Check both pages and the D1 binding
+  verify:
+    if: >-
+      always() && needs.build.result == 'success' &&
+      (needs.deploy.result == 'success' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/codex/jswb3-batch-4' &&
+      contains(github.event.head_commit.message, '[verify staging]')))
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check both pages, D1 and matching access
         run: |
           base=https://jswb3-staging.bitmorgan.workers.dev
           curl -fsS --retry 5 --retry-all-errors "$base/" | grep -F 'APP 应用市场'
