@@ -11,6 +11,7 @@ export default defineConfig({
     env: {
       DB: bindings.d1({ id: "74069c96-e73b-4f8d-b4d5-29aed62a6c99" }),
     },
+    triggers: [{ type: "scheduled", schedule: "*/5 * * * *" }],
     workersDev: true,
     previewUrls: false,
     observability: { enabled: true },

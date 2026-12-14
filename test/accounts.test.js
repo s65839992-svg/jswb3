@@ -9,6 +9,7 @@ const password = "a test password only";
 
 test("Worker accounts, D1, OAuth and admin permissions", async t => {
   let sent;
+  const notices = new Map();
   let google = { sub: "google-test-subject", email: "google@example.test", email_verified: true };
   const fixture = {
     AUTH_CODE_KEY: randomToken(),
@@ -30,7 +31,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     outboundService: async request => {
       const url = new URL(request.url);
       if (url.hostname === "api.resend.com") {
-        sent = await request.json();
+        const mail = await request.json();
+        if (mail.subject.includes("验证码") || mail.subject.includes("verification code")) sent = mail;
+        else notices.set(request.headers.get("Idempotency-Key"), mail);
         return Response.json({ id: "test-email" });
       }
       if (url.hostname === "oauth2.googleapis.com") {
@@ -48,9 +51,11 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
-    await db.batch(sql.split(";").map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
+    const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
+      block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
+    await db.batch(statements.map(statement => db.prepare(statement)));
   }
 
   function browser() {
@@ -205,6 +210,46 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/listings/cancel", { body: {id:"1"} });
   assert.equal((await (await owner("/api/admin/listings?q=U00145&status=cancelled")).json()).records.length,5);
 
+  const demand = { ...common, ...cases[3], title: "Matching acceptance", submission: randomToken(16) };
+  const otherDemand = { ...demand, title: "Expiring demand", submission: randomToken(16) };
+  await user("/api/listings", { body: demand, status: 201 });
+  await user("/api/listings", { body: otherDemand, status: 201 });
+  const { id: demandId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(demand.title).first();
+  const { id: expiringId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(otherDemand.title).first();
+  await anonymous("/my/orders", { status: 303 });
+  await anonymous("/api/matches/start", { body: { id: demandId }, status: 401 });
+  await user("/api/matches/start", { body: { id: demandId }, status: 409 });
+  assert.match(await (await oauth("/listings/" + demandId)).text(), /确认匹配/);
+  await oauth("/api/matches/start", { body: { id: demandId } });
+  await oauth("/api/matches/start", { body: { id: demandId }, status: 409 });
+  await anonymous("/listings/" + demandId, { status: 404 });
+  await user("/api/listings/cancel", { body: { id: String(demandId) }, status: 409 });
+  await oauth("/api/matches/quote", { body: { id: 1, price: 21 }, status: 409 });
+  await user("/api/matches/quote", { body: { id: 1, price: 21 } });
+  await user("/api/matches/quote", { body: { id: 1, price: 22 } });
+  await oauth("/api/matches/confirm", { body: { id: 1, revision: 1 }, status: 409 });
+  await user("/api/matches/confirm", { body: { id: 1, revision: 2 }, status: 409 });
+  await oauth("/api/matches/confirm", { body: { id: 1, revision: 2 } });
+  assert.match(await (await oauth("/my/orders")).text(), /22 USDT/);
+  await oauth("/api/matches/cancel", { body: { id: 1 }, status: 409 });
+  for (const field of ["payment_evidence_at", "paid_at"]) {
+    await db.prepare("UPDATE listing_matches SET " + field + " = 1 WHERE id = 1").run();
+    await user("/api/matches/cancel", { body: { id: 1 }, status: 409 });
+    await db.prepare("UPDATE listing_matches SET " + field + " = NULL WHERE id = 1").run();
+  }
+  await user("/api/matches/cancel", { body: { id: 1 } });
+  assert.match(await (await user("/my/orders")).text(), /已取消/);
+  await anonymous("/listings/" + demandId, { status: 404 });
+  await oauth("/api/matches/start", { body: { id: expiringId } });
+  await db.prepare("UPDATE listing_matches SET quote_deadline = 1 WHERE id = 2").run();
+  await user("/api/matches/quote", { body: { id: 2, price: 21 }, status: 409 });
+  assert.match(await (await anonymous("/demand")).text(), /Expiring demand/);
+  await oauth("/api/matches/start", { body: { id: expiringId } });
+  await t.waitFor(() => {
+    assert.ok([...notices.values()].some(mail => mail.subject.includes("商家已确认报价") && mail.to[0] === email));
+    assert.ok([...notices.values()].some(mail => mail.subject.includes("买家已取消求购") && mail.to[0] === "google@example.test"));
+  });
+
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });
@@ -216,5 +261,5 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
   await viewer("/api/admin/users", { status: 401 });
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4" });
 });
