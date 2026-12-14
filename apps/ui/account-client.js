@@ -21,6 +21,7 @@ const messages = {
   listing_number: ["请检查金额或交付、质保时长。", "Check the amounts and delivery or warranty durations."],
   listing_budget: ["最低预算不能高于最高预算。", "The minimum budget cannot exceed the maximum."],
   listing_exclusive: ["任意更换 H5 链接与原生包上架只能选择一项。", "Choose at most one of changing the H5 URL and native app publishing."],
+  match_state: ["匹配状态已变化或当前操作不可用，请刷新。", "This action is no longer available. Refresh the page."],
   listing_state: ["挂单状态已变化，请刷新。", "The listing status changed. Refresh the page."],
   verify_email: ["请先验证邮箱。", "Verify your email first."],
   copied: ["已复制。", "Copied."],

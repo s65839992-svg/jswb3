@@ -1,3 +1,7 @@
+import { changeMatch } from "../matching/service.js";
+import { matchControl, ordersPage } from "../matching/views.js";
+import { expireQuotes, participantMatches } from "../matching/store.js";
+import { sendMatchNotifications } from "../matching/notifications.js";
 import { adminLoginPage, adminPage } from "../ui/admin.js";
 import { layout, words } from "../ui/layout.js";
 import { loginPage, profilePage } from "../ui/web.js";
@@ -6,7 +10,7 @@ import {
   adminLogin, adminLogout, currentAdmin, enrollFinish, enrollStart, listAccess, listAudit,
   listUsers, requireAdmin, saveRole, updateAdmin, updateUser,
 } from "./auth/admin.js";
-import { HttpError, clearSession, cookie, cookieValue, destination, json, readBody, redirect } from "./auth/http.js";
+import { HttpError, clearSession, cookie, cookieValue, destination, json, now, readBody, redirect } from "./auth/http.js";
 import {
   beginGoogle, bindEmail, currentUser, finishGoogle, requirePublisher, saveProfile, sendCode, setPassword, userLogin,
 } from "./auth/users.js";
@@ -29,6 +33,10 @@ const get = {
 };
 
 const post = {
+  "/api/matches/start": (context, body) => changeMatch(context, body, "match"),
+  "/api/matches/quote": (context, body) => changeMatch(context, body, "quote"),
+  "/api/matches/confirm": (context, body) => changeMatch(context, body, "confirm"),
+  "/api/matches/cancel": (context, body) => changeMatch(context, body, "cancel"),
   "/api/listings": createListing,
   "/api/listings/cancel": cancelListing,
   "/api/admin/listing": moderateListing,
@@ -50,11 +58,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
-      ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}) });
+      ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
+      ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
   }
   return json({ status: "unavailable", environment: "staging" }, 503);
 }
@@ -79,11 +88,16 @@ function render(context, page, status = 200) {
 async function page(context, pathname) {
   const { db, env, url } = context;
   if (pathname === "/" || pathname === "/demand") {
+    await expireQuotes(db, now());
     const scope = pathname === "/" ? "market" : "demand";
     return render(context, listingIndex(scope, await listListings(context, scope)));
   }
   if (pathname.startsWith("/listings/")) {
-    return render(context, detailPage(await listingDetail(context, listingId(pathname.slice("/listings/".length))), env.PLATFORM_SUPPORT));
+    await expireQuotes(db, now());
+    const item = await listingDetail(context, listingId(pathname.slice("/listings/".length)));
+    const detail = detailPage(item, env.PLATFORM_SUPPORT);
+    detail.content += matchControl(item, await currentUser(context));
+    return render(context, detail);
   }
   if (pathname === "/admin/listings") {
     await requireAdmin(context, "listings.manage");
@@ -93,6 +107,14 @@ async function page(context, pathname) {
     const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
     return render(context, loginPage(destination(url.searchParams.get("next")), google));
+  }
+  if (pathname === "/my/orders") {
+    const user = await currentUser(context);
+    if (!user) return redirect("/login?next=/my/orders");
+    await expireQuotes(db, now());
+    const before = url.searchParams.get("before");
+    const { results } = await participantMatches(db, user.id, before === null ? null : listingId(before));
+    return render(context, ordersPage(results, user));
   }
   if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {
     const requestedKind = url.searchParams.get("kind");
@@ -116,13 +138,22 @@ async function page(context, pathname) {
 }
 
 export default {
-  async fetch(request, env) {
+  async scheduled(_event, env, execution) {
+    await expireQuotes(env.DB, now());
+    execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));
+  },
+
+  async fetch(request, env, execution) {
     const url = new URL(request.url);
     const pathname = url.pathname;
     const context = { request, url, env, db: env.DB };
     try {
       if (request.method === "POST" && Object.hasOwn(post, pathname)) {
-        return await post[pathname](context, await readBody(request, url));
+        const response = await post[pathname](context, await readBody(request, url));
+        if (pathname.startsWith("/api/matches/") && response.ok) {
+          execution?.waitUntil(sendMatchNotifications(context));
+        }
+        return response;
       }
       if (request.method !== "GET" || Object.hasOwn(post, pathname)) {
         return new Response("Method not allowed", { status: 405, headers: { Allow: Object.hasOwn(post, pathname) ? "POST" : "GET" } });

@@ -1,0 +1,66 @@
+import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
+
+export function matchControl(item, user) {
+  if (item.status !== "open" || user?.id === item.owner_id) return "";
+  if (!user) {
+    return '<p><a href="/login?next=/listings/' + item.id + '">' + words("登录后匹配", "Sign in to match") + "</a></p>";
+  }
+  if (!user.email) return '<p><a href="/my">' + words("先绑定邮箱", "Bind your email first") + "</a></p>";
+  return form("/api/matches/start", hidden("id", item.id) + submit("确认匹配", "Match listing"));
+}
+
+function matchCard(item, user) {
+  const ownsListing = user.id === item.owner_id;
+  const demand = item.quote_deadline != null;
+  const active = item.expired_at == null && item.cancelled_at == null;
+  const canCancel = active && demand && ownsListing && item.paid_at == null && item.payment_evidence_at == null;
+  const buyer = demand === ownsListing;
+  let state = ["已匹配", "Matched"];
+  if (item.expired_at) state = ["报价已超时", "Quote expired"];
+  else if (item.cancelled_at) state = ["已取消", "Cancelled"];
+  else if (item.confirmed_at) state = ["报价已确认", "Quote confirmed"];
+  else if (demand && item.quote_revision) state = ["等待商家确认", "Awaiting seller confirmation"];
+  else if (demand) state = ["等待买家报价", "Awaiting buyer quote"];
+
+  const controls = [];
+  const id = hidden("id", item.id);
+  if (active && demand && !item.confirmed_at) {
+    if (ownsListing) {
+      controls.push(form("/api/matches/quote", id +
+        input("price", ["协商价（整数 USDT）", "Agreed price (whole USDT)"], "number", { value: item.quote_usdt }) +
+        submit("提交报价", "Submit quote")));
+    } else if (item.quote_revision) {
+      controls.push(form("/api/matches/confirm", id + hidden("revision", item.quote_revision) +
+        submit("确认当前报价", "Confirm current quote")));
+    }
+  }
+  if (canCancel) controls.push(form("/api/matches/cancel", id + submit("取消求购并下架", "Cancel and unlist request")));
+  const deadline = active && demand && !item.confirmed_at
+    ? "<p>" + words("报价截止", "Quote deadline") + " · " + timestamp(item.quote_deadline) + "</p>" : "";
+  return `<article><h2>${escape(item.title)}</h2>
+    <p>#${item.id} · ${buyer ? words("买家", "Buyer") : words("商家", "Seller")} · ${words(...state)}</p>
+    <p>${words("挂单发布", "Listing published")} · ${timestamp(item.published_at)}</p>
+    <p>${words("匹配时间", "Matched at")} · ${timestamp(item.created_at)}</p>
+    <p>${words("付款时间", "Payment time")} · ${item.paid_at ? timestamp(item.paid_at) : words("未支付", "Unpaid")}</p>
+    <p>${words("对方邮箱", "Other party's email")} · ${escape(item.contact_email || "—")}</p>
+    ${item.contact ? "<p>" + words("对方联系方式", "Other party's contact") + " · " + escape(item.contact_channel) + " · " + escape(item.contact) + "</p>" : ""}
+    ${item.quote_usdt ? "<p>" + words("协商价", "Agreed price") + " · " + item.quote_usdt + " USDT</p>" : ""}
+    ${deadline}${controls.join("")}</article>`;
+}
+
+function timestamp(seconds) {
+  const iso = new Date(seconds * 1000).toISOString();
+  return '<time datetime="' + iso + '">' + iso.slice(0, 16).replace("T", " ") + " UTC</time>";
+}
+
+export function ordersPage(items, user) {
+  const page = items.slice(0, 20);
+  const pagination = items.length > page.length
+    ? '<p><a href="/my/orders?before=' + page.at(-1).id + '">' + words("更早记录", "Older records") + "</a></p>" : "";
+  return {
+    title: ["我的订单", "My orders"],
+    heading: ["我的订单", "My orders"],
+    content: (page.map(item => matchCard(item, user)).join("") ||
+      "<p>" + words("暂无匹配记录。", "No matches yet.") + "</p>") + pagination,
+  };
+}
