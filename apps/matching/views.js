@@ -1,3 +1,4 @@
+import { orderLink } from "../orders/views.js";
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
 
 export function matchControl(item, user) {
@@ -16,14 +17,19 @@ function matchCard(item, user) {
   const canCancel = active && demand && ownsListing && item.paid_at == null && item.payment_evidence_at == null;
   const buyer = demand === ownsListing;
   let state = ["已匹配", "Matched"];
-  if (item.expired_at) state = ["报价已超时", "Quote expired"];
+  if (item.order_state==="closed") state = ["付款超时","Payment expired"];
+  else if (item.paid_at) state = ["待交付","Awaiting delivery"];
+  else if (item.expired_at) state = ["报价已超时", "Quote expired"];
   else if (item.cancelled_at) state = ["已取消", "Cancelled"];
   else if (item.confirmed_at) state = ["报价已确认", "Quote confirmed"];
   else if (demand && item.quote_revision) state = ["等待商家确认", "Awaiting seller confirmation"];
   else if (demand) state = ["等待买家报价", "Awaiting buyer quote"];
 
-  const controls = [];
+  const controls = item.order_id ? [orderLink(item.order_id)] : [];
   const id = hidden("id", item.id);
+  if (!item.order_id && active && buyer && (!demand || item.confirmed_at) && !item.payment_evidence_at && !item.paid_at) {
+    controls.push(form("/api/orders/resume",id+submit("生成订单","Create order")));
+  }
   if (active && demand && !item.confirmed_at) {
     if (ownsListing) {
       controls.push(form("/api/matches/quote", id +
@@ -53,14 +59,14 @@ function timestamp(seconds) {
   return '<time datetime="' + iso + '">' + iso.slice(0, 16).replace("T", " ") + " UTC</time>";
 }
 
-export function ordersPage(items, user) {
+export function ordersPage(items, user, invitations) {
   const page = items.slice(0, 20);
   const pagination = items.length > page.length
     ? '<p><a href="/my/orders?before=' + page.at(-1).id + '">' + words("更早记录", "Older records") + "</a></p>" : "";
   return {
     title: ["我的订单", "My orders"],
     heading: ["我的订单", "My orders"],
-    content: (page.map(item => matchCard(item, user)).join("") ||
+    content: invitations + (page.map(item => matchCard(item, user)).join("") ||
       "<p>" + words("暂无匹配记录。", "No matches yet.") + "</p>") + pagination,
   };
 }

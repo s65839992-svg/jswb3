@@ -1,6 +1,8 @@
 "use strict";
 
 const messages = {
+  invite_invalid: ["此邮箱号不属于本平台担保用户，请核对后再填写", "Check that both addresses belong to registered users."],
+  chain_unavailable: ["测试网暂不可用或金额已被占用，请稍后重试。", "Network or amount unavailable. Try again later."],
   invalid: ["请检查输入。", "Check your input."],
   invalid_email: ["请输入有效邮箱。", "Enter a valid email address."],
   invalid_code: ["验证码错误、过期或已使用。", "The code is incorrect, expired or already used."],
@@ -278,6 +280,20 @@ for (const group of document.querySelectorAll("[data-multiple]")) {
     });
   }
   update();
+}
+for (const form of document.querySelectorAll("[data-invite]")) {
+  const { buyer, seller, role } = form.elements;
+  const email = buyer.value;
+  function selectRole() {
+    const self = role.value === "seller" ? seller : buyer;
+    const other = self === seller ? buyer : seller;
+    other.readOnly = false;
+    other.value = self.value === email ? "" : self.value;
+    self.value = email;
+    self.readOnly = true;
+  }
+  role.addEventListener("change", selectRole);
+  selectRole();
 }
 for (const form of document.querySelectorAll("[data-listing-form]")) {
   const days = form.querySelector("[data-warranty-days]");

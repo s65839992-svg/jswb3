@@ -1,3 +1,4 @@
+import { configurations, scan } from "../apps/orders/chain.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -21,6 +22,12 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     ADMIN_TOTP_KEY: randomToken(),
     ADMIN_BOOTSTRAP_TOKEN: randomToken(),
   };
+  for (const network of ["TRC20","BEP20"]) {
+    fixture[network+"_TOKEN"]="0x"+"a".repeat(40);
+    fixture[network+"_ADDRESS"]="0x"+"b".repeat(40);
+    fixture[network+"_RPC"]=network==="TRC20"?"https://nile.example/jsonrpc":"https://bsc.example";
+    fixture[network+"_START_BLOCK"]="90";
+  }
   const runtime = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     scriptPath: ".cloudflare/output/v1/workers/default/bundle/index.js",
@@ -51,7 +58,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -250,6 +257,144 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.ok([...notices.values()].some(mail => mail.subject.includes("买家已取消求购") && mail.to[0] === "google@example.test"));
   });
 
+  const demandOrder = await db.prepare("SELECT * FROM orders WHERE match_id=1").first();
+  assert.equal(demandOrder.state,"cancelled");
+  assert.equal(demandOrder.principal,22000000);
+  assert.equal(demandOrder.fee,2200000);
+  await anonymous("/orders/"+demandOrder.id,{status:303});
+  await viewer("/admin/payments",{status:403});
+  await owner("/admin/payments");
+  assert.match(await (await user("/escrow")).text(),/担保交易/);
+  const invitation = {
+    buyer:email, seller:google.email, role:"buyer", buyerContact:"buyer contact", sellerContact:"seller contact",
+    amount:"500", kind:"app", platform:"apple", payer:"buyer", delivery:"3 days",
+    conditions:"test <terms>", warranty:"no", submission:randomToken(16),
+  };
+  await user("/api/orders/invite",{body:invitation});
+  await user("/api/orders/invite",{body:invitation});
+  await user("/api/orders/accept",{body:{id:"1"},status:409});
+  assert.match(await (await oauth("/my/orders")).text(),/test &lt;terms&gt;/);
+  await oauth("/api/orders/accept",{body:{id:"1"}});
+  await oauth("/api/orders/accept",{body:{id:"1"}});
+  const escrow = await db.prepare("SELECT * FROM orders WHERE invitation_id=1").first();
+  assert.equal(escrow.original_amount,530000000);
+  assert.equal(escrow.fee,30000000);
+  await user("/api/orders/invite",{body:{...invitation,submission:randomToken(16),payer:"seller"}});
+  await db.prepare("UPDATE invitations SET created_at=unixepoch()-3600 WHERE id=2").run();
+  await oauth("/api/orders/accept",{body:{id:"2"},status:409});
+  await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16),payer:"seller"},status:201});
+  const product = await db.prepare("SELECT max(id) AS id FROM listings").first();
+  await oauth("/api/matches/start",{body:{id:product.id}});
+  const sale = await db.prepare("SELECT * FROM orders WHERE seller=145 ORDER BY id DESC LIMIT 1").first();
+  assert.equal(sale.principal,23500000);
+  assert.equal(sale.fee,2350000);
+  assert.equal(sale.original_amount,sale.principal);
+  await user("/orders/"+sale.id);
+  await user("/api/orders/reserve",{body:{id:String(sale.id),network:"BEP20"},status:404});
+  const chains = configurations(fixture);
+  const blockHash = "0x"+"e".repeat(64);
+  const tx = "0x"+"f".repeat(64);
+  const word = number => "0x"+BigInt(number).toString(16).padStart(64,"0");
+  const hex = number => "0x"+number.toString(16);
+  let logs = [];
+  let solid = 100;
+  let blockTime = Math.floor(Date.now()/1000)-2;
+  let failed = false;
+  let wrongChain = false;
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    const tron = String(url).includes("nile");
+    const {method,params} = JSON.parse(options.body);
+    if (!method) return Response.json({block_header:{raw_data:{number:solid}}});
+    const responses = {
+      eth_chainId:()=>wrongChain?"0x1":tron?"0xcd8690dc":"0x61",
+      eth_call:()=>word(tron?6:18),
+      eth_blockNumber:()=>"0x65",
+      eth_getBlockByNumber:()=>({number:params[0]==="finalized"?hex(solid):params[0],hash:blockHash,timestamp:hex(blockTime)}),
+      eth_getLogs:()=>logs,
+      eth_getTransactionReceipt:()=>({transactionHash:tx,blockHash,status:failed?"0x0":"0x1",logs}),
+    };
+    return Response.json({result:responses[method]()});
+  });
+  for (const config of chains) {
+    const {network,address,token} = config;
+    const isTron = network==="TRC20";
+    const order = isTron?escrow:sale;
+    const buyer = isTron?user:oauth;
+    const body = {id:String(order.id),network};
+    logs=[];
+    solid=100;
+    wrongChain=true;
+    await assert.rejects(scan(db,config),/Unexpected chain/);
+    wrongChain=false;
+    await buyer("/api/orders/reserve",{body,status:503});
+    await scan(db,config);
+    await Promise.all([buyer("/api/orders/reserve",{body}),buyer("/api/orders/reserve",{body})]);
+    const current = () => db.prepare("SELECT * FROM orders WHERE id=?").bind(order.id).first();
+    const reserved = await current();
+    assert.equal(reserved.deadline-reserved.starts_at,2700);
+    assert.equal(reserved.original_amount-reserved.coupon_discount,reserved.payable_amount);
+    assert.ok(reserved.coupon_discount>=0 && reserved.coupon_discount<=990000);
+    assert.match(await (await buyer("/orders/"+order.id)).text(),/测试收款地址/);
+    blockTime=reserved.starts_at;
+    const units = BigInt(reserved.payable_amount)*(isTron?1n:10n**12n);
+    const transfer = {
+      blockNumber:"0x65",transactionHash:tx,logIndex:"0x0",address:token,blockHash,
+      topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(1),word(address)],
+      data:word(units),
+    };
+    logs=[{...transfer,address:"0x"+"c".repeat(40)}];
+    await assert.rejects(scan(db,config),/Inconsistent log/);
+    logs=[transfer];
+    failed=true;
+    await assert.rejects(scan(db,config),/Unverified transfer/);
+    failed=false;
+    await scan(db,config);
+    assert.equal((await current()).state,"pending");
+    solid=101;
+    await scan(db,config);
+    await scan(db,config);
+    assert.equal((await current()).state,"paid");
+    assert.equal((await current()).paid_at,blockTime);
+    logs.push({...transfer,logIndex:"0x1"},{...transfer,logIndex:"0x2",data:word(units+1n)});
+    await scan(db,config);
+    const events=await db.prepare("SELECT status FROM chain_events WHERE network=? ORDER BY event_index").bind(network).all();
+    assert.deepEqual(events.results.map(row=>row.status),["credited","duplicate","unassigned"]);
+  }
+
+  // Closing must wait for finalized coverage, even when the 45-minute clock has elapsed.
+  const chain = chains.find(item=>item.network==="BEP20");
+  logs=[];
+  const publishSale = async () => {
+    await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16),payer:"seller"},status:201});
+    const row = await db.prepare("SELECT max(id) AS id FROM listings").first();
+    await oauth("/api/matches/start",{body:{id:row.id}});
+    const order = await db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT 1").first();
+    await oauth("/api/orders/reserve",{body:{id:String(order.id),network:chain.network}});
+    return db.prepare("SELECT * FROM orders WHERE id=?").bind(order.id).first();
+  };
+  const secondSale = await publishSale();
+  assert.notEqual(secondSale.payable_amount,
+    (await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(sale.id).first()).payable_amount);
+  const status = () => db.prepare(`SELECT o.state,l.status FROM orders o
+    JOIN listing_matches m ON m.id=o.match_id JOIN listings l ON l.id=m.listing_id
+    WHERE o.id=?`).bind(secondSale.id).first();
+  const deadline = Math.floor(Date.now()/1000)-5;
+  await db.prepare("UPDATE orders SET starts_at=?-2700,deadline=? WHERE id=?").bind(deadline,deadline,secondSale.id).run();
+  blockTime=deadline-1;
+  await scan(db,chain);
+  assert.deepEqual(await status(),{state:"pay",status:"matched"});
+  blockTime=deadline+1;
+  await scan(db,chain);
+  assert.deepEqual(await status(),{state:"closed",status:"open"});
+  logs=[{
+    blockNumber:"0x65",transactionHash:tx,logIndex:"0x3",address:chain.token,blockHash,
+    topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(1),word(chain.address)],
+    data:word(BigInt(secondSale.payable_amount)*10n**12n),
+  }];
+  await scan(db,chain);
+  assert.equal((await db.prepare("SELECT status FROM chain_events WHERE event_index=3").first()).status,"late");
+  assert.deepEqual(await status(),{state:"closed",status:"open"});
+
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });
@@ -261,5 +406,5 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
   await viewer("/api/admin/users", { status: 401 });
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5" });
 });

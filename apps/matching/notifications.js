@@ -1,6 +1,9 @@
 import { now } from "../worker/auth/http.js";
 
 const messages = {
+  payment: "订单已生成，请选择测试网络付款 / Order ready for test payment",
+  delivery: "付款已核销，请交付 / Payment verified, please deliver",
+  invite: "请在 60 分钟内确认担保条款 / Review escrow terms within 60 minutes",
   matched: "挂单已匹配 / Listing matched",
   quote_requested: "请在 45 分钟内提交报价 / Submit your quote within 45 minutes",
   quote_submitted: "买家已更新报价，请核对并确认 / Review the buyer's latest quote",
@@ -10,11 +13,17 @@ const messages = {
 
 export async function sendMatchNotifications({ db, env }) {
   if (!env.RESEND_API_KEY || !env.AUTH_EMAIL_FROM) return;
+  for (const table of ["match_notifications","order_mail"]) {
+    await sendBatch(db,env,table);
+  }
+}
+
+async function sendBatch(db,env,table) {
   const time = now();
   const { results } = await db.prepare(`
-    UPDATE match_notifications SET attempted_at = ?1
+    UPDATE ${table} SET attempted_at = ?1
     WHERE id IN (
-      SELECT id FROM match_notifications WHERE sent_at IS NULL
+      SELECT id FROM ${table} WHERE sent_at IS NULL
         AND (attempted_at IS NULL OR attempted_at <= ?1 - 60)
       ORDER BY id LIMIT 10
     )
@@ -29,7 +38,7 @@ export async function sendMatchNotifications({ db, env }) {
       headers: {
         Authorization: "Bearer " + env.RESEND_API_KEY,
         "Content-Type": "application/json",
-        "Idempotency-Key": "jswb3-staging-match-" + item.id,
+        "Idempotency-Key": (table==="order_mail" ? "jswb3-staging-order-" : "jswb3-staging-match-") + item.id,
       },
       signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
@@ -38,7 +47,7 @@ export async function sendMatchNotifications({ db, env }) {
       }),
     }).catch(() => null);
     if (response?.ok) {
-      await db.prepare("UPDATE match_notifications SET sent_at = ? WHERE id = ?").bind(now(), item.id).run();
+      await db.prepare(`UPDATE ${table} SET sent_at = ? WHERE id = ?`).bind(now(), item.id).run();
     }
   }));
 }

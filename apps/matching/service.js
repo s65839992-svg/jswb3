@@ -19,6 +19,7 @@ export async function changeMatch(context, body, action) {
     requireCondition((typeof input === "number" || typeof input === "string") && /^\d+$/.test(String(input)), 400, "invalid");
     const value = Number(input);
     requireCondition(Number.isSafeInteger(value) && value > 0, 400, "invalid");
+    if (action === "quote") requireCondition(value <= 999999999,400,"invalid");
     result = action === "quote"
       ? await submitQuote(db, id, user.id, value, time)
       : await confirmQuote(db, id, user.id, value, time);

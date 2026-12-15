@@ -1,3 +1,6 @@
+import { invite, accept, reserve, resume } from "../orders/service.js";
+import { invitationPage, invitations, orderPage, ledger } from "../orders/views.js";
+import { scanAll } from "../orders/chain.js";
 import { changeMatch } from "../matching/service.js";
 import { matchControl, ordersPage } from "../matching/views.js";
 import { expireQuotes, participantMatches } from "../matching/store.js";
@@ -33,6 +36,10 @@ const get = {
 };
 
 const post = {
+  "/api/orders/invite": invite,
+  "/api/orders/accept": accept,
+  "/api/orders/reserve": reserve,
+  "/api/orders/resume": resume,
   "/api/matches/start": (context, body) => changeMatch(context, body, "match"),
   "/api/matches/quote": (context, body) => changeMatch(context, body, "quote"),
   "/api/matches/confirm": (context, body) => changeMatch(context, body, "confirm"),
@@ -58,11 +65,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
+      ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
   }
   return json({ status: "unavailable", environment: "staging" }, 503);
@@ -108,13 +116,29 @@ async function page(context, pathname) {
       env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
     return render(context, loginPage(destination(url.searchParams.get("next")), google));
   }
+  if (pathname === "/admin/payments") {
+    await requireAdmin(context,"payments.read");
+    return render(context,await ledger(context));
+  }
+  if (pathname === "/escrow") {
+    const user = await currentUser(context);
+    if (!user) return redirect("/login?next=/escrow");
+    return user.email ? render(context,invitationPage(user)) : redirect("/my?next=/escrow");
+  }
+  if (pathname.startsWith("/orders/")) {
+    const id = listingId(pathname.slice(8));
+    if (!await currentUser(context)) return redirect("/login?next=/orders/"+id);
+    return render(context,await orderPage(context,id));
+  }
   if (pathname === "/my/orders") {
     const user = await currentUser(context);
     if (!user) return redirect("/login?next=/my/orders");
     await expireQuotes(db, now());
     const before = url.searchParams.get("before");
     const { results } = await participantMatches(db, user.id, before === null ? null : listingId(before));
-    return render(context, ordersPage(results, user));
+    const inviteCursor = url.searchParams.get("invites");
+    const list = await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null);
+    return render(context, ordersPage(results, user, list));
   }
   if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {
     const requestedKind = url.searchParams.get("kind");
@@ -140,6 +164,7 @@ async function page(context, pathname) {
 export default {
   async scheduled(_event, env, execution) {
     await expireQuotes(env.DB, now());
+    await scanAll(env);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));
   },
 
@@ -150,7 +175,7 @@ export default {
     try {
       if (request.method === "POST" && Object.hasOwn(post, pathname)) {
         const response = await post[pathname](context, await readBody(request, url));
-        if (pathname.startsWith("/api/matches/") && response.ok) {
+        if ((pathname.startsWith("/api/matches/") || pathname.startsWith("/api/orders/")) && response.ok) {
           execution?.waitUntil(sendMatchNotifications(context));
         }
         return response;
