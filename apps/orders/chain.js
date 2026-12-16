@@ -44,11 +44,17 @@ async function post(url, data) {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(data),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(10000),
     });
   } catch (error) {
-    const reason = error.name === "TimeoutError" ? "timeout" : "transport";
+    let reason = "transport";
+    if (error.name === "TimeoutError") reason = "timeout";
+    else if (/invalid url|parse url/i.test(error.message)) reason = "invalid endpoint";
+    else if (/dns|resolve hostname/i.test(error.message)) reason = "DNS failure";
+    else if (/ssl|tls|certificate/i.test(error.message)) reason = "TLS failure";
+    else if (/redirect/i.test(error.message)) reason = "redirect rejected";
+    else if (error.name === "TypeError") reason = "transport type error";
     throw new ScanFailure(method + " " + reason);
   }
   if (!response.ok) throw new ScanFailure(method + " HTTP " + response.status);

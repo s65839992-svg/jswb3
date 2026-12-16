@@ -424,8 +424,14 @@ test("scan diagnostics exclude private RPC URLs and response messages", async t 
   await scanAll(env);
   provider.mock.mockImplementation(async () => new Response("private-token", { status: 429 }));
   await scanAll(env);
+  provider.mock.mockImplementation(async (_, options) => {
+    assert.equal(options.redirect, "manual");
+    return Response.redirect("https://example.test/private-token", 307);
+  });
+  await scanAll(env);
   assert.deepEqual(logs, [
     "Staging scan paused BEP20 eth_chainId RPC -32005",
     "Staging scan paused BEP20 eth_chainId HTTP 429",
+    "Staging scan paused BEP20 eth_chainId HTTP 307",
   ]);
 });
