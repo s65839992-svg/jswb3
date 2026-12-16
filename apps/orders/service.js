@@ -30,6 +30,9 @@ export async function invite(context, body) {
     terms[name] = clean(body[name],name==="conditions"?1200:200);
     requireCondition(terms[name],400,"invalid");
   }
+  const period=/^([1-9]\d{0,3})\s*(天|小时|days?|hours?|h|d)$/i.exec(terms.delivery);
+  requireCondition(period,400,"delivery_period");
+  terms.deliverySeconds=Number(period[1])*(/^(小时|h)/i.test(period[2])?3600:86400);
   requireCondition(["yes","no"].includes(body.warranty),400,"invalid");
   terms.warrantyDays = body.warranty==="yes"?clean(body.warrantyDays,5):"0";
   requireCondition(body.warranty==="no" || /^[1-9]\d*$/.test(terms.warrantyDays),400,"invalid");

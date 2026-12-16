@@ -1,6 +1,10 @@
 import { now } from "../worker/auth/http.js";
 
 const messages = {
+  review:"商家已交付，请在24小时内验收 / Review delivery within 24 hours",
+  dispute:"收到售后申请，请查看订单 / New order dispute",
+  decision:"售后申请已裁决 / Dispute resolved",
+  balance:"测试余额已入账 / Test balance credited",
   payment: "订单已生成，请选择测试网络付款 / Order ready for test payment",
   delivery: "付款已核销，请交付 / Payment verified, please deliver",
   invite: "请在 60 分钟内确认担保条款 / Review escrow terms within 60 minutes",
