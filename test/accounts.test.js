@@ -301,6 +301,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   let solid = 100;
   let blockTime = Math.floor(Date.now()/1000)-2;
   let failed = false;
+  let failedCall;
   let wrongChain = false;
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     const tron = String(url).includes("nile");
@@ -312,7 +313,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       eth_blockNumber:()=>"0x65",
       eth_getBlockByNumber:()=>({number:params[0]==="finalized"?hex(solid):params[0],hash:blockHash,timestamp:hex(blockTime)}),
       eth_getLogs:()=>logs,
-      eth_getTransactionReceipt:()=>({blockNumber:"0x65",transactionHash:tx,blockHash,status:failed?"0x0":"0x1",logs}),
+      eth_getTransactionByHash:()=>failedCall,
+      eth_getTransactionReceipt:()=>({blockNumber:"0x65",transactionHash:params[0],blockHash,status:failed?"0x0":"0x1",logs}),
     };
     return Response.json({result:responses[method]()});
   });
@@ -573,6 +575,28 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await process7("approve");
   await process7("claim");
   await process7("register",{tx},409);
+  const failedHash="0x"+"9".repeat(64);
+  await process7("register",{tx:failedHash});
+  const currentPayout=await last();
+  blockTime=currentPayout.started;
+  failed=true;
+  logs=[];
+  const matchingCall={hash:failedHash,blockNumber:"0x65",blockHash,from:currentPayout.sender,
+    to:currentPayout.token,value:"0x0",input:"0xa9059cbb"+word(address7).slice(2)+word(10000n*10n**12n).slice(2)};
+  for(const bad of [{from:address7},{to:address7},{input:"0x"},{blockHash:tx}]) {
+    failedCall={...matchingCall,...bad};
+    await reconcile(payoutEnv);
+    assert.equal((await last()).note,"mismatch");
+    await process7("resolve",{note:"wrong transfer",final:"yes"},409);
+    assert.equal((await funds()).reserved,2510000);
+  }
+  failedCall=matchingCall;
+  await reconcile(payoutEnv);
+  assert.equal((await last()).note,"failed");
+  assert.equal((await funds()).reserved,2510000);
+  await process7("resolve",{note:"verified failed transfer",final:"yes"});
+  assert.equal((await funds()).reserved,0);
+  assert.equal((await funds()).withdrawn,5020000);
   assert.equal((await db.prepare("SELECT count(*) n FROM withdrawal_events WHERE status='paid' AND actor IS NULL").first()).n,2);
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='withdraw_paid'").first()).n,2);
 

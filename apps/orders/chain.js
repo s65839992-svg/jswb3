@@ -185,12 +185,23 @@ export async function payoutReceipt(config, row) {
     (await post(new URL("/walletsolidity/getnowblock",rpc),{})).block_header?.raw_data?.number:
     quantity((await call("eth_getBlockByNumber","finalized",false)).number);
   if (!Number.isSafeInteger(solid)||solid<height) return "waiting";
-  if (quantity(receipt.status)===0) return "failed";
-  if (quantity(receipt.status)!==1) return "mismatch";
+  const status=quantity(receipt.status);
+  if (status!==0 && status!==1) return "mismatch";
   const decimals=quantity(await call("eth_call",{to:token,data:"0x313ce567"},"latest"));
   if (decimals<6||decimals>36) return "configuration";
   const amount=BigInt(row.amount-row.fee)*10n**BigInt(decimals-6);
   const topic=a=>"0x"+a.slice(2).padStart(64,"0");
+  if (status===0) {
+    // A failed receipt has no Transfer event. Only a matching direct token call
+    // can support manual release. Unknown calldata must remain on hold.
+    const tx=await call("eth_getTransactionByHash",row.tx);
+    const input="0xa9059cbb"+topic(row.recipient).slice(2)+amount.toString(16).padStart(64,"0");
+    if (tx.hash?.toLowerCase()!==row.tx || tx.blockHash!==block.hash ||
+        quantity(tx.blockNumber)!==height || tx.from?.toLowerCase()!==address ||
+        tx.to?.toLowerCase()!==token || quantity(tx.value)!==0 ||
+        tx.input?.toLowerCase()!==input) return "mismatch";
+    return "failed";
+  }
   const outgoing=receipt.logs.filter(l=>!l.removed && l.address?.toLowerCase()===token &&
     l.topics?.length===3 && l.topics[0]?.toLowerCase()===transfer && l.topics[1]?.toLowerCase()===topic(address));
   const log=outgoing[0];
