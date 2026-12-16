@@ -12,3 +12,11 @@
 ## 本地验证
 
 npm run build、npm test 通过。Miniflare 使用模拟 RPC 核销商品和担保订单，补充本地入账及时间夹具覆盖求购、超期及质保。验证越权、凭证转义、5 MiB 分块读回、投诉冻结、提前确认、到期放款、全额退款、驳回、重复裁决与定时重跑、质保不二次入账、审计和余额通知记录。未等待真实 24 小时。
+
+## 预发验收
+
+[源代码 a16cb42](https://github.com/s65839992-svg/jswb3/commit/a16cb422fb5df753dcd1014435281e2e332bcc76) 的[预发工作流](https://github.com/s65839992-svg/jswb3/actions/runs/49764641434)构建、部署、在线检查通过。[PR 检查](https://github.com/s65839992-svg/jswb3/actions/runs/49764708148)通过。Worker 版本 5894da1b-ab15-42c7-a789-c804e0a7955c 承接 100% 预发流量，定时器仍为每 5 分钟一次。
+
+- D1 本地、预发均连续执行两遍迁移，线上存在 0006_fulfillment.sql。[健康接口](https://jswb3-staging.bitmorgan.workers.dev/api/health) 返回 200、staging、fulfillmentSchemaVersion 6。历史 #1 与 #3 仍为已付款待交付，#2 仍关闭，三单无结算、无待裁决记录。
+- 未登录访问订单、资金中心、裁决列表、证据图片均 303 跳转登录。提交交付、确认、申请、上传、裁决均返回 401。
+- 预发测试账号的登录会话当前不可用，未在远端代替买卖双方提交交付、确认或申请，未代管理员裁决。尚未实测真实 24 小时自动放款、新通知的邮箱收件及带图申诉全流程。上述流程的本地测试与线上检查分开记录。
