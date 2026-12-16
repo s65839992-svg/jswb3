@@ -212,8 +212,8 @@ async function fulfillmentPanel(db,o,buyer) {
     '<input type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+submit("提交申请","Submit case"));
 }
 
-function pager(url,n,total) {
-  const pages=Math.max(1,Math.ceil(total/20));
+function pager(url,n,total,size=20) {
+  const pages=Math.max(1,Math.ceil(total/size));
   const link=(p,label)=>{
     const q=new URLSearchParams(url.searchParams);
     q.set("page",p);
@@ -223,15 +223,6 @@ function pager(url,n,total) {
     (n<pages?link(n+1,["下一页","Next"]):"")+"</p>";
 }
 const pageNumber=url=>Math.max(1,Math.min(1000000,parseInt(url.searchParams.get("page"),10)||1));
-export async function balancePage({db,url},user) {
-  const n=pageNumber(url);
-  const {total,amount}=await db.prepare("SELECT count(*) total,coalesce(sum(credit),0) amount FROM settlements WHERE beneficiary=?").bind(user.id).first();
-  const {results}=await db.prepare("SELECT * FROM settlements WHERE beneficiary=? ORDER BY posted DESC,order_id DESC LIMIT 20 OFFSET ?")
-    .bind(user.id,(n-1)*20).all();
-  return page(["资金中心","Balance"],line("可提现余额（仅测试记账）","Available balance (test only)",money(amount)+" USDT")+
-    results.map(s=>"<article>"+words(...resolution[s.reason])+" · "+money(s.credit)+" USDT · "+stamp(s.posted)+orderLink(s.order_id)+"</article>").join("")+pager(url,n,total));
-}
-
 export async function casesPage({db,url}) {
   const search=(url.searchParams.get("q")||"").trim().slice(0,100);
   const status=url.searchParams.get("status")||"";
@@ -264,3 +255,5 @@ export async function casesPage({db,url}) {
   });
   return {...page(["退款与投诉","Refunds and complaints"],filters+rows.join("")+pager(url,n,total)),admin:true};
 }
+
+export {money,stamp,pager,pageNumber};

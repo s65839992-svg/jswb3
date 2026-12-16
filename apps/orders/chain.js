@@ -169,3 +169,32 @@ export async function scanAll(env) {
     }
   }
 }
+
+// Read-only verification. Never infer a failed payment from missing RPC data.
+export async function payoutReceipt(config, row) {
+  const {network,token,address,rpc}=config;
+  const call=async(method,...params)=>(await post(rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
+  if (network!==row.network || address!==row.sender || token!==row.token ||
+      quantity(await call("eth_chainId"))!==networks[network]) return "configuration";
+  const receipt=await call("eth_getTransactionReceipt",row.tx);
+  const height=quantity(receipt.blockNumber);
+  const block=await call("eth_getBlockByNumber",hex(height),false);
+  if (!hashPattern.test(block.hash)||block.hash!==receipt.blockHash||quantity(block.number)!==height||
+      receipt.transactionHash?.toLowerCase()!==row.tx||quantity(block.timestamp)<row.started) return "mismatch";
+  const solid=network==="TRC20"?
+    (await post(new URL("/walletsolidity/getnowblock",rpc),{})).block_header?.raw_data?.number:
+    quantity((await call("eth_getBlockByNumber","finalized",false)).number);
+  if (!Number.isSafeInteger(solid)||solid<height) return "waiting";
+  if (quantity(receipt.status)===0) return "failed";
+  if (quantity(receipt.status)!==1) return "mismatch";
+  const decimals=quantity(await call("eth_call",{to:token,data:"0x313ce567"},"latest"));
+  if (decimals<6||decimals>36) return "configuration";
+  const amount=BigInt(row.amount-row.fee)*10n**BigInt(decimals-6);
+  const topic=a=>"0x"+a.slice(2).padStart(64,"0");
+  const outgoing=receipt.logs.filter(l=>!l.removed && l.address?.toLowerCase()===token &&
+    l.topics?.length===3 && l.topics[0]?.toLowerCase()===transfer && l.topics[1]?.toLowerCase()===topic(address));
+  const log=outgoing[0];
+  if (outgoing.length!==1 || log.topics[2]?.toLowerCase()!==topic(row.recipient) ||
+      !hashPattern.test(log.data?.toLowerCase()) || BigInt(log.data)!==amount) return "mismatch";
+  return height;
+}

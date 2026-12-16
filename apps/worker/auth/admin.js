@@ -7,7 +7,7 @@ import {
 } from "./http.js";
 import { userView } from "./users.js";
 
-const permissions = ["users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage"];
+const permissions = ["users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();
@@ -194,6 +194,7 @@ export async function saveRole(context, body) {
   requireCondition(name && Array.isArray(body.permissions) && body.permissions.length <= permissions.length &&
     body.permissions.every(permission => permissions.includes(permission)), 400, "invalid");
   requireCondition(!body.permissions.includes("users.write") || body.permissions.includes("users.read"), 400, "invalid");
+  requireCondition(!body.permissions.some(p=>p.startsWith("withdrawals.")) || body.permissions.includes("finance.read"),400,"invalid");
   const data = JSON.stringify([...new Set(body.permissions)]);
   const id = body.id;
   requireCondition(id == null || (Number.isSafeInteger(id) && id > 1), 400, "invalid");
