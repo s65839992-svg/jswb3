@@ -7,7 +7,7 @@ const hex = value => "0x" + value.toString(16);
 export function configurations(env) {
   const configs = [];
   for (const network of Object.keys(networks)) {
-    const rpc = env[network + "_RPC"];
+    const rpc = env[network + "_RPC"]?.trim();
     const token = env[network + "_TOKEN"]?.toLowerCase();
     const address = env[network + "_ADDRESS"]?.toLowerCase();
     const start = Number(env[network + "_START_BLOCK"]);
@@ -33,17 +33,36 @@ export async function displayAddress(network, address) {
   return result;
 }
 
+// Only controlled labels and numeric codes may enter Worker logs. Provider URLs can contain credentials.
+class ScanFailure extends Error {}
+
 async function post(url, data) {
-  const response = await fetch(url, {
-    method: "POST", headers: { "Content-Type":"application/json" },
-    body: JSON.stringify(data), redirect: "error", signal: AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw Error("Provider unavailable");
-  return response.json();
+  const method = data.method ?? "getnowblock";
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(data),
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (error) {
+    const reason = error.name === "TimeoutError" ? "timeout" : "transport";
+    throw new ScanFailure(method + " " + reason);
+  }
+  if (!response.ok) throw new ScanFailure(method + " HTTP " + response.status);
+  const reply = await response.json().catch(() => null);
+  if (!reply) throw new ScanFailure(method + " invalid JSON");
+  if (reply.error || (data.method && reply.result == null)) {
+    const code = Number.isInteger(reply.error?.code) ? reply.error.code : "missing result";
+    throw new ScanFailure(method + " RPC " + code);
+  }
+  return reply;
 }
 
 function quantity(value) {
-  if (!/^0x[0-9a-f]+$/i.test(value) || !Number.isSafeInteger(Number(value))) throw Error("Invalid RPC quantity");
+  if (!/^0x[0-9a-f]+$/i.test(value) || !Number.isSafeInteger(Number(value))) throw new ScanFailure("Invalid RPC quantity");
   return Number(value);
 }
 
@@ -75,13 +94,12 @@ export async function scan(db, config) {
   const {network, token, address, start, rpc} = config;
   async function call(method, ...params) {
     const reply = await post(rpc,{jsonrpc:"2.0", id:1, method, params});
-    if (reply.error || reply.result == null) throw Error("Missing RPC result");
     return reply.result;
   }
   const block = tag => call("eth_getBlockByNumber",tag,false);
-  if (quantity(await call("eth_chainId")) !== networks[network]) throw Error("Unexpected chain");
+  if (quantity(await call("eth_chainId")) !== networks[network]) throw new ScanFailure("Unexpected chain");
   const decimals = quantity(await call("eth_call",{to:token,data:"0x313ce567"},"latest"));
-  if (decimals < 6 || decimals > 36) throw Error("Unsupported token precision");
+  if (decimals < 6 || decimals > 36) throw new ScanFailure("Unsupported token precision");
   const scale = 10n ** BigInt(decimals-6);
   const cursor = await db.prepare("SELECT height FROM scan_progress WHERE network=? AND token=? AND address=?")
     .bind(network,token,address).first();
@@ -93,21 +111,21 @@ export async function scan(db, config) {
   } else {
     solid = quantity((await block("finalized")).number);
   }
-  if (!Number.isSafeInteger(solid) || solid < start || solid > latest) throw Error("Invalid finality");
+  if (!Number.isSafeInteger(solid) || solid < start || solid > latest) throw new ScanFailure("Invalid finality");
   const from = Math.max(start,(cursor?.height ?? start)-32);
   const to = Math.min(latest,from+1999);
   const finalHeight = Math.min(to,solid);
-  if (finalHeight < from) throw Error("Provider behind cursor");
+  if (finalHeight < from) throw new ScanFailure("Provider behind cursor");
   const target = "0x" + address.slice(2).padStart(64,"0");
   const logs = await call("eth_getLogs", {address:token,topics:[transfer,null,target],fromBlock:hex(from),toBlock:hex(to)});
-  if (!Array.isArray(logs)) throw Error("Invalid log page");
+  if (!Array.isArray(logs)) throw new ScanFailure("Invalid log page");
   for (const log of logs) {
     const height = quantity(log.blockNumber);
     const tx = log.transactionHash?.toLowerCase();
     if (height < from || height > to || !hashPattern.test(tx) || log.removed ||
         log.address?.toLowerCase() !== token || log.topics?.length !== 3 ||
         log.topics[0]?.toLowerCase() !== transfer || log.topics[2]?.toLowerCase() !== target ||
-        !hashPattern.test(log.data?.toLowerCase())) throw Error("Inconsistent log");
+        !hashPattern.test(log.data?.toLowerCase())) throw new ScanFailure("Inconsistent log");
     const header = await block(hex(height));
     const receipt = await call("eth_getTransactionReceipt",tx);
     const index = quantity(log.logIndex);
@@ -115,14 +133,14 @@ export async function scan(db, config) {
         quantity(header.number)!==height || receipt.transactionHash?.toLowerCase()!==tx ||
         quantity(receipt.status)!==1 || !receipt.logs?.some(entry =>
           quantity(entry.logIndex)===index && entry.address===log.address && entry.data===log.data &&
-          JSON.stringify(entry.topics)===JSON.stringify(log.topics))) throw Error("Unverified transfer");
+          JSON.stringify(entry.topics)===JSON.stringify(log.topics))) throw new ScanFailure("Unverified transfer");
     const raw = BigInt(log.data);
     const exact = raw % scale === 0n && raw/scale <= BigInt(Number.MAX_SAFE_INTEGER);
     await record(db,config,{height,tx,index,raw:raw.toString(),micros:exact?Number(raw/scale):null,
       time:quantity(header.timestamp),final:height<=solid});
   }
   const covered = await block(hex(finalHeight));
-  if (quantity(covered.number)!==finalHeight) throw Error("Invalid coverage");
+  if (quantity(covered.number)!==finalHeight) throw new ScanFailure("Invalid coverage");
   const time = quantity(covered.timestamp);
   await db.batch([
     db.prepare(`INSERT INTO scan_progress VALUES (?,?,?,?,?)
@@ -139,8 +157,9 @@ export async function scanAll(env) {
   for (const config of configurations(env)) {
     try {
       await scan(env.DB, config);
-    } catch {
-      console.error("Staging scan paused",config.network);
+    } catch (error) {
+      const reason = error instanceof ScanFailure ? error.message : "storage or unexpected response";
+      console.error("Staging scan paused", config.network, reason);
     }
   }
 }

@@ -408,3 +408,24 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const health = await (await owner("/api/health")).json();
   assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5" });
 });
+
+test("scan diagnostics exclude private RPC URLs and response messages", async t => {
+  const { scanAll } = await import("../apps/orders/chain.js");
+  const logs = [];
+  t.mock.method(console, "error", (...args) => logs.push(args.join(" ")));
+  const env = {
+    BEP20_RPC: "https://example.test/private-token ",
+    BEP20_TOKEN: "0x" + "a".repeat(40),
+    BEP20_ADDRESS: "0x" + "b".repeat(40),
+    BEP20_START_BLOCK: "100",
+  };
+  const provider = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: { code: -32005, message: "private-token" } }));
+  await scanAll(env);
+  provider.mock.mockImplementation(async () => new Response("private-token", { status: 429 }));
+  await scanAll(env);
+  assert.deepEqual(logs, [
+    "Staging scan paused BEP20 eth_chainId RPC -32005",
+    "Staging scan paused BEP20 eth_chainId HTTP 429",
+  ]);
+});
