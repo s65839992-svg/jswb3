@@ -52,12 +52,12 @@ export function cancelMatch(db, matchId, buyerId, now) {
 
 export function participantMatches(db, userId, before) {
   return db.prepare(`
-    SELECT m.*, o.id AS order_id, o.state AS order_state, l.kind, l.title, l.owner_id, l.created_at AS published_at,
+    SELECT m.*, o.id AS order_id, o.state AS order_state,o.result,o.hold,o.submitted, l.kind, l.title, l.owner_id, l.created_at AS published_at,
       CASE WHEN l.owner_id = ?1 THEN matcher.email ELSE l.owner_email END AS contact_email,
       CASE WHEN l.owner_id <> ?1 THEN l.channel END AS contact_channel,
       CASE WHEN l.owner_id <> ?1 THEN l.contact END AS contact
     FROM listing_matches m JOIN listings l ON l.id = m.listing_id
-    LEFT JOIN orders o ON o.match_id=m.id
+    LEFT JOIN fulfillment o ON o.match_id=m.id
     JOIN users matcher ON matcher.id = m.matcher_id
     WHERE (l.owner_id = ?1 OR m.matcher_id = ?1) AND (?2 IS NULL OR m.id < ?2)
     ORDER BY m.id DESC LIMIT 21

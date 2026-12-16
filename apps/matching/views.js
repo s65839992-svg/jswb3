@@ -18,6 +18,9 @@ function matchCard(item, user) {
   const buyer = demand === ownsListing;
   let state = ["已匹配", "Matched"];
   if (item.order_state==="closed") state = ["付款超时","Payment expired"];
+  else if (item.hold) state=["售后处理中","Under review"];
+  else if (item.result) state=item.result==="refund"?["已退款","Refunded"]:["已放款","Released"];
+  else if (item.submitted) state=["等待验收","Awaiting acceptance"];
   else if (item.paid_at) state = ["待交付","Awaiting delivery"];
   else if (item.expired_at) state = ["报价已超时", "Quote expired"];
   else if (item.cancelled_at) state = ["已取消", "Cancelled"];

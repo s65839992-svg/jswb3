@@ -1,3 +1,5 @@
+import {deliver,confirmDelivery,dispute,decide,settleDue,upload,picture} from "../orders/fulfillment.js";
+import {casesPage,balancePage} from "../orders/views.js";
 import { invite, accept, reserve, resume } from "../orders/service.js";
 import { invitationPage, invitations, orderPage, ledger } from "../orders/views.js";
 import { scanAll } from "../orders/chain.js";
@@ -36,6 +38,10 @@ const get = {
 };
 
 const post = {
+  "/api/orders/deliver":deliver,
+  "/api/orders/confirm":confirmDelivery,
+  "/api/orders/dispute":dispute,
+  "/api/admin/decide":decide,
   "/api/orders/invite": invite,
   "/api/orders/accept": accept,
   "/api/orders/reserve": reserve,
@@ -65,11 +71,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
+      fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
   }
@@ -115,6 +122,15 @@ async function page(context, pathname) {
     const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
     return render(context, loginPage(destination(url.searchParams.get("next")), google));
+  }
+  if (pathname === "/admin/disputes") {
+    await requireAdmin(context,"disputes.manage");
+    return render(context,await casesPage(context));
+  }
+  if (pathname === "/my/balance") {
+    const user=await currentUser(context);
+    if (!user) return redirect("/login?next=/my/balance");
+    return render(context,await balancePage(context,user));
   }
   if (pathname === "/admin/payments") {
     await requireAdmin(context,"payments.read");
@@ -164,6 +180,7 @@ async function page(context, pathname) {
 export default {
   async scheduled(_event, env, execution) {
     await expireQuotes(env.DB, now());
+    await settleDue(env.DB);
     await scanAll(env);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));
   },
@@ -173,9 +190,12 @@ export default {
     const pathname = url.pathname;
     const context = { request, url, env, db: env.DB };
     try {
+      if (pathname==="/api/orders/evidence" && request.method==="POST") return await upload(context);
+      const file=/^\/admin\/evidence\/(\d+)\/(\d)$/.exec(pathname);
+      if (file && request.method==="GET") return await picture(context,listingId(file[1]),Number(file[2]));
       if (request.method === "POST" && Object.hasOwn(post, pathname)) {
         const response = await post[pathname](context, await readBody(request, url));
-        if ((pathname.startsWith("/api/matches/") || pathname.startsWith("/api/orders/")) && response.ok) {
+        if ((pathname.startsWith("/api/matches/") || pathname.startsWith("/api/orders/") || pathname==="/api/admin/decide") && response.ok) {
           execution?.waitUntil(sendMatchNotifications(context));
         }
         return response;

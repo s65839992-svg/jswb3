@@ -40,7 +40,7 @@ export function profilePage(user, returnTo = "/my") {
   return {
     title: ["JSwb3 个人中心", "JSwb3 profile"],
     heading: ["个人中心", "My account"],
-    content: `<p>UID ${escape("U" + String(user.id).padStart(5, "0"))} · <a href="/my/listings">${words("我的发布","My listings")}</a> · <a href="/my/orders">${words("我的订单","My orders")}</a></p>
+    content: `<p>UID ${escape("U" + String(user.id).padStart(5, "0"))} · <a href="/my/listings">${words("我的发布","My listings")}</a> · <a href="/my/balance">${words("资金中心","Balance")}</a> · <a href="/my/orders">${words("我的订单","My orders")}</a></p>
       <div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
       <section><h2>${words("邮箱绑定", "Email binding")}</h2>${binding}</section>
       <section><h2>${words("密码", "Password")}</h2>${credentials}</section></div>

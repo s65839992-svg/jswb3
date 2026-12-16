@@ -7,7 +7,7 @@ import {
 } from "./http.js";
 import { userView } from "./users.js";
 
-const permissions = ["users.read", "users.write", "audit.read", "listings.manage", "payments.read"];
+const permissions = ["users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();

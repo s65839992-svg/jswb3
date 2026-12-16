@@ -1,6 +1,8 @@
 "use strict";
 
 const messages = {
+  delivery_period:["交付期限请填写整数天或小时，如 3 天。","Use whole days or hours, e.g. 3 days."],
+  images:["最多 10 张 PNG、JPEG 或 WebP 截图，每张不超过 5 MB。","Up to 10 PNG, JPEG or WebP images, 5 MB each."],
   invite_invalid: ["此邮箱号不属于本平台担保用户，请核对后再填写", "Check that both addresses belong to registered users."],
   chain_unavailable: ["测试网暂不可用或金额已被占用，请稍后重试。", "Network or amount unavailable. Try again later."],
   invalid: ["请检查输入。", "Check your input."],
@@ -101,6 +103,7 @@ function payload(form) {
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
+  if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
   event.preventDefault();
   if (Object.hasOwn(form.dataset, "confirmListing") && !confirm(localize("确认取消此发布？", "Cancel this listing?"))) return;
   const button = event.submitter ?? form.querySelector("button");
@@ -108,6 +111,17 @@ document.addEventListener("submit", async event => {
   const output = form.querySelector("output");
   try {
     const body = payload(form);
+    const pictures = form.querySelector('input[type="file"]')?.files;
+    if (pictures?.length) {
+      if (pictures.length>10 || [...pictures].some(f=>f.size>5242880)) throw new Error("images");
+      body.batch=crypto.randomUUID();
+      body.count=pictures.length;
+      for (let slot=0;slot<pictures.length;slot++) {
+        const query=new URLSearchParams({id:body.id,batch:body.batch,slot});
+        const response=await fetch("/api/orders/evidence?"+query,{method:"POST",body:pictures[slot]});
+        if (!response.ok) throw new Error((await response.json()).error);
+      }
+    }
     const result = await api(form.dataset.api, body);
     for (const field of form.querySelectorAll('input[type="password"]')) field.value = "";
     if (Object.hasOwn(form.dataset, "refresh")) {
