@@ -54,6 +54,9 @@ export function adminPage(admin) {
         permissionCheckbox("users.read", ["查看用户", "View users"]) +
         permissionCheckbox("users.write", ["编辑和冻结用户", "Edit and freeze users"]) +
         permissionCheckbox("audit.read", ["查看操作记录", "View audit log"]) +
+        permissionCheckbox("finance.read",["查看资金","View funds"]) +
+        permissionCheckbox("withdrawals.review",["审核提现","Review withdrawals"]) +
+        permissionCheckbox("withdrawals.manage",["处理出款","Process payouts"]) +
         permissionCheckbox("disputes.manage",["售后裁决","Resolve disputes"]) +
         permissionCheckbox("payments.read", ["查看入账", "View transfers"]) +
         permissionCheckbox("listings.manage", ["管理发布", "Manage listings"]) + submit("保存角色", "Save role"), 'data-reload-list="roles"')}</section></div>`;
@@ -62,6 +65,7 @@ export function adminPage(admin) {
     title: ["JSwb3 管理后台", "JSwb3 Admin"],
     heading: ["管理工作台", "Admin workspace"],
     content: `<p>${escape(admin.username)} · ${escape(admin.uid)}</p>
+      ${admin.permissions.includes("finance.read") ? '<p><a href="/admin/withdrawals">' + words("资金与提现管理","Funds and withdrawals") + '</a></p>' : ""}
       ${admin.permissions.includes("disputes.manage") ? '<p><a href="/admin/disputes">' + words("退款与投诉","Refunds and complaints") + '</a></p>' : ""}
       ${admin.permissions.includes("payments.read") ? '<p><a href="/admin/payments">' + words("链上入账","On-chain transfers") + '</a></p>' : ""}
       ${admin.permissions.includes("listings.manage") ? '<p><a href="/admin/listings">' + words("发布管理","Listing management") + '</a></p>' : ""}

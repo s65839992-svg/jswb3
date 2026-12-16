@@ -1,6 +1,10 @@
 import { now } from "../worker/auth/http.js";
 
 const messages = {
+  withdraw_requested:"提现已申请，金额已预留 / Withdrawal requested and reserved",
+  withdraw_paid:"提现已确认 / Withdrawal confirmed",
+  withdraw_released:"提现已关闭，预留已释放 / Withdrawal closed and funds released",
+  withdraw_checking:"提现待核查，请勿重复申请 / Withdrawal under review",
   review:"商家已交付，请在24小时内验收 / Review delivery within 24 hours",
   dispute:"收到售后申请，请查看订单 / New order dispute",
   decision:"售后申请已裁决 / Dispute resolved",
@@ -47,7 +51,7 @@ async function sendBatch(db,env,table) {
       signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         from: env.AUTH_EMAIL_FROM, to: [recipient.email], subject,
-        text: subject + "\n" + "https://jswb3-staging.bitmorgan.workers.dev/my/orders",
+        text: subject + "\n" + "https://jswb3-staging.bitmorgan.workers.dev/my/" + (item.event.startsWith("withdraw_")?"balance":"orders"),
       }),
     }).catch(() => null);
     if (response?.ok) {

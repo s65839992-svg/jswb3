@@ -1,6 +1,10 @@
 "use strict";
 
 const messages = {
+  amount_invalid:["金额必须大于 2.5 USDT，最多 6 位小数。","Enter more than 2.5 USDT with up to six decimals."],
+  address_invalid:["请核对网络和收款地址。","Check the network and recipient address."],
+  balance_low:["可提现余额不足或申请已变化，请刷新。","Insufficient available funds or request changed. Refresh."],
+  withdraw_conflict:["状态已变化或交易哈希已使用，请核查原申请。","State changed or hash already used. Check the original request."],
   delivery_period:["交付期限请填写整数天或小时，如 3 天。","Use whole days or hours, e.g. 3 days."],
   images:["最多 10 张 PNG、JPEG 或 WebP 截图，每张不超过 5 MB。","Up to 10 PNG, JPEG or WebP images, 5 MB each."],
   invite_invalid: ["此邮箱号不属于本平台担保用户，请核对后再填写", "Check that both addresses belong to registered users."],
@@ -100,6 +104,17 @@ function payload(form) {
   return values;
 }
 
+function netAmount(value) {
+  if(!/^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(value)) return "";
+  const [a,b=""]=value.split(".");
+  const n=Number(a+b.padEnd(6,"0"))-2500000;
+  return n>0?(n/1000000).toFixed(6):"";
+}
+document.addEventListener("input",event=>{
+  const form=event.target.closest("form[data-payout]");
+  if(form) form.querySelector("[data-net]").textContent=netAmount(form.elements.amount.value)||"—";
+});
+
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
@@ -111,6 +126,15 @@ document.addEventListener("submit", async event => {
   const output = form.querySelector("output");
   try {
     const body = payload(form);
+    if (form.hasAttribute("data-payout")) {
+      body.recipient=body.recipient.trim();
+      const net=netAmount(body.amount);
+      if(!net) throw new Error("amount_invalid");
+      const lines=[form.elements.network.selectedOptions[0].textContent,body.recipient,
+        localize("申请金额","Amount")+" "+body.amount+" USDT",localize("手续费","Fee")+" 2.5 USDT",
+        localize("净到账","Net")+" "+net+" USDT",localize("确认申请测试提现？","Submit test withdrawal?")];
+      if (!confirm(lines.join("\n"))) return;
+    }
     const pictures = form.querySelector('input[type="file"]')?.files;
     if (pictures?.length) {
       if (pictures.length>10 || [...pictures].some(f=>f.size>5242880)) throw new Error("images");
