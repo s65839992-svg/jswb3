@@ -1,0 +1,171 @@
+const networks = { BEP20: 97, TRC20: 3448148188 };
+const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const addressPattern = /^0x[0-9a-f]{40}$/;
+const hashPattern = /^0x[0-9a-f]{64}$/;
+const hex = value => "0x" + value.toString(16);
+
+export function configurations(env) {
+  const configs = [];
+  for (const network of Object.keys(networks)) {
+    const rpc = env[network + "_RPC"]?.trim();
+    const token = env[network + "_TOKEN"]?.toLowerCase();
+    const address = env[network + "_ADDRESS"]?.toLowerCase();
+    const start = Number(env[network + "_START_BLOCK"]);
+    if (!rpc?.startsWith("https://") || !addressPattern.test(token) || !addressPattern.test(address) ||
+        [token,address].includes(hex(0).padEnd(42,"0")) || !Number.isSafeInteger(start) || start < 1) continue;
+    configs.push({ network, token, address, rpc, start });
+  }
+  return configs;
+}
+
+export async function displayAddress(network, address) {
+  if (network !== "TRC20") return address;
+  const data = Uint8Array.from(("41" + address.slice(2)).match(/../g), pair => parseInt(pair,16));
+  const sha = bytes => crypto.subtle.digest("SHA-256", bytes);
+  const checksum = new Uint8Array(await sha(await sha(data))).slice(0,4);
+  let number = 0n;
+  for (const byte of [...data,...checksum]) number = number * 256n + BigInt(byte);
+  let result = "";
+  while (number) {
+    result = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"[Number(number % 58n)] + result;
+    number /= 58n;
+  }
+  return result;
+}
+
+// Only controlled labels and numeric codes may enter Worker logs. Provider URLs can contain credentials.
+class ScanFailure extends Error {}
+
+async function post(url, data) {
+  const method = data.method ?? "getnowblock";
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(data),
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (error) {
+    let reason = "transport";
+    if (error.name === "TimeoutError") reason = "timeout";
+    else if (/invalid url|parse url/i.test(error.message)) reason = "invalid endpoint";
+    else if (/dns|resolve hostname/i.test(error.message)) reason = "DNS failure";
+    else if (/ssl|tls|certificate/i.test(error.message)) reason = "TLS failure";
+    else if (/redirect/i.test(error.message)) reason = "redirect rejected";
+    else if (error.name === "TypeError") reason = "transport type error";
+    throw new ScanFailure(method + " " + reason);
+  }
+  if (!response.ok) throw new ScanFailure(method + " HTTP " + response.status);
+  const reply = await response.json().catch(() => null);
+  if (!reply) throw new ScanFailure(method + " invalid JSON");
+  if (reply.error || (data.method && reply.result == null)) {
+    const code = Number.isInteger(reply.error?.code) ? reply.error.code : "missing result";
+    throw new ScanFailure(method + " RPC " + code);
+  }
+  return reply;
+}
+
+function quantity(value) {
+  if (!/^0x[0-9a-f]+$/i.test(value) || !Number.isSafeInteger(Number(value))) throw new ScanFailure("Invalid RPC quantity");
+  return Number(value);
+}
+
+async function record(db, config, event) {
+  const {network, token, address} = config;
+  // Match and credit atomically, including a possible cancellation since the RPC call.
+  await db.prepare(`
+    INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,order_id,status)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,o.id,
+      CASE WHEN o.id IS NULL THEN 'unassigned'
+        WHEN o.state='paid' THEN 'duplicate'
+        WHEN o.state IN ('closed','cancelled') OR ?5>o.deadline THEN 'late'
+        WHEN ?5<o.starts_at THEN 'early'
+        WHEN ?9 THEN 'credited' ELSE 'pending' END
+    FROM (SELECT 1) LEFT JOIN orders o ON o.network=?1 AND o.token=?6 AND o.address=?7
+      AND o.payable_amount=?10
+    WHERE true
+    ON CONFLICT(network,tx,event_index) DO UPDATE SET
+      status=CASE WHEN EXISTS(SELECT 1 FROM orders WHERE id=chain_events.order_id AND state='pending')
+        THEN 'credited' ELSE 'duplicate' END
+    WHERE chain_events.status='pending' AND ?9 AND chain_events.amount=?8
+      AND chain_events.block_height=?4 AND chain_events.block_time=?5
+      AND chain_events.address=?7 AND chain_events.token=?6
+  `).bind(network,event.tx,event.index,event.height,event.time,token,address,event.raw,
+    event.final ? 1 : 0,event.micros).run();
+}
+
+export async function scan(db, config) {
+  const {network, token, address, start, rpc} = config;
+  async function call(method, ...params) {
+    const reply = await post(rpc,{jsonrpc:"2.0", id:1, method, params});
+    return reply.result;
+  }
+  const block = tag => call("eth_getBlockByNumber",tag,false);
+  if (quantity(await call("eth_chainId")) !== networks[network]) throw new ScanFailure("Unexpected chain");
+  const decimals = quantity(await call("eth_call",{to:token,data:"0x313ce567"},"latest"));
+  if (decimals < 6 || decimals > 36) throw new ScanFailure("Unsupported token precision");
+  const scale = 10n ** BigInt(decimals-6);
+  const cursor = await db.prepare("SELECT height FROM scan_progress WHERE network=? AND token=? AND address=?")
+    .bind(network,token,address).first();
+  const latest = quantity(await call("eth_blockNumber"));
+  let solid;
+  if (network === "TRC20") {
+    const response = await post(new URL("/walletsolidity/getnowblock",rpc),{});
+    solid = response.block_header?.raw_data?.number;
+  } else {
+    solid = quantity((await block("finalized")).number);
+  }
+  if (!Number.isSafeInteger(solid) || solid < start || solid > latest) throw new ScanFailure("Invalid finality");
+  const from = Math.max(start,(cursor?.height ?? start)-32);
+  const to = Math.min(latest,from+1999);
+  const finalHeight = Math.min(to,solid);
+  if (finalHeight < from) throw new ScanFailure("Provider behind cursor");
+  const target = "0x" + address.slice(2).padStart(64,"0");
+  const logs = await call("eth_getLogs", {address:token,topics:[transfer,null,target],fromBlock:hex(from),toBlock:hex(to)});
+  if (!Array.isArray(logs)) throw new ScanFailure("Invalid log page");
+  for (const log of logs) {
+    const height = quantity(log.blockNumber);
+    const tx = log.transactionHash?.toLowerCase();
+    if (height < from || height > to || !hashPattern.test(tx) || log.removed ||
+        log.address?.toLowerCase() !== token || log.topics?.length !== 3 ||
+        log.topics[0]?.toLowerCase() !== transfer || log.topics[2]?.toLowerCase() !== target ||
+        !hashPattern.test(log.data?.toLowerCase())) throw new ScanFailure("Inconsistent log");
+    const header = await block(hex(height));
+    const receipt = await call("eth_getTransactionReceipt",tx);
+    const index = quantity(log.logIndex);
+    if (!hashPattern.test(header.hash) || header.hash !== log.blockHash || receipt.blockHash !== header.hash ||
+        quantity(header.number)!==height || receipt.transactionHash?.toLowerCase()!==tx ||
+        quantity(receipt.status)!==1 || !receipt.logs?.some(entry =>
+          quantity(entry.logIndex)===index && entry.address===log.address && entry.data===log.data &&
+          JSON.stringify(entry.topics)===JSON.stringify(log.topics))) throw new ScanFailure("Unverified transfer");
+    const raw = BigInt(log.data);
+    const exact = raw % scale === 0n && raw/scale <= BigInt(Number.MAX_SAFE_INTEGER);
+    await record(db,config,{height,tx,index,raw:raw.toString(),micros:exact?Number(raw/scale):null,
+      time:quantity(header.timestamp),final:height<=solid});
+  }
+  const covered = await block(hex(finalHeight));
+  if (quantity(covered.number)!==finalHeight) throw new ScanFailure("Invalid coverage");
+  const time = quantity(covered.timestamp);
+  await db.batch([
+    db.prepare(`INSERT INTO scan_progress VALUES (?,?,?,?,?)
+      ON CONFLICT(network,token,address) DO UPDATE SET height=excluded.height,covered_at=excluded.covered_at
+      WHERE excluded.height>=height AND excluded.covered_at>=covered_at`).bind(network,token,address,finalHeight,time),
+    db.prepare(`UPDATE orders SET state='closed' WHERE network=? AND token=? AND address=?
+      AND state='pay' AND deadline < ? AND deadline < unixepoch()
+      AND NOT EXISTS (SELECT 1 FROM listing_matches WHERE id=orders.match_id
+        AND (payment_evidence_at IS NOT NULL OR paid_at IS NOT NULL))`).bind(network,token,address,time),
+  ]);
+}
+
+export async function scanAll(env) {
+  for (const config of configurations(env)) {
+    try {
+      await scan(env.DB, config);
+    } catch (error) {
+      const reason = error instanceof ScanFailure ? error.message : "storage or unexpected response";
+      console.error("Staging scan paused", config.network, reason);
+    }
+  }
+}

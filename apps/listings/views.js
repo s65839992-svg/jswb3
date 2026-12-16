@@ -15,7 +15,7 @@ function option(id, labels, selected = false) {
   return `<option value="${escape(id)}" data-zh="${escape(zh)}" data-en="${escape(en)}"${selected ? " selected" : ""}>${escape(zh)}</option>`;
 }
 
-function select(name, label, options, selected, prompt = ["请选择", "Choose an option"], required = true) {
+export function select(name, label, options, selected, prompt = ["请选择", "Choose an option"], required = true) {
   const items = Object.entries(options).map(([id, label]) => option(id,label,id===selected)).join("");
   return `<label>${words(...label)}<select name="${name}"${required ? " required" : ""}>${option("",prompt,!selected)}${items}</select></label>`;
 }
@@ -31,7 +31,7 @@ function checkboxGroup(name, label, options) {
 }
 
 export function publishPage(kind) {
-  const nav = `<nav>${Object.entries(kinds).map(([id,label]) => `<a href="/publish?kind=${id}"${id===kind ? ' aria-current="page"' : ""}>${words(...label)}</a>`).join("")}</nav>`;
+  const nav = `<nav><a href="/escrow">${words("担保交易","Escrow")}</a>${Object.entries(kinds).map(([id,label]) => `<a href="/publish?kind=${id}"${id===kind ? ' aria-current="page"' : ""}>${words(...label)}</a>`).join("")}</nav>`;
   if (!kind) return page("publish", nav);
   const title = kind === "sell-app" ? ["应用名称", "App name"] : labels.title;
   const selector = select("channel", labels.channel, choices(kind, "channel"));
