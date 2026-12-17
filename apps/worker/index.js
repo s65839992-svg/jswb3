@@ -118,7 +118,7 @@ async function page(context, pathname) {
   }
   if (["/", "/market", "/demand"].includes(pathname)) {
     await expireQuotes(db, now());
-    const legacy = ["q", "kind", "page", "status"].some(key => url.searchParams.has(key));
+    const legacy = ["q", "kind", "page", "status", "platform"].some(key => url.searchParams.has(key));
     if (pathname === "/" && !legacy) return render(context, await homePage(db));
     const scope = pathname !== "/demand" ? "market" : "demand";
     return render(context, listingIndex(scope, await listListings(context, scope)));
@@ -126,9 +126,8 @@ async function page(context, pathname) {
   if (pathname.startsWith("/listings/")) {
     await expireQuotes(db, now());
     const item = await listingDetail(context, listingId(pathname.slice("/listings/".length)));
-    const detail = detailPage(item, env.PLATFORM_SUPPORT);
-    detail.content += matchControl(item, await currentUser(context));
-    return render(context, detail);
+    const user = await currentUser(context);
+    return render(context, detailPage(item, env.PLATFORM_SUPPORT, matchControl(item, user), user?.id === item.owner_id));
   }
   if (pathname === "/admin/listings") {
     await requireAdmin(context, "listings.manage");

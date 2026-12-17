@@ -7,7 +7,7 @@ export function matchControl(item, user) {
     return '<p><a href="/login?next=/listings/' + item.id + '">' + words("登录后匹配", "Sign in to match") + "</a></p>";
   }
   if (!user.email) return '<p><a href="/my">' + words("先绑定邮箱", "Bind your email first") + "</a></p>";
-  return form("/api/matches/start", hidden("id", item.id) + input("contact",["联系方式（选填，留空使用已验证邮箱）","Contact (optional, defaults to verified email)"],"text",{optional:true}) + submit("确认匹配", "Match listing"));
+  return form("/api/matches/start", hidden("id", item.id) + input("contact",["联系方式（选填，留空使用已验证邮箱）","Contact (optional, defaults to verified email)"],"text",{optional:true}) + (item.role === "buyer" ? submit("商家拍下需求","Accept request") : submit("买家拍下商品","Buy listing")));
 }
 
 function matchCard(item, user) {

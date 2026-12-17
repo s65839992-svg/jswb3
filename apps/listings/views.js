@@ -1,3 +1,4 @@
+import { card } from "./card.js";
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
 import { randomToken } from "../worker/auth/crypto.js";
 import { choices, contactLink, fields, isBuyer, kinds, labels, multiples, statuses } from "./schema.js";
@@ -27,27 +28,54 @@ function checkboxGroup(name, label, options) {
   const entries = Object.entries(options).map(([id,label]) =>
     `<label><input type="checkbox" name="${name}" value="${id}"> ${words(...label)}</label>`).join("");
   return `<fieldset data-multiple="${name}"><legend>${words(...label)} · <span data-selected-count aria-live="polite">0</span></legend>
+    ${name === "custom" ? words("可不选。更换 H5 链接与原生包上架最多选择一项。","Optional. Choose either H5 URL changes or native publishing, or neither.") : ""}
     ${regionButtons}<div class="listing-options">${entries}</div></fieldset>`;
 }
 
+const opposite = {
+  "sell-app": "buy-app", service: "buy-app", "sell-account": "buy-account",
+  "buy-app": "sell-app", "buy-account": "sell-account",
+};
+
+function publishField(kind, name) {
+  const options = choices(kind, name);
+  if (multiples.has(name)) return checkboxGroup(name, labels[name], options);
+  if (options) return select(name, labels[name], options, name === "warranty" ? "no" : "");
+  const decimal = ["price","min","max"].includes(name) && !["sell-app","buy-app"].includes(kind);
+  const pattern = decimal ? "(?:[1-9][0-9]{0,8}(?:[.][0-9]{1,2})?|0[.](?:[1-9][0-9]?|0[1-9]))" : "[1-9][0-9]{0,8}";
+  const hint = decimal ? words("正数，最多两位小数","Positive, up to two decimals") : words("正整数","Positive integer");
+  const warranty = name === "warrantyDays";
+  return `<label${warranty ? " data-warranty-days hidden" : ""}>${words(...labels[name])}
+    <input name="${name}" inputmode="${decimal ? "decimal" : "numeric"}" pattern="${pattern}" ${warranty ? "disabled" : "required"}>
+    <small>${hint}</small></label>`;
+}
+
 export function publishPage(kind) {
-  const nav = `<nav><a href="/escrow">${words("担保交易","Escrow")}</a>${Object.entries(kinds).map(([id,label]) => `<a href="/publish?kind=${id}"${id===kind ? ' aria-current="page"' : ""}>${words(...label)}</a>`).join("")}</nav>`;
-  if (!kind) return page("publish", nav);
-  const title = kind === "sell-app" ? ["应用名称", "App name"] : labels.title;
-  const selector = select("channel", labels.channel, choices(kind, "channel"));
-  const dataFields = fields(kind).map(name => {
-    const options = choices(kind,name);
-    if (multiples.has(name)) return checkboxGroup(name, labels[name], options);
-    if (options) return select(name, labels[name], options, name === "warranty" ? "no" : "");
-    if (name === "warrantyDays") return `<div data-warranty-days hidden>${input(name,labels[name],"text",{ optional:true })}</div>`;
-    return input(name,labels[name]);
-  }).join("");
-  const role = isBuyer(kind) ? ["我是买家","I am the buyer"] : ["我是商家","I am the seller"];
-  return page("publish", `${nav}<section><h2>${words(...kinds[kind])}</h2><p>${words(...role)}</p>
-    ${form("/api/listings", hidden("kind",kind) + hidden("submission",randomToken(16)) +
-      input("title",title) + dataFields + selector + input("contact",labels.contact) +
-      "<p>" + words("交易对方仅凭此联系方式与你咨询沟通，请认真填写。","Other parties use this contact information to reach you. Please check it before publishing.") + "</p>" +
-      submit("提交发布","Publish"), 'data-listing-form')}</section>`);
+  if (!kind) {
+    const cards = [...Object.entries(kinds), ["escrow", ["担保交易","Escrow"]]].map(([id,label]) =>
+      `<a class="tile" href="${id === "escrow" ? "/escrow" : "/publish?kind="+id}">
+        <strong>${words(...label)}</strong><small>${id === "escrow" ? words("发起担保交易","Start escrow") : words("填写发布信息","Enter listing details")} →</small></a>`).join("");
+    return page("publish", `<div class="between"><p>${words("选择发布类型或发起担保交易。","Choose a listing type or start escrow.")}</p>
+      <a class="btn" href="/my/listings">${words("我的发布","My listings")}</a></div><div class="shelf">${cards}</div>`);
+  }
+  const target = opposite[kind];
+  const title = kind === "sell-app" ? ["应用名称","App name"] : labels.title;
+  const role = isBuyer(kind) ? words("我是买家。商家请发布","I am buying. To sell, choose") : words("我是商家。买家请发布","I am selling. To buy, choose");
+  const names = fields(kind);
+  const terms = ["price","min","max","days","hours","payer","warranty","warrantyDays"];
+  const group = trade => names.filter(name => terms.includes(name) === trade).map(name => publishField(kind,name)).join("");
+  const controls = `${hidden("kind",kind)}${hidden("submission",randomToken(16))}
+    <div class="notice">${role} <a href="/publish?kind=${target}">${words(...kinds[target])} →</a></div>
+    <div class="pairs"><label>${words(...title)}<input name="title" maxlength="120" required pattern=".*\\S.*"></label>${group(false)}</div>
+    <h2>${words("交付与担保","Delivery and escrow")}</h2><div class="pairs">${group(true)}</div>
+    <label>${words(...labels.note)}<textarea name="note" rows="4" required maxlength="600"></textarea></label>
+    <div class="pairs">${select("channel",labels.channel,choices(kind,"channel"))}
+    <label>${words(...labels.contact)}<input name="contact" required maxlength="200" pattern=".*\\S.*"></label></div>
+    <p>${words("交易对方仅凭此联系方式与你咨询沟通，请认真填写。","This is how others will reach you. Check it before publishing.")}</p>
+    ${submit("提交发布","Publish")}`;
+  const heading = [kinds[kind][0]+"发布", kinds[kind][1]];
+  return { title: heading, heading, content: `<a href="/publish">← ${words(...titles.publish)}</a>
+    ${form("/api/listings",controls,"data-listing-form")}` };
 }
 
 function routeFor(scope) {
@@ -60,7 +88,7 @@ function paging(scope, list) {
       const number = list.page + offset;
       if (number < 1 || number > list.totalPages) return "";
       const params = new URLSearchParams({ page: String(number) });
-      for (const name of ["q","kind","status"]) if (list[name]) params.set(name,list[name]);
+      for (const name of ["q","kind","status","platform"]) if (list[name]) params.set(name,list[name]);
       return `<a href="${routeFor(scope)}?${escape(params.toString())}">${words(...label)}</a>`;
     }).join("")}</nav>`;
 }
@@ -81,11 +109,27 @@ export function listingIndex(scope, list) {
   const isPublic = scope === "market" || scope === "demand";
   const types = Object.fromEntries(Object.entries(kinds).filter(([id]) =>
     !isPublic || (scope === "demand") === isBuyer(id)));
+  if (isPublic) {
+    const buying = scope === "demand";
+    const intro = buying ? words("浏览需求与参考预算，拍下后与买家确认成交价。","Browse requests and agree on a price with the buyer.") :
+      words("浏览应用、APP 代上架与开发者账户。","Browse apps, publishing services and developer accounts.");
+    const body = `<div class="between"><p>${intro}</p><a class="btn primary" href="/publish?kind=${buying ? "buy-app" : "sell-app"}">
+      + ${buying ? words("发布需求","Post request") : words("发布商品","Sell an app")}</a></div>
+      <form class="filters" action="${routeFor(scope)}" method="get">
+        ${input("q",["搜索编号、标题或类型","Number, title or type"],"search",{optional:true,value:list.q})}
+        ${select("platform",labels.platform,choices(buying ? "buy-app" : "sell-app","platform"),list.platform,["全部平台","All platforms"],false)}
+        ${select("kind",["发布类型","Listing type"],types,list.kind,["全部类型","All types"],false)}
+        ${submit("查询","Search")}</form>
+      <div id="results" aria-live="polite"><div class="shelf">${list.records.map(card).join("") ||
+        `<p>${words("没有匹配的挂单","No matching listings")} · <a href="${routeFor(scope)}">${words("清空筛选","Clear filters")}</a></p>`}</div>
+      ${paging(scope,list)}</div>`;
+    return page(scope,body);
+  }
   const queryLabel = scope === "admin" ? ["搜索发布者 UID、用户名或邮箱","Search publisher UID, name or email"] : ["搜索编号或标题","Search number or title"];
   const filters = `<form method="get" action="${routeFor(scope)}">
     ${input("q",queryLabel,"search",{ optional:true,value:list.q })}
     ${select("kind",["发布类型","Listing type"],types,list.kind,["全部类型","All types"],false)}
-    ${isPublic ? "" : select("status",["状态","Status"],statuses,list.status,["全部状态","All statuses"],false)}
+    ${select("status",["状态","Status"],statuses,list.status,["全部状态","All statuses"],false)}
     ${submit("查询","Search")}</form>`;
   const records = list.records.map(row => {
     const link = scope === "admin" && row.status !== "open" ? escape(row.title) : `<a href="/listings/${row.id}">${escape(row.title)}</a>`;
@@ -93,7 +137,7 @@ export function listingIndex(scope, list) {
     return `<article><h2>${link}</h2><p>${escape(row.number)} · ${words(...kinds[row.kind])} · ${words(...statuses[row.status])}
       · ${new Date(row.created_at*1000).toISOString().slice(0,16).replace("T"," ")} UTC</p>${owner}${actions(scope,row)}</article>`;
   }).join("");
-  return page(scope,`${isPublic || scope === "mine" ? '<p><a href="/publish">' + words("前往发布中心","Open publish center") + "</a></p>" : ""}
+  return page(scope,`${scope === "mine" ? '<p><a href="/publish">' + words("前往发布中心","Open publish center") + "</a></p>" : ""}
     ${filters}<section class="records">${records || "<p>" + words("暂无发布记录","No listings") + "</p>"}</section>${paging(scope,list)}`);
 }
 
@@ -117,7 +161,11 @@ function supportRows(value) {
     .map(item => contactRow(item.channel,item.value)).join("");
 }
 
-export function detailPage(item, support) {
+export function detailPage(item, support, control, owner) {
+  const buying = isBuyer(item.kind);
+  const scope = buying ? "demand" : "market";
+  const amount = buying ? item.details.min + "–" + item.details.max : item.details.price;
+  const note = item.details.note ? '<p class="description">' + escape(item.details.note) + "</p>" : "";
   const { kind } = item;
   const role = item.role === "buyer" ? ["买家","Buyer"] : ["商家","Seller"];
   const details = fields(kind).filter(name => Object.hasOwn(item.details,name)).map(name => {
@@ -128,10 +176,17 @@ export function detailPage(item, support) {
   }).join("");
   return {
     title: [item.title,item.title], heading: [item.title,item.title],
-    content: `<p>${escape(item.number)} · ${words(...kinds[kind])} · ${words(...role)} · ${words(...statuses[item.status])}</p>
-      <p role="note"><strong>${words("如果未经平台下单完成交易，私底下交易将失去所有售后保障和合法权益，所有风险由用户本身承担。",
+    content: `<a href="${routeFor(scope)}">← ${words(...titles[scope])}</a>
+      <p>${escape(item.number)} · ${words(...kinds[kind])} · ${words(...role)} · ${words(...statuses[item.status])}</p>
+      <div class="listing-detail"><div><p class="notice" role="note"><strong>${words("如果未经平台下单完成交易，私底下交易将失去所有售后保障和合法权益，所有风险由用户本身承担。",
         "If you trade privately without placing an order through the platform, you lose platform after-sales protections and legal safeguards and assume the risks.")}</strong></p>
-      <dl>${details}</dl><section><h2>${words("交易对方联系方式","Listing contact")}</h2>${contactRow(item.channel,item.contact)}</section>
-      <section><h2>${words("平台客服","Platform support")}</h2>${supportRows(support) || "<p>" + words("暂未配置客服联系方式。","Support contact information is currently unavailable.") + "</p>"}</section>`,
+      <section><h2>${words("交易内容","Listing details")}</h2>${note}<dl>${details}
+      <dt>${words("平台担保费","Escrow fee")}</dt><dd>${words("成交价的 10%","10% of the agreed price")}</dd></dl></section><section><h2>${words("交易对方联系方式","Listing contact")}</h2>${contactRow(item.channel,item.contact)}</section>
+      <section class="support"><h2>${words("平台客服","Platform support")}</h2>${supportRows(support) || "<p>" + words("暂未配置客服联系方式。","Support contact information is currently unavailable.") + "</p>"}</section></div>
+      <aside><h2>${buying ? words("参考预算","Indicative budget") : words("商品售价","Price")}</h2>
+      <strong>${escape(amount)}</strong> USDT
+      <p>${buying ? words("预算仅供参考，最终金额由双方协商。","Agree on the final price together.") :
+        words("拍下后锁定商品，生成付款信息后请在 45 分钟内支付。","Matching locks the listing. Pay within 45 minutes of receiving payment instructions.")}</p>
+      ${owner ? actions("mine",item) : control}</aside></div>`,
   };
 }

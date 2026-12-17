@@ -68,6 +68,7 @@ document.querySelector("#language").addEventListener("click", async event => {
     for (const target of document.querySelectorAll("[data-zh][data-en]")) {
       target.textContent = localize(target.dataset.zh, target.dataset.en);
     }
+    button.dispatchEvent(new Event("translated"));
     const url = new URL(location.href);
     url.searchParams.delete("lang");
     history.replaceState(null, "", url);
@@ -309,7 +310,17 @@ for (const section of document.querySelectorAll("[data-list]")) {
 
 for (const group of document.querySelectorAll("[data-multiple]")) {
   const boxes = [...group.querySelectorAll('input[type="checkbox"]')];
-  const update = () => { group.querySelector("[data-selected-count]").textContent = boxes.filter(box => box.checked).length; };
+  const update = () => {
+    const count = boxes.filter(box => box.checked).length;
+    group.querySelector("[data-selected-count]").textContent = count;
+    if (group.dataset.multiple === "regions") boxes[0].required = !count;
+    if (group.dataset.multiple === "custom") {
+      const h5 = boxes.find(box => box.value === "h5");
+      const native = boxes.find(box => box.value === "native");
+      native.disabled = h5.checked;
+      h5.disabled = native.checked;
+    }
+  };
   group.addEventListener("change", update);
   for (const button of group.querySelectorAll("[data-selection]")) {
     button.addEventListener("click", () => {
@@ -340,8 +351,17 @@ for (const form of document.querySelectorAll("[data-listing-form]")) {
     const enabled = warranty.value === "yes";
     days.hidden = !enabled;
     days.querySelector("input").required = enabled;
+    days.querySelector("input").disabled = !enabled;
     if (!enabled) days.querySelector("input").value = "";
   };
+  const validate = () => {
+    const { min, max, note } = form.elements;
+    if (max) max.setCustomValidity(Number(min.value) > Number(max.value) && max.value ? localize(...messages.listing_budget) : "");
+    if (note) note.setCustomValidity(note.value.trim() ? "" : localize("请填写说明","Enter a description"));
+  };
+  form.addEventListener("input", validate);
+  document.querySelector("#language").addEventListener("translated", validate);
+  validate();
   warranty.addEventListener("change", update);
   update();
 }
@@ -381,4 +401,34 @@ if (personal) {
       personal.querySelector("summary").focus();
     }
   });
+}
+
+const filters = document.querySelector(".filters");
+if (filters) {
+  let timer, pending;
+  function refresh(event) {
+    if (event.isComposing) return;
+    clearTimeout(timer);
+    pending?.abort();
+    timer = setTimeout(async () => {
+      const url = new URL(filters.action);
+      url.search = new URLSearchParams(new FormData(filters));
+      pending = new AbortController();
+      const { signal } = pending;
+      try {
+        const response = await fetch(url, { signal });
+        if (!response.ok) throw new Error("filters");
+        const html = await response.text();
+        if (signal.aborted) return;
+        const results = new DOMParser().parseFromString(html, "text/html").querySelector("#results");
+        document.querySelector("#results").replaceWith(results);
+        history.replaceState(null, "", url);
+      } catch (error) {
+        if (!signal.aborted) filters.requestSubmit();
+      }
+    }, event.target.type === "search" ? 300 : 0);
+  }
+  filters.addEventListener("input", refresh);
+  filters.addEventListener("compositionend", refresh);
+  document.querySelector("#language").addEventListener("translated", refresh);
 }

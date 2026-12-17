@@ -9,6 +9,7 @@ export const kinds = {
 };
 
 export const labels = {
+  note: ["交付或需求说明","Delivery or request details"],
   title: ["标题", "Title"], platform: ["平台", "Platform"],
   regions: ["上架地区", "Regions"], category: ["应用分类", "App category"],
   package: ["包类型", "Package type"], mode: ["上架方式", "Publishing method"],
@@ -55,7 +56,7 @@ const options = {
   registration: { business: ["企业", "Business"], personal: ["个人", "Individual"] },
   warranty: { no: ["无质保", "No warranty"], yes: ["有质保", "Warranty"] },
   payer: { seller: ["商家承担", "Seller pays"], buyer: ["买家承担", "Buyer pays"] },
-  channel: { qq: ["QQ","QQ"], wechat: ["微信","WeChat"], email: ["邮箱","Email"], telegram: ["Telegram","Telegram"], whatsapp: ["WhatsApp","WhatsApp"] },
+  channel: { other: ["其他","Other"], qq: ["QQ","QQ"], wechat: ["微信","WeChat"], email: ["邮箱","Email"], telegram: ["Telegram","Telegram"], whatsapp: ["WhatsApp","WhatsApp"] },
 };
 
 export const statuses = {
