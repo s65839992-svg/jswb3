@@ -4,7 +4,7 @@ import {deliver,confirmDelivery,dispute,decide,settleDue,upload,picture} from ".
 import {casesPage} from "../orders/views.js";
 import { invite, accept, reserve, resume } from "../orders/service.js";
 import { invitationPage, invitations, orderPage, ledger } from "../orders/views.js";
-import { scanAll } from "../orders/chain.js";
+import { expireUnreserved, scanAll } from "../orders/chain.js";
 import { changeMatch } from "../matching/service.js";
 import { matchControl, ordersPage } from "../matching/views.js";
 import { expireQuotes, participantMatches } from "../matching/store.js";
@@ -75,12 +75,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
@@ -190,6 +190,7 @@ export default {
   async scheduled(_event, env, execution) {
     await expireQuotes(env.DB, now());
     await settleDue(env.DB);
+    await expireUnreserved(env.DB);
     await scanAll(env);
     await reconcile(env);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));

@@ -67,6 +67,7 @@ export async function reserve(context,body) {
   const { db,env } = context;
   const order = await db.prepare("SELECT * FROM orders WHERE id=? AND buyer=?").bind(id,user.id).first();
   requireCondition(order,404,"not_found");
+  requireCondition(!order.deadline || order.deadline>now(),409,"match_state");
   if (order.network === body.network && order.state==="pay") return success();
   requireCondition(order.state==="ready",409,"match_state");
   const config = configurations(env).find(item=>item.network===body.network);
@@ -84,8 +85,8 @@ export async function reserve(context,body) {
       ) LIMIT 1)
       UPDATE orders SET coupon_discount=(SELECT discount FROM available),
         payable_amount=original_amount-(SELECT discount FROM available),
-        network=?4,token=?5,address=?6,starts_at=unixepoch(),deadline=unixepoch()+2700,state='pay'
-      WHERE id=?8 AND buyer=?9 AND state='ready' AND EXISTS(SELECT 1 FROM available)
+        network=?4,token=?5,address=?6,starts_at=unixepoch(),deadline=coalesce(deadline,unixepoch()+2700),state='pay'
+      WHERE id=?8 AND buyer=?9 AND state='ready' AND (deadline IS NULL OR deadline>unixepoch()) AND EXISTS(SELECT 1 FROM available)
         AND EXISTS(SELECT 1 FROM scan_progress WHERE network=?4 AND token=?5 AND address=?6
           AND covered_at BETWEEN unixepoch()-900 AND unixepoch())
         AND EXISTS(SELECT 1 FROM users WHERE id=?9 AND frozen=0)
@@ -93,7 +94,7 @@ export async function reserve(context,body) {
     `).bind(slots,seed,step,network,token,address,order.original_amount,id,user.id).first();
     if (result) return success();
   }
-  const existing = await db.prepare("SELECT id FROM orders WHERE id=? AND network=? AND state='pay'").bind(id,network).first();
+  const existing = await db.prepare("SELECT id FROM orders WHERE id=? AND network=? AND state='pay' AND deadline>unixepoch()").bind(id,network).first();
   requireCondition(existing,503,"chain_unavailable");
   return success();
 }

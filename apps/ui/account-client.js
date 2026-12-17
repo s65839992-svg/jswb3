@@ -356,3 +356,14 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     }
   });
 }
+
+for (const timer of document.querySelectorAll("[data-payment-until]")) {
+  const end = Date.now() + (Number(timer.dataset.paymentUntil)-Number(timer.dataset.server))*1000;
+  function update() {
+    const seconds = Math.max(0,Math.ceil((end-Date.now())/1000));
+    timer.textContent = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+    if (seconds) setTimeout(update,1000);
+    else location.reload();
+  }
+  update();
+}

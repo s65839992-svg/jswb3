@@ -7,7 +7,7 @@ export function matchControl(item, user) {
     return '<p><a href="/login?next=/listings/' + item.id + '">' + words("登录后匹配", "Sign in to match") + "</a></p>";
   }
   if (!user.email) return '<p><a href="/my">' + words("先绑定邮箱", "Bind your email first") + "</a></p>";
-  return form("/api/matches/start", hidden("id", item.id) + submit("确认匹配", "Match listing"));
+  return form("/api/matches/start", hidden("id", item.id) + input("contact",["联系方式（选填，留空使用已验证邮箱）","Contact (optional, defaults to verified email)"],"text",{optional:true}) + submit("确认匹配", "Match listing"));
 }
 
 function matchCard(item, user) {
@@ -24,6 +24,10 @@ function matchCard(item, user) {
   else if (item.paid_at) state = ["待交付","Awaiting delivery"];
   else if (item.expired_at) state = ["报价已超时", "Quote expired"];
   else if (item.cancelled_at) state = ["已取消", "Cancelled"];
+  else if (item.order_state==="pending") state=["待链上确认，请勿重复支付","Confirming, do not pay again"];
+  else if (item.deadline && item.deadline<=Date.now()/1000) state=["付款已到期，等待核对","Payment window ended, checking"];
+  else if (item.order_state==="ready") state=["等待买家选择网络","Awaiting network selection"];
+  else if (item.order_state==="pay") state=["待付款","Awaiting payment"];
   else if (item.confirmed_at) state = ["报价已确认", "Quote confirmed"];
   else if (demand && item.quote_revision) state = ["等待商家确认", "Awaiting seller confirmation"];
   else if (demand) state = ["等待买家报价", "Awaiting buyer quote"];
@@ -50,9 +54,10 @@ function matchCard(item, user) {
     <p>#${item.id} · ${buyer ? words("买家", "Buyer") : words("商家", "Seller")} · ${words(...state)}</p>
     <p>${words("挂单发布", "Listing published")} · ${timestamp(item.published_at)}</p>
     <p>${words("匹配时间", "Matched at")} · ${timestamp(item.created_at)}</p>
-    <p>${words("付款时间", "Payment time")} · ${item.paid_at ? timestamp(item.paid_at) : words("未支付", "Unpaid")}</p>
+    ${item.ordered_at ? "<p>"+words("订单创建","Order created")+" · "+timestamp(item.ordered_at)+"</p>" : ""}
+    <p>${words("付款时间", "Payment time")} · ${item.paid_at ? timestamp(item.paid_at) : item.order_state==="pending" ? words("待链上确认","Awaiting finality") : words("未支付", "Unpaid")}</p>
     <p>${words("对方邮箱", "Other party's email")} · ${escape(item.contact_email || "—")}</p>
-    ${item.contact ? "<p>" + words("对方联系方式", "Other party's contact") + " · " + escape(item.contact_channel) + " · " + escape(item.contact) + "</p>" : ""}
+    ${item.contact ? "<p>" + words("对方联系方式", "Other party's contact") + " · " + (item.contact_channel ? escape(item.contact_channel) + " · " : "") + escape(item.contact) + "</p>" : ""}
     ${item.quote_usdt ? "<p>" + words("协商价", "Agreed price") + " · " + item.quote_usdt + " USDT</p>" : ""}
     ${deadline}${controls.join("")}</article>`;
 }
