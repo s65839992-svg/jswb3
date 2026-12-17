@@ -34,6 +34,11 @@ function validateDetails(kind, body) {
   }
   requireCondition(!details.min || Number(details.min) <= Number(details.max), 400, "listing_budget");
   requireCondition(!details.custom?.includes("h5") || !details.custom.includes("native"), 400, "listing_exclusive");
+  // Older clients omit the description. Keep their submission keys replayable.
+  if (body.note !== undefined) {
+    details.note = clean(body.note, 600);
+    requireCondition(details.note, 400, "listing_invalid");
+  }
   return details;
 }
 
@@ -115,6 +120,8 @@ export const listingNumber = id => "L" + String(id).padStart(6,"0");
 
 export async function listListings({ db, url }, scope, actor) {
   const q = (url.searchParams.get("q") ?? "").trim().slice(0,120);
+  const publicList = scope === "market" || scope === "demand";
+  const platform = publicList ? url.searchParams.get("platform") : null;
   const kind = url.searchParams.get("kind");
   const status = url.searchParams.get("status");
   const where = [];
@@ -124,6 +131,10 @@ export async function listListings({ db, url }, scope, actor) {
   } else if (scope === "mine") {
     where.push("owner_id=?");
     values.push(actor.id);
+  }
+  if (validEnum(choices("sell-app", "platform"), platform)) {
+    where.push("json_extract(details,'$.platform')=?");
+    values.push(platform);
   }
   if (validEnum(kinds, kind)) {
     where.push("kind=?");
@@ -137,8 +148,18 @@ export async function listListings({ db, url }, scope, actor) {
     const columns = scope === "admin"
       ? ["printf('U%05d',owner_id)", "owner_name", "owner_email"]
       : ["printf('L%06d',id)", "title"];
-    where.push("(" + columns.map(column => "instr(lower(" + column + "), lower(?)) > 0").join(" OR ") + ")");
+    const predicates = columns.map(column => "instr(lower(" + column + "), lower(?)) > 0");
     values.push(...columns.map(() => q));
+    if (publicList) {
+      const term = q.toLowerCase().replace(/\s/g, "");
+      for (const [id, names] of Object.entries(kinds)) {
+        if (names.some(name => name.toLowerCase().replace(/\s/g, "").includes(term))) {
+          predicates.push("kind=?");
+          values.push(id);
+        }
+      }
+    }
+    where.push("(" + predicates.join(" OR ") + ")");
   }
   const clause = where.length ? "WHERE " + where.join(" AND ") : "";
   const { total } = await db.prepare("SELECT count(*) AS total FROM listings " + clause).bind(...values).first();
@@ -147,10 +168,10 @@ export async function listListings({ db, url }, scope, actor) {
   const page = Number.isSafeInteger(requested) ? Math.min(totalPages, Math.max(1, requested)) : 1;
   const ownerFields = scope === "admin" ? ", owner_id, owner_email, owner_name" : "";
   const { results } = await db.prepare(`
-    SELECT id, kind, title, status, created_at${ownerFields}
+    SELECT id, kind, title, status, created_at${ownerFields}${publicList ? ", details" : ""}
     FROM listings ${clause} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?
   `).bind(...values,pageSize,(page-1)*pageSize).all();
-  return { page, totalPages, q, kind, status, records: results.map(row => ({
+  return { page, totalPages, q, kind, status, platform, records: results.map(row => ({
     ...row, number: listingNumber(row.id), ...(scope === "admin" ? { ownerUid: uid(row.owner_id) } : {}),
   })) };
 }

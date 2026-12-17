@@ -181,7 +181,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     { kind: "buy-app", ...app, min: "10", max: "12" },
     { kind: "buy-account", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
   ];
-  const first = { ...common, ...cases[0], submission: randomToken(16) };
+  const first = { ...common, ...cases[0], note: "Details <demo>", submission: randomToken(16) };
   await browser()("/api/listings", { body: first, status: 401 });
   await user("/api/listings", { body: { ...first, regions: [] }, status: 400 });
   await user("/api/listings", { body: { ...common, ...cases[1], submission: randomToken(16), custom: ["h5","native"] }, status: 400 });
@@ -209,6 +209,15 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(await (await user("/demand?q=" + encodeURIComponent("buy-account" + " 1234567890".repeat(6)))).text(), /buy-account/);
   assert.doesNotMatch(await (await user("/demand")).text(), /Staging &lt;listing&gt;/);
   const detail = await (await user("/listings/1")).text();
+  assert.match(detail, /Details &lt;demo&gt;/);
+  assert.match(detail, /data-confirm-listing/);
+  assert.doesNotMatch(detail, /action="\/api\/matches\/start"/);
+  const filtered = await (await user("/market?q=APP出售&platform=apple&kind=sell-app")).text();
+  assert.equal(filtered.match(/class="tile"/g).length, 1);
+  assert.doesNotMatch(await (await user("/market?platform=google")).text(), /class="tile"/);
+  assert.match(await (await anonymous("/listings/1")).text(), /login[?]next=\/listings\/1/);
+  await user("/api/listings", {body:{...first,note:" ".repeat(2)},status:400});
+  await user("/api/listings", {body:{...first,note:"x".repeat(601)},status:400});
   assert.match(detail,/https:\/\/t.me\/listing_test/);
   assert.doesNotMatch(detail,/user@example.test/);
   assert.match(await (await user("/my/listings?q=L000001&status=open")).text(), /L000001/);
@@ -231,7 +240,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/listings/cancel", { body: {id:"1"} });
   assert.equal((await (await owner("/api/admin/listings?q=U00145&status=cancelled")).json()).records.length,5);
 
-  const demand = { ...common, ...cases[3], title: "Matching acceptance", submission: randomToken(16) };
+  const demand = { ...common, ...cases[3], title: "Matching acceptance", note:"Order <snapshot>", submission: randomToken(16) };
   const otherDemand = { ...demand, title: "Expiring demand", submission: randomToken(16) };
   await user("/api/listings", { body: demand, status: 201 });
   await user("/api/listings", { body: otherDemand, status: 201 });
@@ -240,7 +249,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await anonymous("/my/orders", { status: 303 });
   await anonymous("/api/matches/start", { body: { id: demandId }, status: 401 });
   await user("/api/matches/start", { body: { id: demandId }, status: 409 });
-  assert.match(await (await oauth("/listings/" + demandId)).text(), /确认匹配/);
+  assert.match(await (await oauth("/listings/" + demandId)).text(), /商家拍下需求/);
   await oauth("/api/matches/start", { body: { id: demandId, contact:"@testPartner" } });
   await oauth("/api/matches/start", { body: { id: demandId }, status: 409 });
   await anonymous("/listings/" + demandId, { status: 404 });
@@ -274,7 +283,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const demandOrder = await db.prepare("SELECT * FROM orders WHERE match_id=1").first();
   assert.equal(demandOrder.deadline,demandOrder.created_at+2700);
   assert.equal(demandOrder.state,"cancelled");
-  assert.match(await (await user("/orders/"+demandOrder.id)).text(),/@testPartner/);
+  const buyerOrder = await (await user("/orders/"+demandOrder.id)).text();
+  assert.match(buyerOrder,/@testPartner/);
+  assert.match(buyerOrder,/Order &lt;snapshot&gt;/);
   assert.doesNotMatch(await (await oauth("/orders/"+demandOrder.id)).text(),/@testPartner/);
   assert.equal(demandOrder.principal,22000000);
   assert.equal(demandOrder.fee,2200000);
