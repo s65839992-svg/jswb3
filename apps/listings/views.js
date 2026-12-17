@@ -51,7 +51,7 @@ export function publishPage(kind) {
 }
 
 function routeFor(scope) {
-  return { market: "/", demand: "/demand", mine: "/my/listings", admin: "/admin/listings" }[scope];
+  return { market: "/market", demand: "/demand", mine: "/my/listings", admin: "/admin/listings" }[scope];
 }
 
 function paging(scope, list) {

@@ -1,0 +1,27 @@
+import { words, form, submit } from "./markup.js";
+import { kinds } from "../listings/schema.js";
+import { logo } from "./logo.js";
+
+const main = [["/","首页","Home"],["/market","APP 应用市场","App Marketplace"],["/demand","需求大厅","Requests"],["/escrow","担保交易","Escrow"]];
+const account = [["/my","个人中心","Profile"],["/my/listings","我的发布","Listings"],["/my/orders","我的订单","Orders"],["/my/balance","资金中心","Balance"]];
+const publish = ["/publish","发布","Publish"];
+const admin = ["/admin/","管理后台","Admin"];
+
+export function shell(path, signedIn, english) {
+  const link = ([href, zh, en], style = "") =>
+    `<a class="${style}" href="${href}"${path === href ? ' aria-current="page"' : ""}>${words(zh,en)}</a>`;
+  const links = items => items.map(item => link(item)).join("");
+  const session = signedIn ? form("/api/user/logout",submit("退出登录","Sign out")) : link(["/login","登录","Sign in"],"btn");
+  const menu = `<details id="personal"><summary>${words("我的","My")}</summary><div>${links(account)}</div></details>`;
+  const header = `<div class="top"><header>
+    <a class="brand" href="/"><span class="mark"><img src="${logo}" alt=""></span>JSwb3</a>
+    <nav aria-label="JSwb3">${links(main)}${menu}</nav>
+    <div class="tools"><button id="language" lang="${english?"zh-CN":"en"}">${english?"中文":"EN"}</button>
+    ${session}${link(publish,"btn primary")}</div></header></div>`;
+  const map = links([...main,...account,publish,...Object.entries(kinds).map(([id,label]) => ["/publish?kind="+id,...label]),admin]);
+  const footer = `<footer><div class="between">
+    <nav>${link(["/sitemap","网站地图","Site map"])}${link(admin)}</nav>
+    <a href="https://jsweb3.dev" target="_blank" rel="noopener noreferrer">jsweb3.dev ↗</a>
+    <small>${words("预发环境 · 请勿转入真实资金","Staging · No real transfers")}</small></div></footer>`;
+  return { header, footer, map: '<nav class="map">'+map+'</nav>' };
+}

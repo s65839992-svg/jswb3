@@ -64,7 +64,7 @@ document.querySelector("#language").addEventListener("click", async event => {
     document.documentElement.lang = next === "en" ? "en" : "zh-CN";
     document.title = localize(document.body.dataset.titleZh, document.body.dataset.titleEn);
     button.lang = next === "en" ? "zh-CN" : "en";
-    button.textContent = localize("English", "简体中文");
+    button.textContent = document.querySelector(".top") ? localize("EN", "中文") : localize("English", "简体中文");
     for (const target of document.querySelectorAll("[data-zh][data-en]")) {
       target.textContent = localize(target.dataset.zh, target.dataset.en);
     }
@@ -366,4 +366,19 @@ for (const timer of document.querySelectorAll("[data-payment-until]")) {
     else location.reload();
   }
   update();
+}
+
+const personal = document.querySelector("#personal");
+if (personal) {
+  const closeOutside = event => {
+    if (!personal.contains(event.target)) personal.open = false;
+  };
+  document.addEventListener("click", closeOutside);
+  document.addEventListener("focusin", closeOutside);
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && personal.open) {
+      personal.open = false;
+      personal.querySelector("summary").focus();
+    }
+  });
 }

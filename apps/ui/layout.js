@@ -1,36 +1,13 @@
-export function escape(value = "") {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[char]);
-}
+import { shell } from "./shell.js";
+import { styles } from "./styles.js";
+import { escape, words } from "./markup.js";
+export * from "./markup.js";
 
-export function words(zh, en) {
-  return `<span data-zh="${escape(zh)}" data-en="${escape(en)}">${escape(zh)}</span>`;
-}
-
-export function input(name, label, type = "text", options = {}) {
-  const required = options.optional ? "" : " required";
-  const value = options.value == null ? "" : ' value="' + escape(options.value) + '"';
-  const autocomplete = options.autocomplete ? ' autocomplete="' + options.autocomplete + '"' : "";
-  return `<label>${words(...label)}<input name="${name}" type="${type}"${required}${value}${autocomplete}></label>`;
-}
-
-export function submit(zh, en) {
-  return "<button type=\"submit\">" + words(zh, en) + "</button>";
-}
-
-export function hidden(name, value) {
-  return '<input type="hidden" name="' + name + '" value="' + escape(value) + '">';
-}
-
-export function form(endpoint, controls, attributes = "") {
-  return `<form method="post" action="${endpoint}" data-api="${endpoint}" ${attributes}>${controls}<output role="status"></output></form>`;
-}
-
-export function layout({ title, heading, locale, content, admin = false }) {
+export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, sitemap }) {
   const english = locale === "en";
-  const nav = admin ? '<a href="/admin/">' + words("管理工作台", "Admin workspace") + "</a>"
-    : '<a href="/">' + words("APP 应用市场", "App Marketplace") + '</a><a href="/demand">' + words("需求大厅", "Requests") + '</a><a href="/publish">' + words("发布中心", "Publish") + '</a><a href="/my">' + words("我的", "My account") + "</a>";
+  const site = admin ? null : shell(path, signedIn, english);
+  const nav = '<a href="/admin/">' + words("管理工作台", "Admin workspace") + "</a>";
+  if (sitemap) content = site.map;
   const headingText = words(...heading);
   // Translate before returning HTML so the selected language also works without JavaScript.
   const translate = markup => !english ? markup : markup.replace(
@@ -77,12 +54,14 @@ export function layout({ title, heading, locale, content, admin = false }) {
   dt { font-weight: 600; }
   dd { margin: 0; overflow-wrap: anywhere; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+${admin ? "" : styles}
 </style>
 <script src="/assets/account.js" defer></script>
 </head>
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
-<header><strong>JSwb3</strong><nav aria-label="JSwb3">${translate(nav)}</nav>
-<button type="button" id="language" lang="${english ? "zh-CN" : "en"}">${english ? "简体中文" : "English"}</button></header>
-<main><h1>${translate(headingText)}</h1>${translateOptions(translate(content))}</main>
+${admin ? `<header><strong>JSwb3</strong><nav aria-label="JSwb3">${translate(nav)}</nav>
+<button type="button" id="language" lang="${english ? "zh-CN" : "en"}">${english ? "简体中文" : "English"}</button></header>` : translate(site.header)}
+<main${home ? ' class="home"' : ""}>${home ? "" : "<h1>" + translate(headingText) + "</h1>"}${translateOptions(translate(content))}</main>
+${admin ? "" : translate(site.footer)}
 </body></html>`;
 }
