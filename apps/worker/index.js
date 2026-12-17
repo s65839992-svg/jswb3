@@ -1,3 +1,4 @@
+import { homePage } from "../web/home.js";
 import {apply,handle,reconcile} from "../finance/service.js";
 import {financePage} from "../finance/views.js";
 import {deliver,confirmDelivery,dispute,decide,settleDue,upload,picture} from "../orders/fulfillment.js";
@@ -88,7 +89,7 @@ async function health(db) {
   return json({ status: "unavailable", environment: "staging" }, 503);
 }
 
-function render(context, page, status = 200) {
+async function render(context, page, status = 200) {
   const { request, url } = context;
   const preference = url.searchParams.get("lang");
   const selected = preference === "zh" || preference === "en";
@@ -99,17 +100,27 @@ function render(context, page, status = 200) {
     "X-Robots-Tag": "noindex, nofollow",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "Content-Security-Policy": "default-src 'none'; img-src data:; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   });
   if (selected) headers.set("Set-Cookie", cookie(url, "jswb3_lang", locale, 31_536_000));
-  return new Response(layout({ ...page, locale }), { status, headers });
+  return new Response(layout({ ...page, locale, path: url.pathname, signedIn: !page.admin && Boolean(await currentUser(context)) }), { status, headers });
 }
 
 async function page(context, pathname) {
   const { db, env, url } = context;
-  if (pathname === "/" || pathname === "/demand") {
+  if (pathname === "/sitemap.xml") {
+    const links = ["/", "/market", "/demand", "/sitemap"].map(path => "<url><loc>" + url.origin + path + "</loc></url>");
+    return new Response('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + links.join("") + '</urlset>', { headers: { "Content-Type": "application/xml" } });
+  }
+  if (pathname === "/sitemap") {
+    const heading = ["网站地图", "Site map"];
+    return render(context, { title: heading, heading, sitemap: true, content: "" });
+  }
+  if (["/", "/market", "/demand"].includes(pathname)) {
     await expireQuotes(db, now());
-    const scope = pathname === "/" ? "market" : "demand";
+    const legacy = ["q", "kind", "page", "status"].some(key => url.searchParams.has(key));
+    if (pathname === "/" && !legacy) return render(context, await homePage(db));
+    const scope = pathname !== "/demand" ? "market" : "demand";
     return render(context, listingIndex(scope, await listListings(context, scope)));
   }
   if (pathname.startsWith("/listings/")) {

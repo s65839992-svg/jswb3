@@ -89,6 +89,11 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
 
   const user = browser();
   const anonymous = browser();
+  const emptyHome = await (await anonymous("/")).text();
+  assert.match(emptyHome, /暂无发布记录/);
+  assert.match(emptyHome, /href="\/login"/);
+  assert.doesNotMatch(emptyHome, /529[.]50/);
+  assert.match(await (await anonymous("/sitemap.xml")).text(), /market<\/loc>/);
   const email = "user@example.test";
   const payload = { email, method: "code", destination: "/publish" };
   await user("/my", { status: 303 });
@@ -192,7 +197,15 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const publish = await (await user("/publish?kind=sell-app&lang=en")).text();
   assert.equal([...publish.matchAll(/name="regions"/g)].length,177);
   assert.match(publish, /Sell an app/);
-  assert.match(await (await user("/")).text(), /Staging &lt;listing&gt;/);
+  const homepage = await (await user("/")).text();
+  assert.match(homepage, /Staging &lt;listing&gt;/);
+  assert.match(homepage, /Sign out/);
+  assert.equal(homepage.match(/class="tile"/g).length, 5);
+  for (const path of ["/market", "/?q=Staging"]) {
+    const market = await (await user(path)).text();
+    assert.match(market, /Staging &lt;listing&gt;/);
+    assert.doesNotMatch(market, /class="hero"/);
+  }
   assert.match(await (await user("/demand?q=" + encodeURIComponent("buy-account" + " 1234567890".repeat(6)))).text(), /buy-account/);
   assert.doesNotMatch(await (await user("/demand")).text(), /Staging &lt;listing&gt;/);
   const detail = await (await user("/listings/1")).text();
