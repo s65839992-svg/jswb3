@@ -9,7 +9,8 @@ export const styles = `
 .hero-art{position:relative;min-height:220px;background:repeating-linear-gradient(0deg,transparent 0 26px,#ffffff14 27px 28px),repeating-linear-gradient(90deg,transparent 0 26px,#ffffff14 27px 28px);border-radius:14px;display:grid;place-items:center}
 .art-card{width:min(268px,94%);transform:rotate(-7deg);padding:20px;border-radius:15px;background:#dfff8e;color:#193928;box-shadow:14px 16px 0 #56916c,27px 30px 0 #1e5e46}
 .art-card strong{display:block;font:800 32px/1.2 ui-monospace,monospace;margin:12px 0}
-.art-card span{display:block;border-top:1px solid #234b3644;padding-top:8px}
+.art-card>span{font-weight:700}
+.art-card>div{border-top:1px solid #234b3644;padding-top:8px}
 .eyebrow{font-size:12px;letter-spacing:.12em;font-weight:750;color:var(--muted)}
 body{color:var(--ink);background:var(--paper);font:inherit;--gap:16px;--radius:12px}
 header,main,footer>div{width:min(1240px,100% - 36px);margin:auto}
@@ -36,7 +37,6 @@ main.home{background:none;padding:0;border:none}
 .home section{margin:0;border:0}
 .hero a.lime{background:var(--leaf)}
 .hero a.art-card{color:var(--ink)}
-.art-card div{border-top:1px solid #234b3644;padding-top:8px}
 .home section+section{padding-top:28px}
 .between,.intro{display:flex;align-items:center;gap:12px}
 .between{justify-content:space-between}
@@ -64,8 +64,8 @@ footer .between{flex-wrap:wrap;padding:22px 0}
   main{margin-top:16px}
   .brand{font-size:19px;gap:3px}
   .hero{grid-template-columns:1fr;padding:23px;gap:14px}
-  .hero-art{min-height:164px}
-  .art-card{width:200px;padding:12px}
+  .hero-art{min-height:184px}
+  .art-card{width:min(218px,90%);padding:12px;font-size:14px}
   .art-card strong{font-size:24px;margin:8px 0}
   .top nav,.tools{gap:3px;font-size:13px;flex-wrap:nowrap}
   .top nav a,summary{padding:9px 3px;text-align:center}
