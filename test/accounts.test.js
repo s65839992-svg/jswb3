@@ -1,5 +1,5 @@
 import { settleDue } from "../apps/orders/fulfillment.js";
-import { configurations, scan } from "../apps/orders/chain.js";
+import { configurations, scan, expireUnreserved } from "../apps/orders/chain.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -59,7 +59,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -228,7 +228,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await anonymous("/api/matches/start", { body: { id: demandId }, status: 401 });
   await user("/api/matches/start", { body: { id: demandId }, status: 409 });
   assert.match(await (await oauth("/listings/" + demandId)).text(), /确认匹配/);
-  await oauth("/api/matches/start", { body: { id: demandId } });
+  await oauth("/api/matches/start", { body: { id: demandId, contact:"@testPartner" } });
   await oauth("/api/matches/start", { body: { id: demandId }, status: 409 });
   await anonymous("/listings/" + demandId, { status: 404 });
   await user("/api/listings/cancel", { body: { id: String(demandId) }, status: 409 });
@@ -259,7 +259,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   });
 
   const demandOrder = await db.prepare("SELECT * FROM orders WHERE match_id=1").first();
+  assert.equal(demandOrder.deadline,demandOrder.created_at+2700);
   assert.equal(demandOrder.state,"cancelled");
+  assert.match(await (await user("/orders/"+demandOrder.id)).text(),/@testPartner/);
+  assert.doesNotMatch(await (await oauth("/orders/"+demandOrder.id)).text(),/@testPartner/);
   assert.equal(demandOrder.principal,22000000);
   assert.equal(demandOrder.fee,2200000);
   await anonymous("/orders/"+demandOrder.id,{status:303});
@@ -278,7 +281,12 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await oauth("/api/orders/accept",{body:{id:"1"}});
   await oauth("/api/orders/accept",{body:{id:"1"}});
   const escrow = await db.prepare("SELECT * FROM orders WHERE invitation_id=1").first();
+  const escrowPage = await (await user("/orders/"+escrow.id)).text();
+  assert.match(escrowPage,/seller contact/);
+  assert.doesNotMatch(escrowPage,/buyer contact/);
+  await db.prepare("UPDATE orders SET deadline=deadline-60 WHERE id=?").bind(escrow.id).run();
   assert.equal(escrow.original_amount,530000000);
+  assert.equal(escrow.deadline,escrow.created_at+2700);
   assert.equal(escrow.fee,30000000);
   await user("/api/orders/invite",{body:{...invitation,submission:randomToken(16),payer:"seller"}});
   await db.prepare("UPDATE invitations SET created_at=unixepoch()-3600 WHERE id=2").run();
@@ -334,7 +342,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await Promise.all([buyer("/api/orders/reserve",{body}),buyer("/api/orders/reserve",{body})]);
     const current = () => db.prepare("SELECT * FROM orders WHERE id=?").bind(order.id).first();
     const reserved = await current();
-    assert.equal(reserved.deadline-reserved.starts_at,2700);
+    assert.equal(reserved.deadline,isTron?escrow.deadline-60:reserved.starts_at+2700);
     assert.equal(reserved.original_amount-reserved.coupon_discount,reserved.payable_amount);
     assert.ok(reserved.coupon_discount>=0 && reserved.coupon_discount<=990000);
     assert.match(await (await buyer("/orders/"+order.id)).text(),/测试收款地址/);
@@ -353,6 +361,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     failed=false;
     await scan(db,config);
     assert.equal((await current()).state,"pending");
+    const pendingPage = await (await buyer("/orders/"+order.id)).text();
+    assert.match(pendingPage,/请勿重复支付/);
+    assert.doesNotMatch(pendingPage,/未支付/);
     solid=101;
     await scan(db,config);
     await scan(db,config);
@@ -600,6 +611,17 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await db.prepare("SELECT count(*) n FROM withdrawal_events WHERE status='paid' AND actor IS NULL").first()).n,2);
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='withdraw_paid'").first()).n,2);
 
+  await user("/api/matches/quote",{body:{id:3,price:24}});
+  await oauth("/api/matches/confirm",{body:{id:3,revision:1}});
+  const exp = await db.prepare("SELECT * FROM orders WHERE match_id=3").first();
+  assert.equal(exp.deadline,exp.created_at+2700);
+  assert.match(await (await user("/orders/"+exp.id)).text(),/data-payment-until/);
+  await db.prepare("UPDATE orders SET deadline=unixepoch()-1 WHERE id=?").bind(exp.id).run();
+  await user("/api/orders/reserve",{body:{id:String(exp.id),network:"BEP20"},status:409});
+  await expireUnreserved(db);
+  await expireUnreserved(db);
+  assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(exp.id).first()).state,"closed");
+  assert.equal((await db.prepare("SELECT status FROM listings WHERE id=?").bind(expiringId).first()).status,"open");
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });
@@ -612,7 +634,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
   await viewer("/api/admin/users", { status: 401 });
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

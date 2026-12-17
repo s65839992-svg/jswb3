@@ -159,6 +159,13 @@ export async function scan(db, config) {
   ]);
 }
 
+export async function expireUnreserved(db) {
+  return db.prepare(`UPDATE orders SET state='closed'
+    WHERE state='ready' AND network IS NULL AND paid_at IS NULL AND deadline<=unixepoch()
+      AND NOT EXISTS (SELECT 1 FROM listing_matches WHERE id=orders.match_id
+        AND (payment_evidence_at IS NOT NULL OR paid_at IS NOT NULL))`).run();
+}
+
 export async function scanAll(env) {
   for (const config of configurations(env)) {
     try {

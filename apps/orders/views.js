@@ -47,10 +47,11 @@ export function invitationPage(user) {
     submit("发送邀请","Send invitation"),"data-listing-form data-invite"));
 }
 
-function invitationDetails(terms) {
+function invitationDetails(terms, buyer) {
   return "<p>"+words(...services[terms.kind])+" · "+words(...platforms[terms.platform])+"</p>"+
-    line("买家","Buyer",terms.buyer+" · "+terms.buyerContact)+
-    line("商家","Seller",terms.seller+" · "+terms.sellerContact)+
+    (buyer===undefined ? line("买家","Buyer",terms.buyer+" · "+terms.buyerContact)+
+    line("商家","Seller",terms.seller+" · "+terms.sellerContact) :
+      line("对方联系方式","Counterparty contact",buyer?terms.sellerContact:terms.buyerContact))+
     line("担保本金","Principal",terms.amount+" USDT")+
     "<p>"+words(...labels.payer)+" · "+words(...roles[terms.payer])+"</p>"+
     line("交付期限","Delivery deadline",terms.delivery)+line("担保条款","Terms",terms.conditions)+
@@ -59,18 +60,21 @@ function invitationDetails(terms) {
 
 export async function invitations(db,user,before) {
   const {results} = await db.prepare(`
-    SELECT i.*,o.id AS order_id,o.state,o.result,o.hold,o.submitted,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
+    SELECT i.*,o.id AS order_id,o.deadline,o.state,o.result,o.hold,o.submitted,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
     WHERE ?1 IN (creator,recipient) AND (?2 IS NULL OR i.id<?2) ORDER BY i.id DESC LIMIT 21
   `).bind(user.id,before).all();
   const items = results.slice(0,20).map(item=>{
     const until = item.created_at+3600;
     let action = words("等待对方确认","Awaiting acceptance");
-    if (item.order_id) action = words(...(item.state==="paid"?progress(item):states[item.state]))+orderLink(item.order_id);
+    if (item.order_id && ["ready","pay"].includes(item.state) && item.deadline && item.deadline<=now()) action = words("付款已到期，等待核对","Payment window ended, checking")+orderLink(item.order_id);
+    else if (item.order_id) action = words(...(item.state==="paid"?progress(item):states[item.state]))+orderLink(item.order_id);
     else if (now()>=until) action = words("邀请已超时关闭","Invitation expired");
     else if (item.recipient===user.id) action = form("/api/orders/accept",
       hidden("id",item.id)+submit("确认上述条款","Accept these terms"));
+    const terms = JSON.parse(item.terms);
+    const email = item.buyer===user.id ? terms.seller : terms.buyer;
     return "<article><h2>"+words("担保邀请","Invitation")+" #"+item.id+"</h2>"+
-      invitationDetails(JSON.parse(item.terms))+line("邀请截止","Expires",stamp(until))+action+"</article>";
+      (item.order_id ? line("对方邮箱","Counterparty",email) : "")+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined)+line("邀请截止","Expires",stamp(until))+action+"</article>";
   });
   if (results.length>20) items.push('<a href="/my/orders?invites='+results[19].id+'">'+words("更早邀请","Older invitations")+"</a>");
   return items.join("");
@@ -84,17 +88,18 @@ export async function orderPage(context,id) {
   const user = await currentUser(context);
   requireCondition(user,401,"login_required");
   const order = await context.db.prepare(`
-    SELECT o.*,i.created_at AS invited_at,u.email FROM fulfillment o LEFT JOIN invitations i ON i.id=o.invitation_id JOIN users u ON u.id=CASE WHEN o.buyer=?1 THEN o.seller ELSE o.buyer END
+    SELECT o.*,i.created_at AS invited_at,u.email,m.matcher_id,m.matcher_contact FROM fulfillment o LEFT JOIN listing_matches m ON m.id=o.match_id LEFT JOIN invitations i ON i.id=o.invitation_id JOIN users u ON u.id=CASE WHEN o.buyer=?1 THEN o.seller ELSE o.buyer END
     WHERE o.id=?2 AND ?1 IN (o.buyer,o.seller)
   `).bind(user.id,id).first();
   requireCondition(order,404,"not_found");
   const terms = JSON.parse(order.terms);
   const buyer = user.id===order.buyer;
-  const due = order.state==="pay" && now()>=order.deadline;
-  let content = "<p>"+words(...(order.state==="paid"?progress(order):due?["已到期，等待扫链核对","Expired, checking chain coverage"]:states[order.state]))+"</p>"+
+  const timed = (order.state==="ready" || order.state==="pay") && order.deadline!=null;
+  const due = timed && now()>=order.deadline;
+  let content = "<p>"+words(...(order.state==="paid"?progress(order):due && order.state==="ready"?["付款超时，等待关闭","Expired, awaiting closure"]:due?["已到期，等待扫链核对","Expired, checking chain coverage"]:states[order.state]))+"</p>"+
     line("发布时间","Published",stamp(terms.published??order.invited_at??order.created_at))+
     line("订单创建","Created",stamp(order.created_at))+line("对方邮箱","Counterparty",order.email);
-  if (order.invitation_id) content += invitationDetails(terms);
+  if (order.invitation_id) content += invitationDetails(terms,buyer);
   else {
     content += "<h2>"+escape(terms.title)+"</h2>";
     for (const [key,value] of Object.entries(terms.details)) {
@@ -102,15 +107,17 @@ export async function orderPage(context,id) {
       const values = Array.isArray(value)?value:[value];
       content += "<p>"+words(...labels[key])+" · "+values.map(v=>options?.[v]?words(...options[v]):escape(v)).join(", ")+"</p>";
     }
-    content += line("发布联系方式","Listing contact",terms.channel+" · "+terms.contact);
+    content += line("对方联系方式","Counterparty contact",order.matcher_id===user.id
+      ? terms.channel+" · "+terms.contact : order.matcher_contact || order.email);
   }
   content += line("本金","Principal",money(order.principal))+
     line("担保费","Escrow fee",money(order.fee)+" ("+order.rate_percent+"%)")+
     "<p>"+words(...labels.payer)+" · "+words(...roles[order.payer])+"</p>"+
     line("基准金额","Original amount",money(order.original_amount)+" USDT");
-  if (order.state==="ready" && buyer) {
+  if (timed && !due) content += '<p>'+words("付款剩余","Time left")+' <strong data-payment-until="'+order.deadline+'" data-server="'+now()+'"></strong></p>';
+  if (order.state==="ready" && buyer && !due) {
     const configs = configurations(context.env);
-    content += "<p>"+words("仅限测试网。选择网络后生成固定金额并开始 45 分钟付款计时。",
+    content += timed ? "<p>"+words("仅限测试网。选择网络不会重置付款倒计时。","Testnet only. Choosing a network does not reset the timer.")+"</p>" : "<p>"+words("仅限测试网。选择网络后生成固定金额并开始 45 分钟付款计时。",
       "Testnet only. Selecting a network fixes the amount and starts a 45-minute window.")+"</p>";
     if (!configs.length) content += words("测试网配置待补齐","Testnet configuration pending");
     for (const {network} of configs) {
@@ -118,18 +125,18 @@ export async function orderPage(context,id) {
       content += form("/api/orders/reserve",hidden("id",id)+hidden("network",network)+submit(label,label));
     }
   }
+  if (order.deadline) content += line("付款截止","Payment deadline",stamp(order.deadline));
   if (order.network) {
     content += line("网络","Network",order.network==="TRC20"?"TRC20 · Nile":"BEP20 · BSC Testnet")+
       line("平台优惠","Platform discount",money(order.coupon_discount))+
-      line("应付测试 USDT","Test USDT due",money(order.payable_amount))+
-      line("付款截止","Payment deadline",stamp(order.deadline));
+      line("应付测试 USDT","Test USDT due",money(order.payable_amount));
     if (buyer && order.state==="pay" && !due) {
       content += line("测试代币合约","Test token contract",await displayAddress(order.network,order.token))+
         line("测试收款地址","Test recipient",await displayAddress(order.network,order.address))+
         "<strong>"+words("请严格按应付金额转账，金额不符无法自动入账。","Send the exact amount for automatic credit.")+"</strong>";
     }
   }
-  content += order.paid_at?line("付款时间","Paid at",stamp(order.paid_at)):words("未支付","Unpaid");
+  content += order.paid_at?line("付款时间","Paid at",stamp(order.paid_at)):order.state==="pending"?words("已检测到付款，等待链上确认，请勿重复支付。","Payment detected. Awaiting finality. Do not pay again."):words("未支付","Unpaid");
   if (order.state==="paid") content+=await fulfillmentPanel(context.db,order,buyer);
   return page(["订单 #"+id,"Order #"+id],content);
 }

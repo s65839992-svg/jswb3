@@ -51,6 +51,7 @@ export function layout({ title, heading, locale, content, admin = false }) {
 <title>${escape(title[english ? 1 : 0])}</title>
 <style>
   * { box-sizing: border-box; }
+  main { overflow-wrap: anywhere; }
   body { margin: 0; color: #15283e; background: #eef3f8; font: 1rem/1.6 system-ui, sans-serif; }
   header, main { width: min(92%, 62rem); margin: auto; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.25rem 0; flex-wrap: wrap; }
