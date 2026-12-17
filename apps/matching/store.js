@@ -1,3 +1,5 @@
+import { orderWhere } from "../orders/filters.js";
+
 const quoteWindow = 45 * 60;
 
 export function matchListing(db, listingId, matcherId, now, contact=null) {
@@ -50,9 +52,9 @@ export function cancelMatch(db, matchId, buyerId, now) {
   `).bind(now, matchId, buyerId).first();
 }
 
-export function participantMatches(db, userId, before) {
+export function participantMatches(db, userId, before, {role="",status="",q=""}={}, matchId=null) {
   return db.prepare(`
-    SELECT m.*, o.id AS order_id, o.created_at AS ordered_at, o.deadline, o.state AS order_state,o.result,o.hold,o.submitted, l.kind, l.title, l.owner_id, l.created_at AS published_at,
+    SELECT m.*, o.id AS order_id, o.created_at AS ordered_at, o.deadline, o.state AS order_state,o.result,o.hold,o.submitted, l.details, l.kind, l.title, l.owner_id, l.created_at AS published_at,
       CASE WHEN l.owner_id = ?1 THEN matcher.email ELSE l.owner_email END AS contact_email,
       CASE WHEN l.owner_id <> ?1 THEN l.channel WHEN m.matcher_contact IS NULL THEN 'Email' ELSE '' END AS contact_channel,
       CASE WHEN l.owner_id <> ?1 THEN l.contact ELSE coalesce(m.matcher_contact,matcher.email) END AS contact
@@ -60,6 +62,7 @@ export function participantMatches(db, userId, before) {
     LEFT JOIN fulfillment o ON o.match_id=m.id
     JOIN users matcher ON matcher.id = m.matcher_id
     WHERE (l.owner_id = ?1 OR m.matcher_id = ?1) AND (?2 IS NULL OR m.id < ?2)
+    ${orderWhere(false)} AND (?6 IS NULL OR m.id=?6)
     ORDER BY m.id DESC LIMIT 21
-  `).bind(userId, before).all();
+  `).bind(userId, before,role,status,q,matchId).all();
 }

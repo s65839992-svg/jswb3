@@ -7,7 +7,8 @@ import { invite, accept, reserve, resume } from "../orders/service.js";
 import { invitationPage, invitations, orderPage, ledger } from "../orders/views.js";
 import { expireUnreserved, scanAll } from "../orders/chain.js";
 import { changeMatch } from "../matching/service.js";
-import { matchControl, ordersPage } from "../matching/views.js";
+import { orderFilters } from "../orders/filters.js";
+import { matchControl, ordersPage, matchPage } from "../matching/views.js";
 import { expireQuotes, participantMatches } from "../matching/store.js";
 import { sendMatchNotifications } from "../matching/notifications.js";
 import { adminLoginPage, adminPage } from "../ui/admin.js";
@@ -169,11 +170,18 @@ async function page(context, pathname) {
     const user = await currentUser(context);
     if (!user) return redirect("/login?next=/my/orders");
     await expireQuotes(db, now());
+    if (url.searchParams.has("match")) {
+      const id = listingId(url.searchParams.get("match"));
+      const { results } = await participantMatches(db,user.id,null,{},id);
+      if (!results.length) throw new HttpError(404,"not_found");
+      return render(context,matchPage(results[0],user));
+    }
     const before = url.searchParams.get("before");
-    const { results } = await participantMatches(db, user.id, before === null ? null : listingId(before));
+    const filters = orderFilters(url.searchParams);
+    const { results } = await participantMatches(db, user.id, before === null ? null : listingId(before),filters);
     const inviteCursor = url.searchParams.get("invites");
-    const list = await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null);
-    return render(context, ordersPage(results, user, list));
+    const list = await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters);
+    return render(context, ordersPage(results, user, list, filters));
   }
   if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {
     const requestedKind = url.searchParams.get("kind");

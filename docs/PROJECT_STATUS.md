@@ -1,6 +1,6 @@
 # JSwb3 项目进度
 
-截至 2026-12-17，第 1～8 批已合并，应用基线 [fd97848](https://github.com/s65839992-svg/jswb3/commit/fd97848)。[第 9 批公共视觉与首页](batch-9-staging.md) 已部署预发，代码 083e9ca，[草稿 PR #10](https://github.com/s65839992-svg/jswb3/pull/10) 待合并。[第 10 批市场、详情与发布](batch-10-staging.md) 已部署预发，代码 d0aee05，[草稿 PR #11](https://github.com/s65839992-svg/jswb3/pull/11) 基于 #10。下一步为第 11 批个人中心、订单与资金。Google OAuth 继续挂起。未发布生产应用。
+第 1～10 批已合并。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。第 11 批开发中。Google OAuth 挂起，仅预发。
 
 第 10 批复核的 [PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit) 的 DOCX MD5 为 `4a25bce8736fdb2e6fbe44508cc11cc2`。后续先核对 [Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA)。[原型和差异](DESIGN_AUDIT.md) 与 [开发约定](../AGENTS.md) 分别记录界面和执行规则。
 

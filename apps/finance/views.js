@@ -22,7 +22,7 @@ const amount=n=>money(n)+" USDT";
 const page=(title,content,admin=false)=>({title,heading:title,content,admin});
 const identity=(id,name,email)=>[uid(id),name,email].join(" · ");
 function summary(r){
-  return '<section>'+item("可提现余额（仅测试记账）","Available (test only)",amount(r.available))+
+  return '<section class="balances">'+item("可提现余额（仅测试记账）","Available (test only)",amount(r.available))+
     item("预留中","Reserved",amount(r.reserved))+item("累计提现（含手续费）","Settled including fees",amount(r.withdrawn))+
     item("累计手续费","Fees",amount(r.fees))+'</section>';
 }
@@ -69,8 +69,10 @@ async function history(context,admin,user) {
       (admin?item("申请人","Applicant",identity(r.applicant,r.username,r.email))+
         "<p>"+words("独立提现，关联买家与商家不适用","Standalone withdrawal. Linked buyer and seller not applicable.")+"</p>":"")+
       "<p>"+words(...networks[r.network])+"</p>"+
-      item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.fee))+
-      item("净到账","Net payout",amount(r.amount-r.fee))+item("收款地址","Recipient",await address(r.recipient))+
+      item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.status==="released"?0:r.fee))+
+      (r.status==="released" ? item("已释放","Released",amount(r.amount)) :
+        r.status==="paid" ? item("链上确认到账","Confirmed payout",amount(r.amount-r.fee)) :
+        item("预计净到账","Estimated net",amount(r.amount-r.fee)))+item("收款地址","Recipient",await address(r.recipient))+
       item("测试代币合约","Test token contract",await address(r.token))+
       (admin?item("指定出款钱包","Source wallet",await address(r.sender)):"")+
       (r.tx?item("交易哈希","Transaction",r.tx):"")+
@@ -84,7 +86,7 @@ async function history(context,admin,user) {
     if(admin) html+=controls(r,admin);
     html+="</article>";
   }
-  return html+pager(url,n,total,15);
+  return html+(total?"":words("暂无提现记录","No withdrawals"))+pager(url,n,total,15);
 }
 
 async function credits({db,url},user) {
@@ -105,7 +107,7 @@ async function credits({db,url},user) {
     where+" ORDER BY posted DESC,order_id DESC,beneficiary DESC LIMIT 20 OFFSET ?3").bind(...args,(n-1)*20).all();
   const names={confirmed:["买家确认放款","Buyer confirmation"],timeout:["到期放款","Auto release"],refund:["全额退款","Refund"],fixture:["预发测试额度","Test fixture"]};
   return (user?"":'<form method="get">'+hidden("view","credits")+input("q",["UID、用户名或邮箱","UID, name or email"],"text",{value:q,optional:true})+submit("查询","Search")+"</form>")+
-    results.map(r=>"<article>"+words(...names[r.reason])+" · "+amount(r.credit)+" · "+stamp(r.posted)+
+    (total?"":words("暂无入账","No credits"))+results.map(r=>"<article>"+words(...names[r.reason])+" · "+amount(r.credit)+" · "+stamp(r.posted)+
       (user?(r.order_id?orderLink(r.order_id):""):item("入账人","Beneficiary",identity(r.beneficiary,r.username,r.email))+
         (r.order_id?"#"+r.order_id+item("买家","Buyer",identity(r.buyer,r.bn,r.be))+item("商家","Seller",identity(r.seller,r.sn,r.se)):""))+"</article>").join("")+pager(url,n,total);
 }
@@ -118,17 +120,17 @@ export async function financePage(context,user,admin) {
   let html=summary(row);
   if(user) {
     const options=Object.fromEntries(configurations(env).map(c=>[c.network,networks[c.network]]));
-    html+="<h2>"+words("申请测试提现","Request test withdrawal")+"</h2>"+
+    html+='<details class="payout"><summary>'+words("申请测试提现","Request test withdrawal")+"</summary>"+
       "<p>"+words("金额须大于 2.5 USDT，整笔预留，内扣 2.5 USDT 手续费。仅限测试网。","Testnet only. Reserve more than 2.5 USDT. A 2.5 USDT fee is deducted.")+"</p>"+
       form("/api/withdrawals",hidden("submission",randomToken(16))+select("network",["网络","Network"],options,"")+
         input("recipient",["测试收款地址","Test recipient"])+input("amount",["申请金额（USDT）","Amount (USDT)"])+
-        "<p>"+words("预计净到账","Estimated net")+" <strong data-net>—</strong></p>"+submit("核对并申请","Review and submit"),"data-payout");
+        "<p>"+words("预计净到账","Estimated net")+" <strong data-net>—</strong></p>"+submit("核对并申请","Review and submit"),"data-payout")+"</details>";
   } else if(admin.permissions.includes("payments.read")) {
     html+='<a href="/admin/payments">'+words("链上入账流水","Incoming transfers")+'</a>';
   }
   html+='<p><a href="?view=credits">'+words("收入与退款","Credits and refunds")+'</a> · <a href="?view=requests">'+words("提现记录","Withdrawals")+'</a></p>';
   const showCredits=url.searchParams.get("view")==="credits"||(user&&!url.searchParams.has("view")&&!url.searchParams.has("status"));
-  if(showCredits) html+=await credits(context,user);
+  if(showCredits) html+="<h2>"+words("收入与退款","Credits and refunds")+"</h2>"+await credits(context,user);
   if(url.searchParams.get("view")!=="credits") html+="<h2>"+words("提现记录","Withdrawals")+"</h2>"+await history(context,admin,user);
   return page(user?["资金中心","Balance"]:["资金与提现管理","Funds and withdrawals"],html,!!admin);
 }

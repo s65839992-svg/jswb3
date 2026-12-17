@@ -103,7 +103,7 @@ main .btn.primary{background:var(--green);color:white;text-decoration:none;flex:
 .listing-detail{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start}
 .listing-detail section{margin:14px 0 0}
 .listing-detail .support{background:#eff7ec;border-color:#b9d6b1}
-.listing-detail aside strong{font-size:2rem;display:block}
+.listing-detail aside strong:not(.trade-clock):not(.payment-warning){font-size:2rem;display:block}
 .listing-detail aside a{display:inline-block;background:var(--green);color:white;padding:12px;border-radius:8px;text-decoration:none}
 .description{white-space:pre-wrap}
 .listing-detail dl{grid-template-columns:minmax(0,1fr) minmax(0,2fr);margin-bottom:0}
@@ -113,6 +113,28 @@ main .btn.primary{background:var(--green);color:white;text-decoration:none;flex:
   .filters,.pairs,.listing-detail{grid-template-columns:minmax(0,1fr);gap:10px}
   .filters input[type=search],.filters select,.pairs input:not([type=checkbox]),.pairs select,textarea{font-size:16px}
   .filters button,[data-listing-form]:not([data-invite]) button[type=submit]{width:100%}
-  .listing-detail aside strong{font-size:1.6rem}
+  .listing-detail aside strong:not(.trade-clock):not(.payment-warning){font-size:1.6rem}
+}
+.shortcuts,.facts,.balances,.steps,.previews{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));margin:18px 0}
+.shortcuts a,.balances p,.payout,.trade,#invites,#invites+section,.grid:has(#security) section{background:white;border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:10px 0;min-width:0}
+.shortcuts a{background:var(--mint);color:var(--green);font-weight:700;text-decoration:none;margin:0}
+.shortcuts a:hover,.steps .done{background:var(--leaf)}
+.facts{background:var(--paper);padding:12px;border-radius:10px;font-size:.9rem}
+.facts p{margin:0}
+.facts p>span:first-child,.balances p>span:first-child{display:block;font-size:.82rem;color:var(--muted);font-weight:500}
+.balances p{font-size:1.25rem;font-weight:750;margin:0}
+.due-amount{font-size:1.18rem;font-weight:750;color:var(--green);background:var(--mint);padding:1px 12px;border-radius:10px}
+.phase,.steps>span{display:inline-block;background:var(--amber);padding:5px 10px;border-radius:7px;font-size:.86rem}
+.steps{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;text-align:center}
+.steps>span{background:var(--mint);padding:6px 2px}
+.payout summary{color:var(--green);cursor:pointer;font-weight:750}
+.trade-clock{font-variant-numeric:tabular-nums;color:var(--green);font-size:1.3rem}
+.previews img{width:100%;height:140px;object-fit:contain}
+.listing-detail .trade{padding:0;border:0}
+@media(max-width:600px){
+  .shortcuts,.steps{display:flex;flex-wrap:wrap}
+  .shortcuts a{flex:1 1 40%;padding:10px}
+  .steps>span{flex:1 1 auto;padding:5px}
+  .trade,#invites,#invites+section{padding:10px}
 }
 `;

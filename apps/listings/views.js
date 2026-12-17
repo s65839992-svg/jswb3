@@ -126,7 +126,7 @@ export function listingIndex(scope, list) {
     return page(scope,body);
   }
   const queryLabel = scope === "admin" ? ["搜索发布者 UID、用户名或邮箱","Search publisher UID, name or email"] : ["搜索编号或标题","Search number or title"];
-  const filters = `<form method="get" action="${routeFor(scope)}">
+  const filters = `<form ${scope==="mine" ? 'class="filters"' : ""} method="get" action="${routeFor(scope)}">
     ${input("q",queryLabel,"search",{ optional:true,value:list.q })}
     ${select("kind",["发布类型","Listing type"],types,list.kind,["全部类型","All types"],false)}
     ${select("status",["状态","Status"],statuses,list.status,["全部状态","All statuses"],false)}

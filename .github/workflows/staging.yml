@@ -38,7 +38,7 @@ jobs:
   deploy:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.ref == 'refs/heads/codex/jswb3-batch-10' &&
+      (github.ref == 'refs/heads/codex/jswb3-batch-11' &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy staging]'))))
     needs: build
@@ -65,7 +65,7 @@ jobs:
           if [ "$ADOPT_API_DEPLOYMENT" = true ]; then
             test "$GITHUB_REF" = refs/heads/main
             npm run deploy:staging -- --force
-          elif [ "$GITHUB_REF" = refs/heads/codex/jswb3-batch-10 ]; then
+          elif [ "$GITHUB_REF" = refs/heads/codex/jswb3-batch-11 ]; then
             node scripts/deploy-staging.mjs
           else
             npm run deploy:staging
@@ -74,7 +74,7 @@ jobs:
     if: >-
       always() && needs.build.result == 'success' &&
       (needs.deploy.result == 'success' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/codex/jswb3-batch-10' &&
+      (github.event_name == 'push' && github.ref == 'refs/heads/codex/jswb3-batch-11' &&
       contains(github.event.head_commit.message, '[verify staging]')))
     needs: [build, deploy]
     runs-on: ubuntu-latest

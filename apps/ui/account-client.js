@@ -377,11 +377,33 @@ for (const button of document.querySelectorAll("[data-copy]")) {
   });
 }
 
+for (const preview of document.querySelectorAll(".previews")) {
+  const input = preview.closest("form").querySelector('input[type="file"]');
+  input.addEventListener("change", () => {
+    preview.replaceChildren();
+    const files = [...input.files];
+    if (files.length>10 || files.some(file=>file.size>5242880 || !["image/png","image/jpeg","image/webp"].includes(file.type))) {
+      input.value="";
+      preview.append(copyFor(make("p"),"请重新选择最多 10 张 PNG、JPEG 或 WebP，每张不超过 5 MB。","Choose up to 10 PNG, JPEG or WebP files, 5 MB each."));
+      return;
+    }
+    for (const file of files) {
+      const image = make("img");
+      image.alt = file.name;
+      preview.append(image);
+      const reader = new FileReader();
+      reader.onload = () => { if (image.isConnected) image.src = reader.result; };
+      reader.readAsDataURL(file);
+    }
+  });
+}
+
 for (const timer of document.querySelectorAll("[data-payment-until]")) {
   const end = Date.now() + (Number(timer.dataset.paymentUntil)-Number(timer.dataset.server))*1000;
   function update() {
     const seconds = Math.max(0,Math.ceil((end-Date.now())/1000));
-    timer.textContent = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+    timer.textContent = [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+      .map(value=>String(value).padStart(2,"0")).join(":");
     if (seconds) setTimeout(update,1000);
     else location.reload();
   }
