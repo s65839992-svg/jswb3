@@ -1,6 +1,6 @@
 # 第 9～13 批建议计划
 
-基于 [第 8 批进度](PROJECT_STATUS.md) 和 [首轮差异](DESIGN_AUDIT.md)。[第 9 批](batch-9-staging.md) 与[第 10 批](batch-10-staging.md) 已合并。[第 11 批](batch-11-staging.md) 已提交草稿 PR #12，第 12～13 批待实施。后续按用户确认范围推进。仅预发，Google OAuth 继续挂起。保留现有交易和权限逻辑。
+基于 [第 8 批进度](PROJECT_STATUS.md) 和 [首轮差异](DESIGN_AUDIT.md)。[第 9 批](batch-9-staging.md) 与[第 10 批](batch-10-staging.md) 已合并。[第 11 批](batch-11-staging.md) 已通过预发游客检查，草稿 PR #12 待合并，第 12～13 批待实施。后续按用户确认范围推进。仅预发，Google OAuth 继续挂起。保留现有交易和权限逻辑。
 
 ## 第 9 批公共视觉与首页
 

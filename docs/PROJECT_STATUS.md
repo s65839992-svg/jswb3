@@ -1,6 +1,6 @@
 # JSwb3 项目进度
 
-第 1～10 批已合并。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[草稿 PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 待合并。Google OAuth 挂起，仅预发。
+第 1～10 批已合并。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[预发 b74470e](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 已通过，[草稿 PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 待合并。Google OAuth 挂起，仅预发。
 
 第 10 批复核的 [PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit) 的 DOCX MD5 为 `4a25bce8736fdb2e6fbe44508cc11cc2`。后续先核对 [Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA)。[原型和差异](DESIGN_AUDIT.md) 与 [开发约定](../AGENTS.md) 分别记录界面和执行规则。
 
@@ -53,6 +53,8 @@
 5. [第 10 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/50016750564) 通过，未增加迁移。[第 9 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/50009153733) 仍使用 windowSchemaVersion 8。[第 8 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/49959016921) 已通过。[合并后构建](https://github.com/s65839992-svg/jswb3/actions/runs/49977517346) 的应用部署跳过。GitHub Pages 有独立发布流程。用户已人工完成隐私域名绑定，本批未复测。
 
 ## 仍需在线补验
+
+- 第 11 批预发已验游客、登录跳转、健康状态和脚本。双角色登录态、真实设备剪贴板、链上操作、带图争议、自然放款及提现见[验收记录](batch-11-staging.md)。
 
 - 第 10 批五类发布、取消、跨账号及后台上下架为本地验收。预发需补真实账号和设备剪贴板。
 

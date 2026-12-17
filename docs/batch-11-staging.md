@@ -10,6 +10,8 @@
 
 ## 预发
 
-[首次构建](https://github.com/s65839992-svg/jswb3/actions/runs/50062450818) 通过，部署及验证跳过。后续结果待核实。
+- [ab702d7 分支部署](https://github.com/s65839992-svg/jswb3/actions/runs/50062415353) 和 [b74470e 最终预发](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 的 build、deploy、verify 全部通过。两次应用代码一致，第二次提交仅更新文档。[首次 PR 检查](https://github.com/s65839992-svg/jswb3/actions/runs/50062450818) 和 [第二次 PR 检查](https://github.com/s65839992-svg/jswb3/actions/runs/50062703416) 仅构建，按设计跳过部署。
+- 独立 Chrome 游客访问 [staging](https://jswb3-staging.bitmorgan.workers.dev/) 及 /admin/ 均为 200，健康接口返回 staging、ok、版本 1～8，前端脚本含图片预览逻辑。个人中心、我的发布、我的订单、资金、担保、订单详情均 303 回登录并保留目标。登录页双语各 320、390、1440 px 无横向溢出，未见 Google 登录入口。
+- 工作流另验未授权后台用户接口及匹配请求均为 401，后台资金、争议及流水均重定向。游客检查未覆盖登录后的交易界面。
 
 本批未进行真实账号交易、邮件收件、人工转账、签名或完整 24 小时自然放款。预发需使用双方账号补验报价、担保、Nile 和 BSC Testnet 付款、带图售后、仲裁和提现。验证码、转账及签名由用户操作。
