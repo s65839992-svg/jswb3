@@ -82,7 +82,7 @@ footer .between{flex-wrap:wrap;padding:22px 0}
 
 main:has(.filters,.listing-detail,[data-listing-form]:not([data-invite]),.shelf){background:none;border:0;padding:0}
 main .tile{color:inherit;text-decoration:none;min-width:0}
-main .btn.primary{color:white;text-decoration:none;flex:none}
+main .btn.primary{background:var(--green);color:white;text-decoration:none;flex:none}
 .filters,.pairs,.listing-detail{display:grid;gap:var(--gap)}
 .filters{grid-template-columns:2fr 1fr 1fr auto;align-items:end;margin-bottom:18px}
 .filters label,.notice{margin:0}
