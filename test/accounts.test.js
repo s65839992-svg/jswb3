@@ -515,7 +515,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(await (await user("/my/orders?status=cases")).text(),/test &lt;terms&gt;/);
   await viewer("/admin/disputes",{status:403});
   await viewer("/admin/evidence/1/0",{status:403});
-  assert.equal((await (await owner("/admin/evidence/1/0")).arrayBuffer()).byteLength,bytes.length);
+  const image=await owner("/admin/evidence/1/0");
+  assert.match(image.headers.get("Cache-Control"),/no-store/);
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()),bytes);
   assert.match(await (await owner("/admin/disputes?q=U00145&status=pending")).text(),/missing item/);
   await viewer(decide,{body:decision(1,"refund"),status:403});
   const ageReview=id=>db.prepare("UPDATE deliveries SET submitted=unixepoch()-86401,review_until=unixepoch()-1 WHERE order_id=?").bind(id).run();
@@ -886,6 +888,20 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(finalOrder.state,state==="pay"?"paid":state);
     assert.equal(Boolean(finalOrder.paid_at),state==="pay");
     await owner(correction,{body:approve,status:409});
+  }
+  // Cross a page boundary with the same seller and category.
+  for(let i=0;i<21;i++) await publishSale();
+  const expectedIds=(await db.prepare(`SELECT id FROM orders WHERE seller=145
+    AND json_extract(terms,'$.kind')='service' AND state='pay' ORDER BY created_at DESC,id DESC`).all()).results;
+  assert.ok(expectedIds.length>20 && expectedIds.length<=40);
+  for(const lang of ["zh","en"]){
+    const ids=[];
+    for(const page of [1,2]){
+      const html=await (await owner("/admin/orders?kind=service&status=pay&q=U00145&lang="+lang+"&page="+page)).text();
+      ids.push(...Array.from(html.matchAll(/<article><h2><a href="\?id=(\d+)"/g),m=>Number(m[1])));
+      if(page===1) assert.match(html,/kind=service&amp;status=pay&amp;q=U00145&amp;lang=\w+&amp;page=2/);
+    }
+    assert.deepEqual(ids,expectedIds.map(row=>row.id));
   }
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });

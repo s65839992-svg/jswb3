@@ -1,6 +1,6 @@
 # 第 12 批管理后台验收
 
-基于 main 55ca031，[草稿 PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，应用 8bffbc0。[分支发布](https://github.com/s65839992-svg/jswb3/actions/runs/50250172786) 和 [PR 构建](https://github.com/s65839992-svg/jswb3/actions/runs/50250218185) 独立执行。GitHub 连接器提交与本地 e311d22 的 Git tree 一致。未合并。
+基于 main 55ca031，[PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，应用 8bffbc0。[分支发布](https://github.com/s65839992-svg/jswb3/actions/runs/50250172786) 和 [PR 构建](https://github.com/s65839992-svg/jswb3/actions/runs/50250218185) 独立执行。GitHub 连接器提交与本地 e311d22 的 Git tree 一致。已合并于 127d432。
 
 开发及部署前核对 [Drive PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit) §8，修改时间 2026-12-10 15:54:41 UTC，MD5 4a25bce8736fdb2e6fbe44508cc11cc2，与本地 DOCX 一致。Figma 36-2 返回 Starter 配额限制，沿用 Pages 对应仓库 prototype/app.js 和工作台截图。未改原型、生产、域名、独立隐私站、Google OAuth 与定时结算。
 
@@ -40,7 +40,7 @@
 | 出款 | 已登录角色 4 B12 Payout，权限 finance.read、withdrawals.manage。已通过待领取筛选为空 |
 | 只读 | 本批仅本地验证，仍需独立预发登录 |
 
-在线未验实际补单、异常复核写入、支付与提现、失败释放、批量翻页、客服及链接改写和真机。不得使用现存异常款模拟补单或重查挂起订单。后续使用独立测试数据，验证码、人工转账、签名由用户操作。草稿保留。
+在线未验实际补单、异常复核写入、支付与提现、失败释放、批量翻页、客服及链接改写和真机。不得使用现存异常款模拟补单或重查挂起订单。后续使用独立测试数据，验证码、人工转账、签名由用户操作。后续已合并。
 
 ## 补充验收
 
