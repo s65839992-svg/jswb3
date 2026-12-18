@@ -269,6 +269,11 @@ function makeRecord(kind, item) {
     article.append(copyFor(make("strong"), ...(actions[item.action] ?? [item.action, item.action])),
       make("p", [formatTime(item.occurred_at), item.target, item.admin_username, item.adminUid].join(" · ")));
   }
+  if(["admins","roles"].includes(kind)) article.append(copyFor(make("p"),"创建时间 · "+(item.created_at?formatTime(item.created_at):"—"),"Created · "+(item.created_at?formatTime(item.created_at):"—")));
+  const detail=make("details"),summary=make("summary");
+  summary.append(article.firstElementChild);
+  detail.append(summary,...article.childNodes);
+  article.append(detail);
   return article;
 }
 
@@ -280,16 +285,17 @@ for (const section of document.querySelectorAll("[data-list]")) {
   const previous = section.querySelector('[data-page="-1"]');
   const next = section.querySelector('[data-page="1"]');
   let page = 1;
-  let query = "";
+  let query = {};
   let request = 0;
   async function load(requested = page) {
     const serial = ++request;
     const endpoint = kind === "users" || kind === "audit" ? "/api/admin/" + kind : "/api/admin/access";
     try {
-      const result = await api(endpoint + "?" + new URLSearchParams({ page: requested, q: query, kind }));
+      const result = await api(endpoint + "?" + new URLSearchParams({ page: requested, ...query, kind }));
       if (serial !== request) return;
       page = result.page;
       records.replaceChildren(...(result.users ?? result.records).map(item => makeRecord(kind, item)));
+      if(!records.childElementCount) records.append(copyFor(make("p"),"暂无记录","No records"));
       copyFor(pagination, `第 ${page} / ${result.totalPages} 页`, `Page ${page} of ${result.totalPages}`);
       previous.disabled = page <= 1;
       next.disabled = page >= result.totalPages;
@@ -300,9 +306,10 @@ for (const section of document.querySelectorAll("[data-list]")) {
   lists.set(kind, { load });
   previous.addEventListener("click", () => load(page - 1));
   next.addEventListener("click", () => load(page + 1));
+  section.querySelector("[data-search] select")?.addEventListener("change",event=>event.target.form.requestSubmit());
   section.querySelector("[data-search]")?.addEventListener("submit", event => {
     event.preventDefault();
-    query = event.target.elements.q.value;
+    query = Object.fromEntries(new FormData(event.target));
     load(1);
   });
   load();

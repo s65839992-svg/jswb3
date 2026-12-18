@@ -52,19 +52,20 @@ async function history(context,admin,user) {
   const search=(url.searchParams.get("q")||"").trim().slice(0,100);
   const status=url.searchParams.get("status")||"";
   const filter=` FROM withdrawals w JOIN users u ON u.id=w.applicant
-    WHERE (?1=0 OR w.applicant=?1) AND (?2='' OR w.status=?2)
+    WHERE (?1=0 OR w.applicant=?1) AND (?2='' OR w.status=?2 OR (?2='active' AND w.status NOT IN ('paid','released'))) AND (?4='' OR w.id=?4)
     AND (?3='' OR instr(lower(u.email),lower(?3)) OR instr(lower(u.username),lower(?3))
       OR upper(?3)=printf('U%05d',u.id) OR ?3=cast(u.id as text))`;
-  const args=[user?.id??0,status,search];
+  const args=[user?.id??0,status,search,admin?url.searchParams.get("id")||"":""];
   const {total}=await db.prepare("SELECT count(*) total"+filter).bind(...args).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/15)));
   const {results}=await db.prepare("SELECT w.*,u.username,u.email"+filter+
-    " ORDER BY w.created DESC,w.id DESC LIMIT 15 OFFSET ?4").bind(...args,(n-1)*15).all();
+    " ORDER BY w.created DESC,w.id DESC LIMIT 15 OFFSET ?5").bind(...args,(n-1)*15).all();
   let html='<form method="get">'+(admin?input("q",["申请人 UID、用户名或邮箱","Applicant UID, name or email"],"text",{optional:true,value:search}):"")+
-    select("status",["状态","Status"],states,status,["全部","All"],false)+submit("筛选","Filter")+"</form>";
+    select("status",["状态","Status"],admin?{active:["待处理","Active"],...states}:states,status,["全部","All"],false)+submit("筛选","Filter")+"</form>";
+
   for (const r of results) {
     const address=a=>displayAddress(r.network,a);
-    html+="<article><h2>#"+r.id+" · "+words(...states[r.status])+"</h2>"+
+    html+="<article><h2>"+(admin?'<a href="?id='+r.id+'">#'+r.id+'</a>':"#"+r.id)+" · "+words(...states[r.status])+"</h2>"+
       item("申请时间","Requested",stamp(r.created))+
       (admin?item("申请人","Applicant",identity(r.applicant,r.username,r.email))+
         "<p>"+words("独立提现，关联买家与商家不适用","Standalone withdrawal. Linked buyer and seller not applicable.")+"</p>":"")+
@@ -78,11 +79,16 @@ async function history(context,admin,user) {
       (r.tx?item("交易哈希","Transaction",r.tx):"")+
       (r.confirmed_block?item("确认区块","Block",r.confirmed_block):"");
     if(Object.hasOwn(reasons,r.note)&&!r.operator) html+="<p>"+words(...reasons[r.note])+"</p>";
-    const events=await db.prepare("SELECT * FROM withdrawal_events WHERE withdrawal=? ORDER BY id DESC").bind(r.id).all();
-    html+="<details><summary>"+words("处理记录","History")+"</summary>"+events.results.map(e=>
+    const historyURL=new URL(url);
+    historyURL.search=new URLSearchParams({id:r.id,history:"1"});
+    const expanded=admin && url.searchParams.get("history")==="1";
+    const historyPage=expanded?pageNumber(url):1;
+    const events=await db.prepare("SELECT *,count(*) OVER() total FROM withdrawal_events WHERE withdrawal=? ORDER BY occurred DESC,id DESC LIMIT ? OFFSET ?")
+      .bind(r.id,admin?10:-1,(historyPage-1)*10).all();
+    html+=(expanded?"<details open>":"<details>")+"<summary>"+words("处理记录","History")+"</summary>"+events.results.map(e=>
       "<p>"+stamp(e.occurred)+" · "+words(...states[e.status])+
       (admin?" · "+(e.actor?escape(e.actor_name)+" "+uid(e.actor,"A"):e.actor_name==="系统"?words("系统","System"):escape(e.actor_name))+
-        " · "+escape(e.note)+" · "+escape(e.tx):"")+"</p>").join("")+"</details>";
+        " · "+escape(e.note)+" · "+escape(e.tx):"")+"</p>").join("")+(admin?pager(historyURL,historyPage,events.results[0]?.total||0,10):"")+"</details>";
     if(admin) html+=controls(r,admin);
     html+="</article>";
   }

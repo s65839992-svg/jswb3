@@ -59,7 +59,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -167,6 +167,19 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const pending = await (await owner("/api/admin/enroll/start", { body: { ...viewerData, roleId } })).json();
   await owner("/api/admin/enroll/finish", { body: { code: await totp(pending.secret, currentStep) } });
   await viewer("/api/admin/login", { body: { ...viewerData, code: await totp(pending.secret, currentStep + 1) } });
+  for(const path of ["","users","admins","roles","audit","orders","settings","withdrawals","payments","listings","disputes"]) {
+    const html=await (await owner("/admin/"+path)).text();
+    assert.match(html,/class="rail"/);
+    if(path && path!=="users") await viewer("/admin/"+path,{status:403});
+  }
+  assert.doesNotMatch(await (await viewer("/admin/")).text(),/href="\/admin\/orders"/);
+  const support={kind:"support",action:"save",id:"0",qq:"",wechat:"",telegram:"",whatsapp:"",email:"test@example.com"};
+  await viewer("/api/admin/settings",{body:support,status:403});
+  await owner("/api/admin/settings",{body:support});
+  assert.match(await (await owner("/admin/settings")).text(),/test@example.com/);
+  await owner("/api/admin/settings",{body:{...support,id:"2",action:"delete"}});
+  await owner("/api/admin/settings",{body:{...support,kind:"link",name:"test",url:"javascript:void(0)"},status:400});
+  await viewer("/api/admin/review",{body:{},status:403});
   const query = await (await viewer("/api/admin/users?q=U00145")).json();
   assert.deepEqual(query.users.map(record => record.uid), ["U00145"]);
   const common = {
@@ -208,6 +221,23 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   assert.match(await (await user("/demand?q=" + encodeURIComponent("buy-account" + " 1234567890".repeat(6)))).text(), /buy-account/);
   assert.doesNotMatch(await (await user("/demand")).text(), /Staging &lt;listing&gt;/);
+  const settingsPath="/api/admin/settings";
+  for(const email of ["a@example.org","b@example.org"]) await owner(settingsPath,{body:{...support,email}});
+  const configured=await (await user("/listings/1")).text();
+  assert.match(configured,/a@example.org/);
+  assert.match(configured,/b@example.org/);
+  for(const id of [3,4]) await owner(settingsPath,{body:{kind:"support",action:"delete",id}});
+  assert.match(await (await user("/listings/1")).text(),/暂未配置客服/);
+  const keyword={kind:"word",action:"save",id:0,word:"testword"};
+  await owner(settingsPath,{body:keyword});
+  await owner(settingsPath,{body:{...keyword,id:5,word:"changedword"}});
+  assert.match(await (await owner("/admin/settings?kind=word")).text(),/changedword/);
+  await owner(settingsPath,{body:{...keyword,id:5,action:"delete"}});
+  await owner(settingsPath,{body:{kind:"link",action:"save",id:1,name:"Test link",url:"https://example.org"}});
+  assert.match(await (await anonymous("/")).text(),/Test link/);
+  await owner(settingsPath,{body:{kind:"link",action:"delete",id:1}});
+  assert.doesNotMatch(await (await anonymous("/")).text(),/Test link/);
+  assert.match(await (await owner("/admin/listings?number=L000001&q=U00145&status=open&kind=sell-app")).text(),/L000001/);
   const detail = await (await user("/listings/1")).text();
   assert.match(detail, /Details &lt;demo&gt;/);
   assert.match(detail, /data-confirm-listing/);
@@ -546,6 +576,18 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const funds=()=>db.prepare("SELECT * FROM funds WHERE id=145").first();
   const last=()=>db.prepare("SELECT * FROM withdrawals ORDER BY id DESC LIMIT 1").first();
   const process7=async(action,fields={},status=200)=>owner(processPath,{body:{id:String((await last()).id),action,...fields},status});
+  async function financeActor(username,permission) {
+    const client=browser();
+    await owner("/api/admin/role",{body:{name:username,permissions:["finance.read",permission]}});
+    const roleId=(await db.prepare("SELECT id FROM admin_roles WHERE name=?").bind(username).first()).id;
+    const enrollment=await (await owner("/api/admin/enroll/start",{body:{username,password,roleId}})).json();
+    const step=Math.floor(Date.now()/30000);
+    await owner("/api/admin/enroll/finish",{body:{code:await totp(enrollment.secret,step)}});
+    await client("/api/admin/login",{body:{username,password,code:await totp(enrollment.secret,step+1)}});
+    return client;
+  }
+  const reviewer=await financeActor("reviewer","withdrawals.review");
+  const sender=await financeActor("sender","withdrawals.manage");
   const before7=await funds();
   await anonymous(apply,{body:request7(),status:401});
   await viewer("/admin/withdrawals",{status:403});
@@ -562,10 +604,16 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.deepEqual(await funds(),before7);
   await process7("reject",{note:"again"},409);
   await user(apply,{body:request7()});
-  await process7("approve");
-  await process7("claim");
+  const ref=String((await last()).id);
+  assert.match(await (await reviewer("/admin/withdrawals")).text(),/审核通过/);
+  assert.doesNotMatch(await (await sender("/admin/withdrawals")).text(),/审核通过/);
+  await sender(processPath,{body:{id:ref,action:"approve"},status:403});
+  await reviewer(processPath,{body:{id:ref,action:"approve"}});
+  await reviewer(processPath,{body:{id:ref,action:"claim"},status:403});
+  assert.match(await (await sender("/admin/withdrawals")).text(),/领取后再转账/);
+  await sender(processPath,{body:{id:ref,action:"claim"}});
   await process7("claim",{},409);
-  await process7("uncertain",{note:"timeout"});
+  await sender(processPath,{body:{id:ref,action:"uncertain",note:"timeout"}});
   await process7("resolve",{note:"missing attestation"},400);
   assert.equal((await funds()).reserved,2510000);
   await process7("resolve",{note:"no outstanding authorization",final:"yes"});
@@ -656,6 +704,42 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await expireUnreserved(db);
   assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(exp.id).first()).state,"closed");
   assert.equal((await db.prepare("SELECT status FROM listings WHERE id=?").bind(expiringId).first()).status,"open");
+  const reviewBody={network:chain.network,tx,index:"3",note:"fixture"};
+  await owner("/api/admin/review",{body:reviewBody});
+  await owner("/api/admin/review",{body:reviewBody,status:409});
+  const correction="/api/admin/correction";
+  const body12={...reviewBody,target:secondSale.id,action:"request",proof:"local test only"};
+  await owner(correction,{body:body12,status:409});
+  failed=false;
+  logs=[];
+  const manual=await publishSale();
+  const request12={...body12,index:"9",target:manual.id};
+  blockTime=manual.starts_at-1;
+  logs=[{blockNumber:"0x65",transactionHash:tx,logIndex:"0x9",address:chain.token,blockHash,
+    topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(1),word(chain.address)],
+    data:word(BigInt(manual.payable_amount)*10n**12n)}];
+  solid=100;
+  await scan(db,chain);
+  await owner(correction,{body:request12,status:409});
+  solid=101;
+  await scan(db,chain);
+  await viewer(correction,{body:request12,status:403});
+  await owner(correction,{body:{...request12,target:sale.id},status:409});
+  assert.match(await (await owner("/admin/payments?status=exception")).text(),/申请补单/);
+  await owner(correction,{body:request12});
+  await owner(correction,{body:request12,status:409});
+  const approve12={...request12,action:"approve"};
+  await sender(correction,{body:approve12,status:403});
+  const prior=await funds();
+  await owner(correction,{body:approve12});
+  await owner(correction,{body:approve12,status:409});
+  await scan(db,chain);
+  assert.deepEqual(await funds(),prior);
+  assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first()).state,"paid");
+  assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(manual.id).first()).n,1);
+  assert.match(await (await owner("/admin/orders?id="+manual.id+"&q=U00145&status=paid")).text(),/已核销/);
+  assert.match(await (await owner("/admin/orders?status=closed&id="+manual.id)).text(),/暂无记录/);
+  assert.equal((await (await owner("/api/admin/audit?q=correction.")).json()).records.length,2);
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });
@@ -668,7 +752,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
   await viewer("/api/admin/users", { status: 401 });
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

@@ -1,4 +1,4 @@
-import { words, form, submit } from "./markup.js";
+import { escape, words, form, submit } from "./markup.js";
 import { kinds } from "../listings/schema.js";
 import { logo } from "./logo.js";
 
@@ -7,7 +7,7 @@ const account = [["/my","个人中心","Profile"],["/my/listings","我的发布"
 const publish = ["/publish","发布","Publish"];
 const admin = ["/admin/","管理后台","Admin"];
 
-export function shell(path, signedIn, english) {
+export function shell(path, signedIn, english, partners=[]) {
   const link = ([href, zh, en], style = "") =>
     `<a class="${style}" href="${href}"${path === href ? ' aria-current="page"' : ""}>${words(zh,en)}</a>`;
   const links = items => items.map(item => link(item)).join("");
@@ -21,7 +21,7 @@ export function shell(path, signedIn, english) {
   const map = links([...main,...account,publish,...Object.entries(kinds).map(([id,label]) => ["/publish?kind="+id,...label]),admin]);
   const footer = `<footer><div class="between">
     <nav>${link(["/sitemap","网站地图","Site map"])}${link(admin)}</nav>
-    <a href="https://jsweb3.dev" target="_blank" rel="noopener noreferrer">jsweb3.dev ↗</a>
+    ${partners.map(link=>'<a href="'+escape(link.url)+'" target="_blank" rel="noopener noreferrer">'+escape(link.name)+' ↗</a>').join(" ")}
     <small>${words("预发环境 · 请勿转入真实资金","Staging · No real transfers")}</small></div></footer>`;
   return { header, footer, map: '<nav class="map">'+map+'</nav>' };
 }

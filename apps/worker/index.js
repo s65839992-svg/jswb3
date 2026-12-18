@@ -1,8 +1,9 @@
+import { correct, settings, save, review, configured } from "../admin/operations.js";
 import { homePage } from "../web/home.js";
 import {apply,handle,reconcile} from "../finance/service.js";
 import {financePage} from "../finance/views.js";
 import {deliver,confirmDelivery,dispute,decide,settleDue,upload,picture} from "../orders/fulfillment.js";
-import {casesPage} from "../orders/views.js";
+import {adminOrders,casesPage} from "../orders/views.js";
 import { invite, accept, reserve, resume } from "../orders/service.js";
 import { invitationPage, invitations, orderPage, ledger } from "../orders/views.js";
 import { expireUnreserved, scanAll } from "../orders/chain.js";
@@ -11,6 +12,7 @@ import { orderFilters } from "../orders/filters.js";
 import { matchControl, ordersPage, matchPage } from "../matching/views.js";
 import { expireQuotes, participantMatches } from "../matching/store.js";
 import { sendMatchNotifications } from "../matching/notifications.js";
+import { workspace, dashboard, modules } from "../admin/home.js";
 import { adminLoginPage, adminPage } from "../ui/admin.js";
 import { layout, words } from "../ui/layout.js";
 import { loginPage, profilePage } from "../ui/web.js";
@@ -43,6 +45,9 @@ const get = {
 
 const post = {
   "/api/withdrawals":apply,
+  "/api/admin/settings":save,
+  "/api/admin/review":review,
+  "/api/admin/correction":correct,
   "/api/admin/withdrawal":handle,
   "/api/orders/deliver":deliver,
   "/api/orders/confirm":confirmDelivery,
@@ -77,12 +82,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
@@ -104,6 +109,8 @@ async function render(context, page, status = 200) {
     "Content-Security-Policy": "default-src 'none'; img-src data:; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   });
   if (selected) headers.set("Set-Cookie", cookie(url, "jswb3_lang", locale, 31_536_000));
+  if (!context.manager && !page.admin) page.links=await configured(context.db,"link");
+  if (context.manager) page=workspace(context.manager,url.pathname,page);
   return new Response(layout({ ...page, locale, path: url.pathname, signedIn: !page.admin && Boolean(await currentUser(context)) }), { status, headers });
 }
 
@@ -128,33 +135,29 @@ async function page(context, pathname) {
     await expireQuotes(db, now());
     const item = await listingDetail(context, listingId(pathname.slice("/listings/".length)));
     const user = await currentUser(context);
-    return render(context, detailPage(item, env.PLATFORM_SUPPORT, matchControl(item, user), user?.id === item.owner_id));
+    return render(context, detailPage(item, await configured(db,"support",env.PLATFORM_SUPPORT), matchControl(item, user), user?.id === item.owner_id));
   }
-  if (pathname === "/admin/listings") {
-    await requireAdmin(context, "listings.manage");
-    return render(context, listingIndex("admin", await listListings(context, "admin")));
+  const key=pathname.match(/^\/admin\/([a-z]+)$/)?.[1];
+  if (key && Object.hasOwn(modules,key)) {
+    const manager=context.manager=await requireAdmin(context,modules[key][0]);
+    if(key==="listings") return render(context,listingIndex("admin",await listListings(context,"admin")));
+    if(key==="disputes") return render(context,await casesPage(context));
+    if(key==="withdrawals") return render(context,await financePage(context,null,manager));
+    if(key==="payments") return render(context,await ledger(context));
+    if(key==="settings") return render(context,await settings(context));
+    if(key==="orders") return render(context,await adminOrders(context,manager));
+    if (["admins","roles","users","audit"].includes(key))
+      return render(context,{...adminPage(manager,key),heading:modules[key].slice(1)});
   }
   if (pathname === "/login") {
     const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
     return render(context, loginPage(destination(url.searchParams.get("next")), google));
   }
-  if (pathname === "/admin/disputes") {
-    await requireAdmin(context,"disputes.manage");
-    return render(context,await casesPage(context));
-  }
-  if (pathname === "/admin/withdrawals") {
-    const admin=await requireAdmin(context,"finance.read");
-    return render(context,await financePage(context,null,admin));
-  }
   if (pathname === "/my/balance") {
     const user=await currentUser(context);
     if (!user) return redirect("/login?next=/my/balance");
     return render(context,await financePage(context,user,null));
-  }
-  if (pathname === "/admin/payments") {
-    await requireAdmin(context,"payments.read");
-    return render(context,await ledger(context));
   }
   if (pathname === "/escrow") {
     const user = await currentUser(context);
@@ -199,7 +202,8 @@ async function page(context, pathname) {
     const admin = await currentAdmin(context);
     const bootstrap = !admin && env.ADMIN_BOOTSTRAP_TOKEN && env.ADMIN_TOTP_KEY &&
       !(await db.prepare("SELECT 1 FROM admins LIMIT 1").first());
-    return render(context, admin ? adminPage(admin) : adminLoginPage(bootstrap));
+    context.manager=admin;
+    return render(context, admin ? await dashboard(context,admin) : adminLoginPage(bootstrap));
   }
   return new Response("Not found", { status: 404 });
 }

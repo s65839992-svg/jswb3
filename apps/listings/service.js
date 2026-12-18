@@ -124,8 +124,10 @@ export async function listListings({ db, url }, scope, actor) {
   const platform = publicList ? url.searchParams.get("platform") : null;
   const kind = url.searchParams.get("kind");
   const status = url.searchParams.get("status");
+  const number=scope==="admin"?(url.searchParams.get("number")||"").slice(0,20):"";
   const where = [];
   const values = [];
+  if(number){where.push("id=?");values.push(number.replace(/^L/i,""));}
   if (scope === "market" || scope === "demand") {
     where.push(scope === "market" ? "kind NOT IN ('buy-app','buy-account')" : "kind IN ('buy-app','buy-account')", "status='open'");
   } else if (scope === "mine") {
@@ -166,12 +168,12 @@ export async function listListings({ db, url }, scope, actor) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const requested = Number(url.searchParams.get("page"));
   const page = Number.isSafeInteger(requested) ? Math.min(totalPages, Math.max(1, requested)) : 1;
-  const ownerFields = scope === "admin" ? ", owner_id, owner_email, owner_name" : "";
+  const ownerFields = scope === "admin" ? ", owner_id, owner_email, owner_name, details" : "";
   const { results } = await db.prepare(`
     SELECT id, kind, title, status, created_at${ownerFields}${publicList ? ", details" : ""}
     FROM listings ${clause} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?
   `).bind(...values,pageSize,(page-1)*pageSize).all();
-  return { page, totalPages, q, kind, status, platform, records: results.map(row => ({
+  return { page, totalPages, number, q, kind, status, platform, records: results.map(row => ({
     ...row, number: listingNumber(row.id), ...(scope === "admin" ? { ownerUid: uid(row.owner_id) } : {}),
   })) };
 }

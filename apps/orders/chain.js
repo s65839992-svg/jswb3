@@ -76,8 +76,8 @@ async function record(db, config, event) {
   const {network, token, address} = config;
   // Match and credit atomically, including a possible cancellation since the RPC call.
   await db.prepare(`
-    INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,order_id,status)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,o.id,
+    INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,order_id,decimals,final_micros,status)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,o.id,?11,CASE WHEN ?9 AND ?10>0 THEN ?10 END,
       CASE WHEN o.id IS NULL THEN 'unassigned'
         WHEN o.state='paid' THEN 'duplicate'
         WHEN o.state IN ('closed','cancelled') OR ?5>o.deadline THEN 'late'
@@ -87,13 +87,14 @@ async function record(db, config, event) {
       AND o.payable_amount=?10
     WHERE true
     ON CONFLICT(network,tx,event_index) DO UPDATE SET
-      status=CASE WHEN EXISTS(SELECT 1 FROM orders WHERE id=chain_events.order_id AND state='pending')
+      decimals=?11,final_micros=excluded.final_micros,
+      status=CASE WHEN chain_events.status<>'pending' THEN chain_events.status WHEN EXISTS(SELECT 1 FROM orders WHERE id=chain_events.order_id AND state='pending')
         THEN 'credited' ELSE 'duplicate' END
-    WHERE chain_events.status='pending' AND ?9 AND chain_events.amount=?8
+    WHERE (chain_events.status='pending' OR (chain_events.status IN ('late','early','unassigned') AND chain_events.final_micros IS NULL)) AND ?9 AND chain_events.amount=?8
       AND chain_events.block_height=?4 AND chain_events.block_time=?5
       AND chain_events.address=?7 AND chain_events.token=?6
   `).bind(network,event.tx,event.index,event.height,event.time,token,address,event.raw,
-    event.final ? 1 : 0,event.micros).run();
+    event.final ? 1 : 0,event.micros,event.decimals).run();
 }
 
 export async function scan(db, config) {
@@ -142,7 +143,7 @@ export async function scan(db, config) {
           JSON.stringify(entry.topics)===JSON.stringify(log.topics))) throw new ScanFailure("Unverified transfer");
     const raw = BigInt(log.data);
     const exact = raw % scale === 0n && raw/scale <= BigInt(Number.MAX_SAFE_INTEGER);
-    await record(db,config,{height,tx,index,raw:raw.toString(),micros:exact?Number(raw/scale):null,
+    await record(db,config,{height,tx,index,decimals,raw:raw.toString(),micros:exact?Number(raw/scale):null,
       time:quantity(header.timestamp),final:height<=solid});
   }
   const covered = await block(hex(finalHeight));
