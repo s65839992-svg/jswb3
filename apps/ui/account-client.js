@@ -263,14 +263,7 @@ function makeRecord(kind, item) {
       article.append(edit);
     }
   } else {
-    const actions = {
-      "user.freeze": ["冻结用户", "Freeze user"], "user.update": ["更新用户", "Update user"],
-      "admin.create": ["新增管理员", "Create admin"], "admin.update": ["更新管理员", "Update admin"],
-      "admin.disable": ["停用管理员", "Disable admin"], "role.create": ["新增角色", "Create role"],
-      "role.update": ["更新角色", "Update role"],
-      "listing.hide": ["下架发布", "Hide listing"], "listing.restore": ["恢复发布", "Restore listing"],
-    };
-    article.append(copyFor(make("strong"), ...(actions[item.action] ?? [item.action, item.action])),
+    article.append(copyFor(make("strong"), ...(item.actionLabel ?? [item.action, item.action])),
       make("p", [formatTime(item.occurred_at), item.target, item.admin_username, item.adminUid].join(" · ")));
   }
   if(["admins","roles"].includes(kind)) article.append(copyFor(make("p"),"创建时间 · "+(item.created_at?formatTime(item.created_at):"—"),"Created · "+(item.created_at?formatTime(item.created_at):"—")));

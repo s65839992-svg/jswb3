@@ -144,12 +144,53 @@ main:has(.shortcuts,.balances,.case-list,[data-invite]){background:none;border:0
 .verified{display:inline-block;border-radius:6px;padding:4px 8px;font-size:12px;vertical-align:middle}
 .offer,.escrow{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
 .offer :is(section,aside),.escrow :is(section,aside){padding:17px;border-radius:13px}
-.offer aside strong{color:var(--green);font-variant-numeric:tabular-nums}
-.offer aside small,.shortcuts~.between small,.offer aside p{color:var(--muted)}
-.offer aside :is(button,a){width:100%;text-align:center}
-.offer .support{background:white}
-.offer .support p,.offer section:has([data-copy]) p{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.offer [data-copy]{padding:5px 10px;background:white;color:var(--green);border:1px solid var(--line)}
+main:has(.offer){width:min(1184px,100% - 56px)}
+.offer-back{display:inline-block;text-decoration:none;font-weight:650;margin-bottom:13px}
+.offer-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:4px 0 22px}
+.offer-head h1{font-size:36px;line-height:1.18;letter-spacing:-.035em;margin:0 0 7px}
+.offer-head p{color:var(--muted);margin:0}
+.offer-head .phase,.offer .verified{display:inline-flex;flex:none;font-weight:650;font-size:12px;padding:3px 8px;background:var(--mint);color:var(--green);border-radius:20px}
+.offer-stack{display:grid;gap:14px;min-width:0}
+.offer-stack section,.offer .notice{margin:0;min-width:0}
+.offer .notice{padding:12px 14px;border:0;border-radius:9px;color:#624611}
+.offer h2{font-size:23px;letter-spacing:-.025em;margin-bottom:12px}
+.offer p{margin:0 0 15px}
+.offer .amount{font:850 clamp(30px,5vw,46px)/1.2 ui-monospace,monospace;letter-spacing:-.06em}
+.offer .unit,.offer-rows dt{color:var(--muted)}
+.offer aside>p:last-child{margin-bottom:0}
+.offer aside :is(button,a){padding:9px 14px;font-weight:650;border-radius:9px}
+.offer .support{background:#f0f7ee;border-color:#89ac94}
+.offer .support h2{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.offer .support h3{font-size:15px;margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+.offer .contact-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 0}
+.offer .contact-line :is(button,a){border-radius:9px;padding:9px 14px;background:white;color:var(--ink);border:1px solid var(--line);font-weight:650;text-decoration:none}
+.offer .contact-line :is(button,a):hover{background:var(--mint)}
+.offer .offer-rows{display:block;margin:0}
+.offer-rows>div{display:flex;justify-content:space-between;gap:10px}
+.offer-rows>div+div{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.offer-rows dt,.offer-rows dd{padding:0;border:0}
+.offer-rows dt{font-weight:400}
+.offer-rows dd{font-weight:700}
+.offer-specs{margin-top:10px;border-top:1px solid var(--line)}
+.offer-specs summary{display:flex;justify-content:space-between;gap:6px;color:var(--green);font-size:14px;font-weight:650;text-align:left;padding:10px 0 0}
+.offer-specs summary:after{content:"+"}
+.offer-specs[open] summary:after{content:"−"}
+.offer-specs[open] summary{padding:10px}
+.offer-specs dl{margin:4px 0}
+.offer-specs dd{max-height:12rem;overflow:auto}
+@media(max-width:950px){
+ main:has(.offer){width:calc(100% - 36px)}
+}
+@media(max-width:680px){
+ main:has(.offer){width:calc(100% - 28px);margin-top:16px}
+ .offer-head{align-items:flex-start;flex-direction:column;margin-bottom:16px}
+ .offer-head h1{font-size:29px}
+ .offer h2{font-size:20px}
+ .offer .offer-specs dl{grid-template-columns:minmax(0,1fr);gap:0}
+ .offer-specs dt{border:none}
+ .offer-specs dd{text-align:left}
+ .offer :is(section,aside){padding:13px}
+}
 .offer output:empty,.escrow output:empty,.shortcuts~.grid output:empty{display:none}
 .escrow #invites{margin-top:0}
 [data-invite]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:clamp(14px,3vw,28px);background:white;border:1px solid var(--line);border-radius:13px;margin-top:16px}
@@ -181,14 +222,13 @@ main:has(.filters) .between{gap:10px}
 .records article form{margin-top:12px}
 .records article button{background:white;border:1px solid var(--line);color:var(--green)}
 @media(min-width:901px){
- .offer aside,.escrow aside{position:sticky;top:20px}
+ .escrow aside{position:sticky;top:20px}
  .records article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 15px;align-items:center}
  .records article form{grid-area:1/2/3/3;margin:0}
  .records article p{grid-column:1}
 }
 @media(max-width:900px){
  .offer,.escrow{grid-template-columns:minmax(0,1fr)}
- .offer aside{position:static}
  .shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:600px){

@@ -4,7 +4,7 @@ import { styles } from "./styles.js";
 import { escape, words } from "./markup.js";
 export * from "./markup.js";
 
-export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, sitemap, links, sidebar, toolbar }) {
+export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, customHeading, sitemap, links, sidebar, toolbar }) {
   const english = locale === "en";
   const site = admin ? null : shell(path, signedIn, english, links);
   const nav = '<a href="/admin/">' + words("管理工作台", "Admin workspace") + "</a>";
@@ -80,7 +80,7 @@ ${adminStyles}
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
 ${admin ? `${translate(sidebar||"")}<header>${translate(toolbar||nav)}<a href="/">${translate(words("返回前台","Back to site"))}</a>
 <button type="button" id="language" lang="${english ? "zh-CN" : "en"}">${english ? "简体中文" : "English"}</button></header>` : translate(site.header)}
-<main${home ? ' class="home"' : ""}>${home ? "" : "<h1>" + translate(headingText) + "</h1>"}${translateOptions(translate(content))}</main>
+<main${home ? ' class="home"' : ""}>${home || customHeading ? "" : "<h1>" + translate(headingText) + "</h1>"}${translateOptions(translate(content))}</main>
 ${admin ? "" : translate(site.footer)}
 </body></html>`;
 }

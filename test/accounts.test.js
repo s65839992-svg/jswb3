@@ -199,6 +199,13 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/api/admin/settings",{body:{...support,id:"2",action:"delete"}});
   await owner("/api/admin/settings",{body:{...support,kind:"link",name:"test",url:"javascript:void(0)"},status:400});
   await viewer("/api/admin/review",{body:{},status:403});
+  for (const [key,label] of [["support.save","保存客服配置"],["support.delete","删除客服配置"]]) {
+    const {records}=await (await owner("/api/admin/audit?q="+encodeURIComponent(label))).json();
+    assert.equal(records.length,1);
+    assert.equal(records[0].action,key);
+    assert.equal(records[0].actionLabel[0],label);
+  }
+  await viewer("/api/admin/audit?q=support",{status:403});
   const query = await (await viewer("/api/admin/users?q=U00145")).json();
   assert.deepEqual(query.users.map(record => record.uid), ["U00145"]);
   const common = {
@@ -265,6 +272,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const detail = await (await user("/listings/1")).text();
   assert.match(detail, /Details &lt;demo&gt;/);
   assert.match(detail, /data-confirm-listing/);
+  assert.match(detail, /offer-back[\s\S]+<h1>[\s\S]+交易安全提示/);
+  assert.equal(detail.match(/<div><dt>/g).length,6);
+  assert.match(detail, /<details class="offer-specs"><summary>[\s\S]*上架地区（2）/);
+  assert.match(detail, /<div class="amount">/);
   assert.doesNotMatch(detail, /action="\/api\/matches\/start"/);
   const filtered = await (await user("/market?q=APP出售&platform=apple&kind=sell-app")).text();
   assert.equal(filtered.match(/class="tile"/g).length, 1);

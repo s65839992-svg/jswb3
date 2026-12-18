@@ -5,6 +5,7 @@ import {
 import {
   clean, clearSession, cookie, cookieValue, json, limit, now, requireCondition, sessionCookie, sessionId, uid,
 } from "./http.js";
+import { auditLabels } from "../../admin/audit-labels.js";
 import { userView } from "./users.js";
 
 const permissions = ["orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
@@ -167,13 +168,16 @@ export async function listAudit(context) {
   const { db, url } = context;
   await requireAdmin(context, "audit.read");
   const q=(url.searchParams.get("q")||"").trim().slice(0,120);
-  const filter=" WHERE instr(lower(action||' '||target||' '||admin_username||' '||id||' '||printf('A%05d',admin_id)),lower(?))";
-  const { total } = await db.prepare("SELECT count(*) AS total FROM admin_audit"+filter).bind(q).first();
+  const keys=q ? Object.keys(auditLabels).filter(key=>auditLabels[key].some(
+    label=>label.toLowerCase().includes(q.toLowerCase()))) : [];
+  const filter=" WHERE instr(lower(action||' '||target||' '||admin_username||' '||id||' '||printf('A%05d',admin_id)),lower(?))"+
+    (keys.length?" OR action IN ("+keys.map(()=>"?").join(",")+")":"");
+  const { total } = await db.prepare("SELECT count(*) AS total FROM admin_audit"+filter).bind(q,...keys).first();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pageParams(url), totalPages);
   const { results } = await db.prepare("SELECT * FROM admin_audit"+filter+" ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?")
-    .bind(q,pageSize, (page - 1) * pageSize).all();
-  return json({ records: results.map(row => ({ ...row, adminUid: uid(row.admin_id, "A") })), page, totalPages });
+    .bind(q,...keys,pageSize, (page - 1) * pageSize).all();
+  return json({ records: results.map(row => ({ ...row, actionLabel:auditLabels[row.action]??[row.action,row.action], adminUid: uid(row.admin_id, "A") })), page, totalPages });
 }
 
 export async function listAccess(context) {
