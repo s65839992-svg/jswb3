@@ -1,6 +1,6 @@
 # 第 11 批 · 个人中心、订单与资金
 
-基于 main 18d1c66，应用代码 ab702d7，[草稿 PR #12](https://github.com/s65839992-svg/jswb3/pull/12)。开发及部署前核实 [Drive v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit)，修改时间 2026-12-10 15:54:41 UTC，MD5 为 4a25bce8736fdb2e6fbe44508cc11cc2，与本地一致。Figma 51-2 返回配额限制，采用仓库原型 app.js 及 web-profile、web-orders、web-quote、web-wallet 截图。未改 prototype、生产、OAuth 或数据库结构。
+基于 main 18d1c66，应用代码 ab702d7，[PR #12](https://github.com/s65839992-svg/jswb3/pull/12)。开发及部署前核实 [Drive v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit)，修改时间 2026-12-10 15:54:41 UTC，MD5 为 4a25bce8736fdb2e6fbe44508cc11cc2，与本地一致。Figma 51-2 返回配额限制，采用仓库原型 app.js 及 web-profile、web-orders、web-quote、web-wallet 截图。未改 prototype、生产、OAuth 或数据库结构。
 
 ## 本地
 
@@ -80,3 +80,9 @@
 | 商家 | 2.70 | 2.70 | 5.40 | #5 和 #7 各一笔 2.70，#7 入账时间与结算时间一致 |
 
 双方预留、累计提现及累计手续费均为零。新增收入按本金 3.00 减商家担保费 0.30 计算，刷新未见重复记账。本例在验收截止前正式驳回，随后由买家主动放款，未覆盖争议跨期、截止后驳回或自然放款。质保阶段的裁决限制仍见订单 #5。
+
+### 2026-12-18 订单 #8 无争议自然放款（预发结果挂起）
+
+Nile 预发页面显示应付 2.70 测试 USDT，付款时间为 03:21:21 UTC。商家于 07:15:04 UTC 提交 AUTO24 模拟交付清单，刷新后仍显示等待买家验收，截止时间为 2026-12-19 07:15:04 UTC，间隔正好 24 小时。未主动确认或发起争议。
+
+放款前买家余额为 30.64，商家为 5.40 测试 USDT。12 月 18 日 07:22 UTC 复查仍在等待验收。按用户要求挂起结果核对，已取消本机复查任务，未改变预发定时结算逻辑。恢复时须核对双方结算原因和时间，检查商家是否仅新增一笔 #8 到期放款 2.70、买家是否无 #8 余额变动，刷新排查重复入账。以上为待验条件，不计入已通过项。
