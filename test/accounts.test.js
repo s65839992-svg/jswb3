@@ -505,21 +505,26 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   bytes.set([137,80,78,71,13,10,26,10]);
   await user(upload,{body:new Uint8Array(8),status:400});
   await user(upload.replace("slot=0","slot=10"),{body:bytes.slice(0,16),status:400});
+  await oauth(upload,{body:bytes.slice(0,16),status:409});
+  await anonymous(upload,{body:bytes.slice(0,16),status:401});
   await user(upload,{body:bytes});
+  await user(upload,{body:bytes.slice(0,16),status:409});
   await user(dispute,{body:{...requestCase(escrow.id),batch,count:1}});
   await user(confirm,{body:{id:String(escrow.id)},status:409});
   assert.doesNotMatch(await (await user("/orders/"+escrow.id)).text(),/data-payment-until="/);
   assert.match(await (await user("/my/orders?status=cases")).text(),/test &lt;terms&gt;/);
   await viewer("/admin/disputes",{status:403});
   await viewer("/admin/evidence/1/0",{status:403});
-  assert.equal((await (await owner("/admin/evidence/1/0")).arrayBuffer()).byteLength,bytes.length);
+  const image=await owner("/admin/evidence/1/0");
+  assert.match(image.headers.get("Cache-Control"),/no-store/);
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()),bytes);
   assert.match(await (await owner("/admin/disputes?q=U00145&status=pending")).text(),/missing item/);
   await viewer(decide,{body:decision(1,"refund"),status:403});
   const ageReview=id=>db.prepare("UPDATE deliveries SET submitted=unixepoch()-86401,review_until=unixepoch()-1 WHERE order_id=?").bind(id).run();
   await ageReview(escrow.id);
   await settleDue(db);
   assert.equal(await settlement(escrow.id),null);
-  await owner(decide,{body:decision(1,"refund")});
+  await Promise.all([settleDue(db),owner(decide,{body:decision(1,"refund")})]);
   await owner(decide,{body:decision(1,"reject"),status:409});
   const refund=await settlement(escrow.id);
   assert.equal(refund.credit,(await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(escrow.id).first()).payable_amount);
@@ -561,13 +566,29 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await oauth(dispute,{body:requestCase(timed),status:409});
   await oauth(dispute,{body:{...requestCase(timed),kind:"complaint"}});
   await owner(decide,{body:decision(3,"refund"),status:409});
+  const warrantyFunds=await balances();
+  await owner(decide,{body:decision(3,"reject"),status:409});
   await owner(decide,{body:decision(3,"handled")});
+  await owner(decide,{body:decision(3,"handled"),status:409});
+  assert.deepEqual(await balances(),warrantyFunds);
   assert.deepEqual(await settlement(timed),auto);
   const rejected=await paidFixture();
   await user(delivered,{body:delivery(rejected)});
   await oauth(dispute,{body:requestCase(rejected)});
+  await oauth(dispute,{body:requestCase(rejected),status:409});
   await ageReview(rejected);
-  await owner(decide,{body:decision(4,"reject")});
+  const heldFunds=await balances();
+  await settleDue(db);
+  assert.equal(await settlement(rejected),null);
+  assert.deepEqual(await balances(),heldFunds);
+  const buyerPage=async id=>(await oauth("/orders/"+id)).text();
+  assert.doesNotMatch(await buyerPage(rejected),/data-release/);
+  await oauth(confirm,{body:{id:String(rejected)},status:409});
+  await Promise.all([settleDue(db),owner(decide,{body:decision(4,"reject")})]);
+  await owner(decide,{body:decision(4,"refund"),status:409});
+  await settleDue(db);
+  assert.doesNotMatch(await buyerPage(rejected),/data-release/);
+  t.diagnostic(JSON.stringify(await db.prepare("SELECT id,review_until,posted,unixepoch() observed FROM fulfillment WHERE id=?").bind(rejected).first()));
   assert.equal((await settlement(rejected)).reason,"timeout");
   assert.equal((await db.prepare("SELECT count(*) n FROM admin_audit WHERE action LIKE 'dispute.%'").first()).n,4);
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='balance'").first()).n,4);
@@ -750,10 +771,30 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await viewer(correction,{body:request12,status:403});
   await owner(correction,{body:{...request12,target:sale.id},status:409});
   assert.match(await (await owner("/admin/payments?status=exception")).text(),/申请补单/);
+  const rejectMismatch=async body=>{
+    for(const [field,value] of [["final_micros",null],["final_micros",manual.payable_amount+1],
+      ["token","wrong"],["address","wrong"]]) {
+      const event=db.prepare("SELECT * FROM chain_events WHERE tx=? AND event_index=9").bind(tx);
+      const original=await event.first();
+      const change=v=>db.prepare("UPDATE chain_events SET "+field+"=? WHERE tx=? AND event_index=9").bind(v,tx).run();
+      await change(value);
+      await owner(correction,{body,status:409});
+      await change(original[field]);
+    }
+    const clue=v=>db.prepare("UPDATE listing_matches SET payment_evidence_at=? WHERE id=?").bind(v,manual.match_id).run();
+    await clue(1);
+    await owner(correction,{body,status:409});
+    await clue(null);
+    await owner(correction,{body:{...body,network:"TRC20"},status:409});
+    assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first()).state,"pay");
+  };
+  await rejectMismatch(request12);
   await owner(correction,{body:request12});
   await owner(correction,{body:request12,status:409});
   const approve12={...request12,action:"approve"};
   await sender(correction,{body:approve12,status:403});
+  await reviewer(correction,{body:approve12,status:403});
+  await rejectMismatch(approve12);
   const prior=await funds();
   await owner(correction,{body:approve12});
   await owner(correction,{body:approve12,status:409});
@@ -764,6 +805,104 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(await (await owner("/admin/orders?id="+manual.id+"&q=U00145&status=paid")).text(),/已核销/);
   assert.match(await (await owner("/admin/orders?status=closed&id="+manual.id)).text(),/暂无记录/);
   assert.equal((await (await owner("/api/admin/audit?q=correction.")).json()).records.length,2);
+  const credited=await db.prepare("SELECT o.paid_at,c.approved,c.applicant,c.approver FROM orders o JOIN payment_corrections c ON o.id=c.target WHERE o.id=?").bind(manual.id).first();
+  assert.ok(credited.approved);
+  assert.equal(credited.approved,credited.paid_at);
+  assert.equal(credited.applicant,credited.approver);
+
+  // A rejection inside the review window leaves the original deadline intact.
+  const active=await paidFixture();
+  await user(delivered,{body:delivery(active)});
+  const reviewDeadline=()=>db.prepare("SELECT review_until FROM deliveries WHERE order_id=?").bind(active).first();
+  const until=await reviewDeadline();
+  const complaint={...requestCase(active),kind:"complaint"};
+  await oauth(dispute,{body:complaint});
+  const activeCase=await db.prepare("SELECT id FROM disputes WHERE order_id=?").bind(active).first();
+  await owner(decide,{body:decision(activeCase.id,"reject")});
+  assert.deepEqual(await reviewDeadline(),until);
+  assert.equal(await settlement(active),null);
+  const restored=await buyerPage(active);
+  assert.match(restored,/data-release/);
+  assert.doesNotMatch(restored,/data-api="\/api\/orders\/dispute"/);
+  await oauth(dispute,{body:complaint,status:409});
+  await oauth(confirm,{body:{id:String(active)}});
+  await oauth(confirm,{body:{id:String(active)},status:409});
+  assert.equal((await settlement(active)).reason,"confirmed");
+  const outsider=browser(), outsideEmail="outside@example.test";
+  await outsider("/api/email/code",{body:{email:outsideEmail,purpose:"login"}});
+  await outsider("/api/user/login",{body:{...payload,email:outsideEmail,code:sent.text.match(/\d{6}/)[0]}});
+  const transferTemplate=logs[0];
+  for(const [i,item] of cases.entries()){
+    const demandKind=item.kind.startsWith("buy-");
+    const buyer=demandKind?user:oauth, seller=demandKind?oauth:user;
+    await user("/api/listings",{body:{...common,...item,submission:randomToken(16)},status:201});
+    const listing=await db.prepare("SELECT max(id) id FROM listings").first();
+    await oauth("/api/matches/start",{body:listing});
+    const match=await db.prepare("SELECT id,quote_deadline FROM listing_matches WHERE listing_id=?").bind(listing.id).first();
+    if(demandKind){
+      for(const price of [12,13]) await buyer("/api/matches/quote",{body:{id:match.id,price}});
+      assert.deepEqual(await db.prepare("SELECT id,quote_deadline FROM listing_matches WHERE id=?").bind(match.id).first(),match);
+      await seller("/api/matches/confirm",{body:{id:match.id,revision:1},status:409});
+      await seller("/api/matches/confirm",{body:{id:match.id,revision:2}});
+    }
+    const currentOrder=()=>db.prepare("SELECT * FROM orders WHERE match_id=?").bind(match.id).first();
+    const id=String((await currentOrder()).id), reserveBody={id,network:chain.network};
+    await outsider("/orders/"+id,{status:404});
+    for(const actor of [seller,outsider]) await actor("/api/orders/reserve",{body:reserveBody,status:404});
+    await buyer("/api/orders/reserve",{body:reserveBody});
+    const order=await currentOrder();
+    blockTime=order.starts_at;
+    logs=[{...transferTemplate,logIndex:"0x"+(10+i).toString(16),data:word(BigInt(order.payable_amount)*10n**12n)}];
+    solid=100;
+    await scan(db,chain);
+    assert.equal((await currentOrder()).state,"pending");
+    await buyer("/api/matches/cancel",{body:{id:match.id},status:409});
+    solid=101;
+    await scan(db,chain);
+    await scan(db,chain);
+    assert.equal((await currentOrder()).state,"paid");
+    await outsider(delivered,{body:delivery(id),status:409});
+    await seller(delivered,{body:delivery(id)});
+    await outsider(dispute,{body:requestCase(id),status:409});
+    await outsider(confirm,{body:{id},status:409});
+    await buyer(confirm,{body:{id}});
+    const paid=await settlement(id);
+    assert.equal(paid.beneficiary,order.seller);
+    assert.equal(paid.credit+paid.revenue,order.payable_amount);
+    assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE source_id=? AND event IN ('delivery','balance')").bind(id).first()).n,2);
+    t.diagnostic(JSON.stringify({kind:item.kind,id,deadline:order.deadline,posted:paid.posted}));
+  }
+  // Isolate approval from the scanner by seeding a final late event in local D1.
+  for(const [index,state] of [[20,"pay"],[21,"cancelled"],[22,"closed"]]){
+    const target=await publishSale();
+    await db.prepare("UPDATE orders SET starts_at=unixepoch()-2800,deadline=unixepoch()-100 WHERE id=?").bind(target.id).run();
+    await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,order_id,status,decimals,final_micros)
+      SELECT network,?,?,101,deadline+1,token,address,?,id,'late',18,payable_amount FROM orders WHERE id=?`)
+      .bind(tx,index,String(BigInt(target.payable_amount)*10n**12n),target.id).run();
+    const request={...body12,index:String(index),target:target.id};
+    await owner(correction,{body:request});
+    if(state!=="pay") await db.prepare("UPDATE orders SET state=? WHERE id=?").bind(state,target.id).run();
+    const approve={...request,action:"approve"};
+    await owner(correction,{body:approve,status:state==="pay"?200:409});
+    const finalOrder=await db.prepare("SELECT state,paid_at FROM orders WHERE id=?").bind(target.id).first();
+    assert.equal(finalOrder.state,state==="pay"?"paid":state);
+    assert.equal(Boolean(finalOrder.paid_at),state==="pay");
+    await owner(correction,{body:approve,status:409});
+  }
+  // Cross a page boundary with the same seller and category.
+  for(let i=0;i<21;i++) await publishSale();
+  const expectedIds=(await db.prepare(`SELECT id FROM orders WHERE seller=145
+    AND json_extract(terms,'$.kind')='service' AND state='pay' ORDER BY created_at DESC,id DESC`).all()).results;
+  assert.ok(expectedIds.length>20 && expectedIds.length<=40);
+  for(const lang of ["zh","en"]){
+    const ids=[];
+    for(const page of [1,2]){
+      const html=await (await owner("/admin/orders?kind=service&status=pay&q=U00145&lang="+lang+"&page="+page)).text();
+      ids.push(...Array.from(html.matchAll(/<article><h2><a href="\?id=(\d+)"/g),m=>Number(m[1])));
+      if(page===1) assert.match(html,/kind=service&amp;status=pay&amp;q=U00145&amp;lang=\w+&amp;page=2/);
+    }
+    assert.deepEqual(ids,expectedIds.map(row=>row.id));
+  }
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });
