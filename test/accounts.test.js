@@ -336,9 +336,15 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/accept",{body:{id:"1"},status:409});
   assert.match(await (await oauth("/my/orders")).text(),/test &lt;terms&gt;/);
+  // Simulate an invitation near expiry. Acceptance starts a separate payment window.
+  await db.prepare("UPDATE invitations SET created_at=unixepoch()-3540 WHERE id=1").run();
   await oauth("/api/orders/accept",{body:{id:"1"}});
   await oauth("/api/orders/accept",{body:{id:"1"}});
   const escrow = await db.prepare("SELECT * FROM orders WHERE invitation_id=1").first();
+  assert.equal((await db.prepare("SELECT count(*) n FROM orders WHERE invitation_id=1").first()).n,1);
+  const accepted=await db.prepare("SELECT created_at,accepted_at FROM invitations WHERE id=1").first();
+  assert.equal(escrow.created_at,accepted.accepted_at);
+  assert.ok(accepted.accepted_at-accepted.created_at>=3540 && accepted.accepted_at-accepted.created_at<3600);
   const escrowPage = await (await user("/orders/"+escrow.id)).text();
   assert.match(escrowPage,/seller contact/);
   assert.doesNotMatch(escrowPage,/buyer contact/);
@@ -349,6 +355,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/orders/invite",{body:{...invitation,submission:randomToken(16),payer:"seller"}});
   await db.prepare("UPDATE invitations SET created_at=unixepoch()-3600 WHERE id=2").run();
   await oauth("/api/orders/accept",{body:{id:"2"},status:409});
+  assert.equal(await db.prepare("SELECT id FROM orders WHERE invitation_id=2").first(),null);
   await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16),payer:"seller"},status:201});
   const product = await db.prepare("SELECT max(id) AS id FROM listings").first();
   await oauth("/api/matches/start",{body:{id:product.id}});
@@ -531,11 +538,26 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner(decide,{body:decision(2,"reject")});
   assert.equal(await settlement(timed),null);
   await user(delivered,{body:delivery(timed)});
+  const review=await db.prepare("SELECT submitted,review_until FROM deliveries WHERE order_id=?").bind(timed).first();
+  assert.equal(review.review_until-review.submitted,86400);
+  await settleDue(db);
+  assert.equal(await settlement(timed),null);
+  const balances=()=>db.prepare("SELECT id,available,reserved FROM funds WHERE id IN (SELECT buyer FROM orders WHERE id=?1 UNION SELECT seller FROM orders WHERE id=?1) ORDER BY id").bind(timed).all().then(r=>r.results);
+  const beforeTimeout=await balances();
   await ageReview(timed);
+  await oauth(confirm,{body:{id:String(timed)},status:409});
+  assert.equal(await settlement(timed),null);
   await settleDue(db);
   await settleDue(db);
   const auto=await settlement(timed);
   assert.equal(auto.reason,"timeout");
+  const expected=await db.prepare("SELECT seller,net FROM fulfillment WHERE id=?").bind(timed).first();
+  assert.equal(auto.beneficiary,expected.seller);
+  assert.equal(auto.credit,expected.net);
+  assert.equal(beforeTimeout.length,2);
+  assert.deepEqual(await balances(),beforeTimeout.map(row=>row.id===expected.seller?
+    {...row,available:row.available+expected.net}:row));
+  assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='balance' AND source_id=?").bind(timed).first()).n,1);
   await oauth(dispute,{body:requestCase(timed),status:409});
   await oauth(dispute,{body:{...requestCase(timed),kind:"complaint"}});
   await owner(decide,{body:decision(3,"refund"),status:409});
@@ -698,7 +720,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const exp = await db.prepare("SELECT * FROM orders WHERE match_id=3").first();
   assert.equal(exp.deadline,exp.created_at+2700);
   assert.match(await (await user("/orders/"+exp.id)).text(),/data-payment-until="/);
-  await db.prepare("UPDATE orders SET deadline=unixepoch()-1 WHERE id=?").bind(exp.id).run();
+  await expireUnreserved(db);
+  assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(exp.id).first()).state,"ready");
+  await db.prepare("UPDATE orders SET deadline=unixepoch() WHERE id=?").bind(exp.id).run();
   await user("/api/orders/reserve",{body:{id:String(exp.id),network:"BEP20"},status:409});
   await expireUnreserved(db);
   await expireUnreserved(db);
