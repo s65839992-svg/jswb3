@@ -1,7 +1,7 @@
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
 import { orderWhere } from "./filters.js";
 import { select } from "../listings/views.js";
-import { choices, labels } from "../listings/schema.js";
+import { kinds, choices, labels } from "../listings/schema.js";
 import { randomToken } from "../worker/auth/crypto.js";
 import { now, requireCondition, uid } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
@@ -170,25 +170,50 @@ export async function orderPage(context,id) {
   return page(["订单 #"+id,"Order #"+id],content);
 }
 
-export async function ledger({db,url}) {
-  const status = url.searchParams.get("status") || "";
-  const offset = Math.max(0,parseInt(url.searchParams.get("offset"),10)||0);
-  const {results} = await db.prepare(`
-    SELECT e.*,u.id AS buyer,u.username,u.email FROM chain_events e LEFT JOIN orders o ON o.id=e.order_id
-    LEFT JOIN users u ON u.id=o.buyer WHERE ?1='' OR e.status=?1
-    ORDER BY block_time DESC,tx,event_index LIMIT 51 OFFSET ?2
-  `).bind(status,offset).all();
-  const names = {credited:["已核销","Credited"],pending:["待确认","Pending"],late:["迟付","Late"],
+function correctionPanel(row) {
+  const fields=hidden("network",row.network)+hidden("tx",row.tx)+hidden("index",row.event_index);
+  if(row.approved) return line("申请人","Applicant",uid(row.applicant,"A")+" · "+stamp(row.requested))+line("核对依据","Verification",row.proof)+line("补单批准","Correction approved",stamp(row.approved)+" · "+uid(row.approver,"A"));
+  if(row.requested) return line("已申请补单","Requested",stamp(row.requested)+" · "+uid(row.applicant,"A")+" → #"+row.target)+
+    line("核对依据","Verification",row.proof)+(row.eligible?form("/api/admin/correction",fields+hidden("action","approve")+hidden("target",row.target)+
+      submit("批准核销并开始交付","Approve credit and start delivery"),"data-refresh"):words("已不符合补单条件","No longer eligible"));
+  if(!row.eligible) return "";
+  return form("/api/admin/correction",fields+hidden("action","request")+input("target",["目标订单号","Target order"],"number")+
+    input("proof",["付款人及凭证核对说明","Payer and proof verification"])+submit("申请补单","Request correction"),"data-refresh");
+}
+
+function transferAmount(row) {
+  if(row.decimals==null) return row.payable_amount?money(row.payable_amount)+" USDT":row.amount+" (raw)";
+  const digits=row.amount.padStart(row.decimals+1,"0");
+  return digits.slice(0,-row.decimals)+"."+digits.slice(-row.decimals).replace(/0+$/,"").padEnd(2,"0")+" USDT";
+}
+
+export async function ledger({db,url,manager}) {
+  const status=url.searchParams.get("status")||"";
+  const id=url.searchParams.get("id")||"";
+  const from=` FROM chain_events e LEFT JOIN orders o ON o.id=e.order_id
+    LEFT JOIN users u ON u.id=o.buyer LEFT JOIN payment_reviews r ON r.network=e.network AND r.tx=e.tx AND r.event_index=e.event_index
+    LEFT JOIN payment_corrections c ON c.network=e.network AND c.tx=e.tx AND c.event_index=e.event_index
+    WHERE (?1='' OR e.status=?1 OR (?1='requested' AND c.requested IS NOT NULL AND c.approved IS NULL) OR (?1='exception' AND e.status NOT IN ('credited','pending') AND r.reviewed IS NULL))
+    AND (?2='' OR e.rowid=?2)`;
+  const {total}=await db.prepare("SELECT count(*) total"+from).bind(status,id).first();
+  const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
+  const {results}=await db.prepare("SELECT e.*,e.rowid ref,r.reviewed,r.reviewer,r.note,c.target,c.approved,c.requested,c.applicant,c.approver,c.proof,EXISTS(SELECT 1 FROM correctable a WHERE a.network=e.network AND a.tx=e.tx AND a.event_index=e.event_index) eligible,o.payable_amount,u.id buyer,u.username,u.email"+from+
+    " ORDER BY e.block_time DESC,e.network,e.tx,e.event_index LIMIT 20 OFFSET ?3").bind(status,id,(n-1)*20).all();
+  const names={requested:["补单待批准","Awaiting approval"],exception:["待复核异常","Open exceptions"],credited:["已核销","Credited"],pending:["待确认","Pending"],late:["迟付","Late"],
     duplicate:["重复付款","Duplicate"],early:["提前付款","Early"],unassigned:["金额不符或归属不明","Unassigned or wrong amount"]};
-  const filters = '<form method="get">'+select("status",["核销状态","Status"],names,status,["全部","All"],false)+submit("查询","Filter")+'</form>';
-  const rows = results.slice(0,50).map(row=>"<article>"+words(...names[row.status])+
+  const filters='<form method="get">'+select("status",["核销状态","Status"],names,status,["全部","All"],false)+submit("查询","Filter")+'</form>';
+  const rows=results.map(row=>"<article>#"+row.ref+" · "+words(...names[row.status])+
     line("入账时间","Transfer time",stamp(row.block_time))+
     line("网络与交易","Network and transaction",row.network+" · "+row.tx+" #"+row.event_index)+
-    line("金额（代币最小单位）","Amount (token units)",row.amount)+
+    line("金额","Amount",transferAmount(row))+line("最小单位","Raw units",row.amount)+
     line("订单","Order",row.order_id??"—")+
-    (row.buyer?line("买家","Buyer",[uid(row.buyer),row.username,row.email].join(" · ")):"")+"</article>");
-  if (results.length>50) rows.push('<a href="?status='+encodeURIComponent(status)+'&amp;offset='+(offset+50)+'">'+words("下一页","Next")+"</a>");
-  return {...page(["链上入账","On-chain transfers"],filters+rows.join("")),admin:true};
+    line("买家","Buyer",row.buyer&&row.status==="credited"?[uid(row.buyer),row.username,row.email].join(" · "):"")+
+    (manager.owner?correctionPanel(row):"")+
+    (row.reviewed?line("已复核","Reviewed",[stamp(row.reviewed),uid(row.reviewer,"A"),row.note].join(" · ")):
+      manager.permissions.includes("payments.review")&&!["credited","pending"].includes(row.status)?
+        form("/api/admin/review",hidden("network",row.network)+hidden("tx",row.tx)+hidden("index",row.event_index)+
+        input("note",["复核说明","Review notes"])+submit("仅记录复核，不入账","Record review only, no credit"),"data-refresh"):"")+"</article>");
+  return {...page(["链上入账","On-chain transfers"],filters+(rows.join("")||words("暂无记录","No records"))+pager(url,n,total)),admin:true};
 }
 
 const decisions={refund:["全额退款","Full refund"],reject:["驳回","Rejected"],handled:["质保已处理","Warranty handled"]};
@@ -274,21 +299,22 @@ export async function casesPage({db,url}) {
   const status=url.searchParams.get("status")||"";
   const from=` FROM disputes c JOIN fulfillment o ON o.id=c.order_id
     JOIN users b ON b.id=o.buyer JOIN users s ON s.id=o.seller
-    WHERE (?1='' OR coalesce(c.decision,'pending')=?1)
+    WHERE (?1='' OR coalesce(c.decision,'pending')=?1) AND (?3='' OR c.id=?3)
     AND (?2='' OR instr(lower(b.email),lower(?2)) OR instr(lower(s.email),lower(?2))
       OR instr(lower(b.username),lower(?2)) OR instr(lower(s.username),lower(?2))
       OR upper(?2) IN (printf('U%05d',b.id),printf('U%05d',s.id),cast(b.id as text),cast(s.id as text)))`;
-  const {total}=await db.prepare("SELECT count(*) total"+from).bind(status,search).first();
+  const {total}=await db.prepare("SELECT count(*) total"+from).bind(status,search,url.searchParams.get("id")||"").first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
   const {results}=await db.prepare(`SELECT c.*,o.proof,o.due,o.submitted,o.review_until,o.payable_amount,
     o.buyer,o.seller,b.username bn,b.email be,s.username sn,s.email se,
     (SELECT group_concat(slot) FROM evidence WHERE case_id=c.id AND part=0) slots`+
-    from+" ORDER BY c.opened DESC,c.id DESC LIMIT 20 OFFSET ?3").bind(status,search,(n-1)*20).all();
+    from+" ORDER BY c.opened DESC,c.id DESC LIMIT 20 OFFSET ?4").bind(status,search,url.searchParams.get("id")||"",(n-1)*20).all();
   const filters='<form method="get">'+input("q",["UID、用户名或邮箱","UID, name or email"],"text",{optional:true,value:search})+
     select("status",["状态","Status"],{pending:["待裁决","Pending"],...decisions},status,["全部","All"],false)+submit("查询","Search")+"</form>";
   const rows=results.map(c=>{
     const actions=c.phase==="warranty"?{handled:decisions.handled}:{refund:decisions.refund,reject:["驳回申请","Reject"]};
-    return "<article><h2>"+words("订单","Order")+" #"+c.order_id+"</h2>"+caseStatus(c)+
+    return '<article><h2><a href="?id='+c.id+'">'+words("仲裁","Case")+" #"+c.id+'</a> · '+words("订单","Order")+" #"+c.order_id+"</h2>"+caseStatus(c)+
+      (c.phase==="warranty"?words("质保投诉不赔付，不改变原结算。","Warranty complaints do not change settlement or issue compensation."):"")+
       line("买家","Buyer",[uid(c.buyer),c.bn,c.be,c.buyer_contact].join(" · "))+
       line("商家","Merchant",[uid(c.seller),c.sn,c.se,c.seller_contact].join(" · "))+
       line("实付","Paid",money(c.payable_amount)+" USDT")+
@@ -299,7 +325,45 @@ export async function casesPage({db,url}) {
       (c.decision?"":form("/api/admin/decide",hidden("id",c.id)+select("decision",["裁决","Decision"],actions,"")+
         input("note",["说明","Explanation"])+submit("提交裁决","Resolve"),"data-release"))+"</article>";
   });
-  return {...page(["退款与投诉","Refunds and complaints"],filters+rows.join("")+pager(url,n,total)),admin:true};
+  return {...page(["退款与投诉","Refunds and complaints"],filters+(rows.join("")||words("暂无记录","No records"))+pager(url,n,total)),admin:true};
 }
 
 export {money,stamp,pager,pageNumber};
+
+export async function adminOrders({db,url},manager) {
+  const types={...kinds,escrow:["独立担保","Escrow"]};
+  const statuses={...states,review:["待验收或结算","Acceptance"],hold:["争议中","Disputed"],...resolution};
+  const [id,q,status,kind]=["id","q","status","kind"].map(k=>(url.searchParams.get(k)||"").trim().slice(0,120));
+  const args=[id,q,status,kind];
+  const from=` FROM (SELECT f.*,CASE WHEN invitation_id IS NOT NULL THEN 'escrow' ELSE json_extract(terms,'$.kind') END category,
+    CASE WHEN hold IS NOT NULL THEN 'hold' WHEN result IS NOT NULL THEN result WHEN submitted IS NOT NULL THEN 'review' ELSE state END stage
+    FROM fulfillment f) o JOIN users b ON b.id=o.buyer JOIN users s ON s.id=o.seller
+    WHERE (?1='' OR o.id=?1) AND (?2='' OR instr(lower(b.username),lower(?2)) OR instr(lower(s.username),lower(?2))
+    OR instr(lower(b.email),lower(?2)) OR instr(lower(s.email),lower(?2)) OR upper(?2) IN (printf('U%05d',b.id),printf('U%05d',s.id),cast(b.id as text),cast(s.id as text)))
+    AND (?3='' OR stage=?3) AND (?4='' OR category=?4)`;
+  const {total}=await db.prepare("SELECT count(*) total"+from).bind(...args).first();
+  const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
+  const {results}=await db.prepare(`SELECT o.*,b.username bn,s.username sn,b.email be,s.email se,
+    (SELECT tx FROM chain_events WHERE order_id=o.id AND status='credited') hash`+from+
+    " ORDER BY o.created_at DESC,o.id DESC LIMIT 20 OFFSET ?5").bind(...args,(n-1)*20).all();
+  let html='<form method="get">'+input("id",["订单编号","Order ID"],"search",{optional:true,value:id})+
+    input("q",["UID、用户名或邮箱","UID, name or email"],"search",{optional:true,value:q})+
+    select("kind",["类型","Type"],types,kind,["全部","All"],false)+select("status",["状态","Status"],statuses,status,["全部","All"],false)+submit("查询","Search")+"</form>";
+  for(const o of results) {
+    html+='<article><h2><a href="?id='+o.id+'">#'+o.id+' · '+words(...types[o.category])+'</a> · '+words(...statuses[o.stage])+'</h2>'+
+      line("创建","Created",stamp(o.created_at))+line("买家","Buyer",[uid(o.buyer),o.bn,o.be].join(" · "))+
+      line("商家","Merchant",[uid(o.seller),o.sn,o.se].join(" · "))+line("本金 / 费用","Principal / fee",money(o.principal)+" / "+money(o.fee)+" USDT");
+    if(id){
+      html+=line("交易","Transaction",JSON.parse(o.terms).title||"—")+line("应付","Due",money(o.payable_amount??o.original_amount)+" USDT")+
+        line("付款","Payment",[o.network,o.hash].filter(Boolean).join(" · ")||"—");
+      for(const [field,zh,en] of [["deadline","付款截止","Payment deadline"],["paid_at","核销","Credited"],["due","交付截止","Delivery due"],["submitted","交付","Delivered"],["review_until","验收截止","Review deadline"],["posted","结算","Settled"]])
+        if(o[field]) html+=line(zh,en,stamp(o[field]));
+      if(o.proof) html+=line("完工凭证","Proof",o.proof);
+      const cases=await db.prepare("SELECT * FROM disputes WHERE order_id=? ORDER BY opened DESC,id DESC").bind(o.id).all();
+      for(const c of cases.results) html+="<section>"+caseStatus(c)+(manager.permissions.includes("disputes.manage")?
+        '<a href="/admin/disputes?id='+c.id+'">'+words("查看仲裁","View case")+'</a>':"")+"</section>";
+    }
+    html+="</article>";
+  }
+  return {...page(["交易订单","Orders"],html+(total?"":words("暂无记录","No records"))+pager(url,n,total)),admin:true};
+}

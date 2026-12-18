@@ -88,7 +88,7 @@ function paging(scope, list) {
       const number = list.page + offset;
       if (number < 1 || number > list.totalPages) return "";
       const params = new URLSearchParams({ page: String(number) });
-      for (const name of ["q","kind","status","platform"]) if (list[name]) params.set(name,list[name]);
+      for (const name of ["number","q","kind","status","platform"]) if (list[name]) params.set(name,list[name]);
       return `<a href="${routeFor(scope)}?${escape(params.toString())}">${words(...label)}</a>`;
     }).join("")}</nav>`;
 }
@@ -127,6 +127,7 @@ export function listingIndex(scope, list) {
   }
   const queryLabel = scope === "admin" ? ["搜索发布者 UID、用户名或邮箱","Search publisher UID, name or email"] : ["搜索编号或标题","Search number or title"];
   const filters = `<form ${scope==="mine" ? 'class="filters"' : ""} method="get" action="${routeFor(scope)}">
+    ${scope==="admin"?input("number",["发布编号","Listing ID"],"search",{optional:true,value:list.number}):""}
     ${input("q",queryLabel,"search",{ optional:true,value:list.q })}
     ${select("kind",["发布类型","Listing type"],types,list.kind,["全部类型","All types"],false)}
     ${select("status",["状态","Status"],statuses,list.status,["全部状态","All statuses"],false)}
@@ -135,7 +136,7 @@ export function listingIndex(scope, list) {
     const link = scope === "admin" && row.status !== "open" ? escape(row.title) : `<a href="/listings/${row.id}">${escape(row.title)}</a>`;
     const owner = scope === "admin" ? `<p>${escape(row.ownerUid)} · ${escape(row.owner_name || "—")} · ${escape(row.owner_email)}</p>` : "";
     return `<article><h2>${link}</h2><p>${escape(row.number)} · ${words(...kinds[row.kind])} · ${words(...statuses[row.status])}
-      · ${new Date(row.created_at*1000).toISOString().slice(0,16).replace("T"," ")} UTC</p>${owner}${actions(scope,row)}</article>`;
+      · ${new Date(row.created_at*1000).toISOString().slice(0,16).replace("T"," ")} UTC</p>${owner}${scope==="admin"?'<details><summary>'+words("详情","Details")+'</summary><dl>'+listingFields(row.kind,JSON.parse(row.details))+'</dl></details>':""}${actions(scope,row)}</article>`;
   }).join("");
   return page(scope,`${scope === "mine" ? '<p><a href="/publish">' + words("前往发布中心","Open publish center") + "</a></p>" : ""}
     ${filters}<section class="records">${records || "<p>" + words("暂无发布记录","No listings") + "</p>"}</section>${paging(scope,list)}`);
@@ -149,6 +150,8 @@ function contactRow(channel, contact) {
 }
 
 function supportRows(value) {
+  if(Array.isArray(value)) return value.map((group,i)=>"<h3>"+words("平台客服","Support")+" "+(i+1)+"</h3>"+
+    Object.entries(group).filter(([,v])=>v).map(([key,v])=>contactRow(key,v)).join("")).join("");
   let contacts;
   try {
     contacts = JSON.parse(value ?? "[]");
@@ -161,6 +164,15 @@ function supportRows(value) {
     .map(item => contactRow(item.channel,item.value)).join("");
 }
 
+function listingFields(kind,details) {
+  return fields(kind).filter(name => Object.hasOwn(details,name)).map(name => {
+    const value = details[name];
+    const options = choices(kind,name);
+    const entries = Array.isArray(value) ? value : [value];
+    return `<dt>${words(...labels[name])}</dt><dd>${entries.map(entry => options ? words(...options[entry]) : escape(entry)).join(" · ") || "—"}</dd>`;
+  }).join("");
+}
+
 export function detailPage(item, support, control, owner) {
   const buying = isBuyer(item.kind);
   const scope = buying ? "demand" : "market";
@@ -168,12 +180,7 @@ export function detailPage(item, support, control, owner) {
   const note = item.details.note ? '<p class="description">' + escape(item.details.note) + "</p>" : "";
   const { kind } = item;
   const role = item.role === "buyer" ? ["买家","Buyer"] : ["商家","Seller"];
-  const details = fields(kind).filter(name => Object.hasOwn(item.details,name)).map(name => {
-    const value = item.details[name];
-    const options = choices(kind,name);
-    const entries = Array.isArray(value) ? value : [value];
-    return `<dt>${words(...labels[name])}</dt><dd>${entries.map(entry => options ? words(...options[entry]) : escape(entry)).join(" · ") || "—"}</dd>`;
-  }).join("");
+  const details=listingFields(kind,item.details);
   return {
     title: [item.title,item.title], heading: [item.title,item.title],
     content: `<a href="${routeFor(scope)}">← ${words(...titles[scope])}</a>

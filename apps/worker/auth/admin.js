@@ -7,7 +7,7 @@ import {
 } from "./http.js";
 import { userView } from "./users.js";
 
-const permissions = ["users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
+const permissions = ["orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();
@@ -99,8 +99,8 @@ export async function enrollFinish(context, body) {
   const target = pending.username;
   const operations = [
     db.prepare(`
-      INSERT INTO admins(username, password_hash, totp_ciphertext, last_totp_step, role_id)
-      SELECT username, password_hash, totp_ciphertext, ?, role_id FROM admin_enrollments
+      INSERT INTO admins(username, password_hash, totp_ciphertext, last_totp_step, role_id, created_at)
+      SELECT username, password_hash, totp_ciphertext, ?, role_id, unixepoch() FROM admin_enrollments
       WHERE digest = ? AND expires_at > ? AND (creator IS NOT NULL OR NOT EXISTS (SELECT 1 FROM admins))
       ON CONFLICT(username) DO NOTHING
     `).bind(step, key, now()),
@@ -128,7 +128,8 @@ export async function listUsers(context) {
   await requireAdmin(context, "users.read");
   const query = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   const pattern = "%" + query.replace(/[\\%_]/g, "\\$&") + "%";
-  const filter = "WHERE printf('U%05d', id) LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR account_label LIKE ? ESCAPE '\\'";
+  const status=url.searchParams.get("status");
+  const filter = "WHERE "+(status==="active"?"frozen=0 AND ":status==="inactive"?"frozen=1 AND ":"")+"(printf('U%05d', id) LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR account_label LIKE ? ESCAPE '\\')";
   const args = [pattern, pattern, pattern, pattern];
   const { total } = await db.prepare("SELECT count(*) AS total FROM users " + filter).bind(...args).first();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -165,11 +166,13 @@ export async function updateUser(context, body) {
 export async function listAudit(context) {
   const { db, url } = context;
   await requireAdmin(context, "audit.read");
-  const { total } = await db.prepare("SELECT count(*) AS total FROM admin_audit").first();
+  const q=(url.searchParams.get("q")||"").trim().slice(0,120);
+  const filter=" WHERE instr(lower(action||' '||target||' '||admin_username||' '||id||' '||printf('A%05d',admin_id)),lower(?))";
+  const { total } = await db.prepare("SELECT count(*) AS total FROM admin_audit"+filter).bind(q).first();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pageParams(url), totalPages);
-  const { results } = await db.prepare("SELECT * FROM admin_audit ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?")
-    .bind(pageSize, (page - 1) * pageSize).all();
+  const { results } = await db.prepare("SELECT * FROM admin_audit"+filter+" ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?")
+    .bind(q,pageSize, (page - 1) * pageSize).all();
   return json({ records: results.map(row => ({ ...row, adminUid: uid(row.admin_id, "A") })), page, totalPages });
 }
 
@@ -179,11 +182,15 @@ export async function listAccess(context) {
   const kind = url.searchParams.get("kind") === "roles" ? "roles" : "admins";
   const table = kind === "roles" ? "admin_roles" : "admins";
   const fields = kind === "roles" ? "id, name, permissions" : "id, username, enabled, role_id";
-  const { total } = await db.prepare("SELECT count(*) AS total FROM " + table).first();
+  const q=(url.searchParams.get("q")||"").trim().slice(0,120);
+  const status=url.searchParams.get("status");
+  const filter=kind==="roles"?" WHERE instr(lower(id||' '||name||' '||permissions),lower(?))":
+    " WHERE instr(lower(printf('A%05d',id)||' '||username||' '||role_id),lower(?))"+(status==="active"?" AND enabled=1":status==="inactive"?" AND enabled=0":"");
+  const { total } = await db.prepare("SELECT count(*) AS total FROM " + table+filter).bind(q).first();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pageParams(url), totalPages);
-  const { results } = await db.prepare(`SELECT ${fields} FROM ${table} ORDER BY id DESC LIMIT ? OFFSET ?`)
-    .bind(pageSize, (page - 1) * pageSize).all();
+  const { results } = await db.prepare(`SELECT ${fields},created_at FROM ${table}${filter} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`)
+    .bind(q,pageSize, (page - 1) * pageSize).all();
   return json({ records: results, page, totalPages });
 }
 
@@ -193,13 +200,14 @@ export async function saveRole(context, body) {
   const name = clean(body.name, 60);
   requireCondition(name && Array.isArray(body.permissions) && body.permissions.length <= permissions.length &&
     body.permissions.every(permission => permissions.includes(permission)), 400, "invalid");
+  requireCondition(!body.permissions.includes("payments.review") || body.permissions.includes("payments.read"),400,"invalid");
   requireCondition(!body.permissions.includes("users.write") || body.permissions.includes("users.read"), 400, "invalid");
   requireCondition(!body.permissions.some(p=>p.startsWith("withdrawals.")) || body.permissions.includes("finance.read"),400,"invalid");
   const data = JSON.stringify([...new Set(body.permissions)]);
   const id = body.id;
   requireCondition(id == null || (Number.isSafeInteger(id) && id > 1), 400, "invalid");
   const mutation = id == null
-    ? db.prepare("INSERT INTO admin_roles(name, permissions) VALUES (?, ?) ON CONFLICT(name) DO NOTHING").bind(name, data)
+    ? db.prepare("INSERT INTO admin_roles(name, permissions,created_at) VALUES (?, ?,unixepoch()) ON CONFLICT(name) DO NOTHING").bind(name, data)
     : db.prepare("UPDATE admin_roles SET name = ?, permissions = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM admin_roles WHERE name = ? AND id <> ?)")
       .bind(name, data, id, name, id);
   const [result] = await db.batch([mutation, db.prepare(`

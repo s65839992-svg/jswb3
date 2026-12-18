@@ -3,9 +3,9 @@ import { styles } from "./styles.js";
 import { escape, words } from "./markup.js";
 export * from "./markup.js";
 
-export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, sitemap }) {
+export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, sitemap, links, sidebar, toolbar }) {
   const english = locale === "en";
-  const site = admin ? null : shell(path, signedIn, english);
+  const site = admin ? null : shell(path, signedIn, english, links);
   const nav = '<a href="/admin/">' + words("管理工作台", "Admin workspace") + "</a>";
   if (sitemap) content = site.map;
   const headingText = words(...heading);
@@ -54,12 +54,29 @@ export function layout({ title, heading, locale, content, admin = false, path, s
   dt { font-weight: 600; }
   dd { margin: 0; overflow-wrap: anywhere; }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-${admin ? "" : styles}
+${admin ? `
+body{margin:0;background:#f6f8f5;color:#142f26}
+header{flex-wrap:wrap;gap:10px;padding:15px 0}
+header form{margin:0}header>*{min-width:0;overflow-wrap:anywhere}
+main,header{width:min(94%,1120px)}main{background:none;border:0;padding:0}
+a{color:#12523d}button{background:#143e30;border-radius:8px}
+input,select,textarea,button{max-width:100%;min-width:0}
+section,article,.metric{padding:18px;border:1px solid #dae4dc;background:white;border-radius:14px;margin:12px 0}
+.rail{display:flex;overflow:auto;background:#12372b;padding:10px;gap:4px}
+.rail strong,.rail a{color:white;flex:none;padding:11px;text-decoration:none;border-radius:8px}
+.rail a[aria-current],.rail a:hover{background:#e0ff8c;color:#12372b}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}
+.metric,.task{display:block;text-decoration:none}.metric b{display:block;font-size:2rem}
+@media(min-width:1000px){.desk{display:grid;grid-template-columns:1.65fr 1fr;align-items:start;gap:18px}}
+.task{padding:16px 0;border-bottom:1px solid #e3ebe6}
+@media(min-width:850px){body:has(.rail){padding-left:212px}.rail{position:fixed;inset:0 auto 0 0;width:212px;flex-direction:column}}
+@media(max-width:500px){section,article{padding:10px}dl{grid-template-columns:1fr}.metrics{gap:4px}.metric{margin:0;padding:10px;display:flex;align-items:center;justify-content:space-between}.metric b{font-size:1.3rem}}
+` : styles}
 </style>
 <script src="/assets/account.js" defer></script>
 </head>
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
-${admin ? `<header><strong>JSwb3</strong><nav aria-label="JSwb3">${translate(nav)}</nav>
+${admin ? `${translate(sidebar||"")}<header>${translate(toolbar||nav)}<a href="/">${translate(words("返回前台","Back to site"))}</a>
 <button type="button" id="language" lang="${english ? "zh-CN" : "en"}">${english ? "简体中文" : "English"}</button></header>` : translate(site.header)}
 <main${home ? ' class="home"' : ""}>${home ? "" : "<h1>" + translate(headingText) + "</h1>"}${translateOptions(translate(content))}</main>
 ${admin ? "" : translate(site.footer)}
