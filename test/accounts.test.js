@@ -257,6 +257,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await oauth("/api/matches/quote", { body: { id: 1, price: 21 }, status: 409 });
   await user("/api/matches/quote", { body: { id: 1, price: 21 } });
   await user("/api/matches/quote", { body: { id: 1, price: 22 } });
+  assert.match(await (await user("/my/orders?role=buyer&status=confirm&q=1")).text(),/22 USDT/);
+  assert.doesNotMatch(await (await user("/my/orders?role=seller&status=confirm")).text(),/22 USDT/);
+  assert.match(await (await oauth("/my/orders?match=1&lang=en")).text(),/Trade overview/);
+  await user("/my/orders?match=99999",{status:404});
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 1 }, status: 409 });
   await user("/api/matches/confirm", { body: { id: 1, revision: 2 }, status: 409 });
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 2 } });
@@ -446,6 +450,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user(delivered,{body:delivery(sale.id),status:409});
   await user(confirm,{body:{id:String(sale.id)},status:409});
   assert.match(await (await oauth("/orders/"+sale.id)).text(),/test &lt;proof&gt;/);
+  assert.match(await (await user("/orders/"+sale.id)).text(),/data-payment-until="/);
+  assert.match(await (await oauth("/orders/"+sale.id)).text(),/class="previews"/);
   await oauth(confirm,{body:{id:String(sale.id)}});
   await oauth(confirm,{body:{id:String(sale.id)},status:409});
   const saleCredit=await settlement(sale.id);
@@ -465,6 +471,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user(upload,{body:bytes});
   await user(dispute,{body:{...requestCase(escrow.id),batch,count:1}});
   await user(confirm,{body:{id:String(escrow.id)},status:409});
+  assert.doesNotMatch(await (await user("/orders/"+escrow.id)).text(),/data-payment-until="/);
+  assert.match(await (await user("/my/orders?status=cases")).text(),/test &lt;terms&gt;/);
   await viewer("/admin/disputes",{status:403});
   await viewer("/admin/evidence/1/0",{status:403});
   assert.equal((await (await owner("/admin/evidence/1/0")).arrayBuffer()).byteLength,bytes.length);
@@ -603,6 +611,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal((await last()).status,"paid");
     assert.equal((await funds()).reserved,0);
   }
+  assert.match(await (await user("/my/balance?status=paid")).text(),/链上确认到账/);
   assert.equal((await funds()).withdrawn,5020000);
   assert.equal((await funds()).fees,5000000);
   assert.equal((await funds()).available,before7.available-5020000);
@@ -631,6 +640,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await funds()).reserved,2510000);
   await process7("resolve",{note:"verified failed transfer",final:"yes"});
   assert.equal((await funds()).reserved,0);
+  assert.match(await (await user("/my/balance?status=paid")).text(),/链上确认到账/);
   assert.equal((await funds()).withdrawn,5020000);
   assert.equal((await db.prepare("SELECT count(*) n FROM withdrawal_events WHERE status='paid' AND actor IS NULL").first()).n,2);
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='withdraw_paid'").first()).n,2);
@@ -639,7 +649,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await oauth("/api/matches/confirm",{body:{id:3,revision:1}});
   const exp = await db.prepare("SELECT * FROM orders WHERE match_id=3").first();
   assert.equal(exp.deadline,exp.created_at+2700);
-  assert.match(await (await user("/orders/"+exp.id)).text(),/data-payment-until/);
+  assert.match(await (await user("/orders/"+exp.id)).text(),/data-payment-until="/);
   await db.prepare("UPDATE orders SET deadline=unixepoch()-1 WHERE id=?").bind(exp.id).run();
   await user("/api/orders/reserve",{body:{id:String(exp.id),network:"BEP20"},status:409});
   await expireUnreserved(db);
