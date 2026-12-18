@@ -4,7 +4,7 @@
 
 第 10 批复核的 [PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit) 的 DOCX MD5 为 `4a25bce8736fdb2e6fbe44508cc11cc2`。后续先核对 [Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA)。[原型和差异](DESIGN_AUDIT.md) 与 [开发约定](../AGENTS.md) 分别记录界面和执行规则。
 
-[第 13 批回归](batch-13-regression.md) 从 127d432 开始。dd3a7de 修复截图重复上传，[预发构建、部署和验证](https://github.com/s65839992-svg/jswb3/actions/runs/50258562060)通过。跨期争议、五类交易和补单为本地模拟，预发本轮只验游客。审核与出款角色已登录核对，独立提现实测按用户要求跳过。
+[第 13 批回归](batch-13-regression.md) 从 127d432 开始。dd3a7de 修复截图重复上传，[预发构建、部署和验证](https://github.com/s65839992-svg/jswb3/actions/runs/50258562060)通过。跨期争议、五类交易和补单为本地模拟，预发另验双账号订单 #9 带图投诉 #5、全额退款与双方流水。审核与出款角色已登录核对，独立提现实测按用户要求跳过。
 
 ## 已合并的成果
 
