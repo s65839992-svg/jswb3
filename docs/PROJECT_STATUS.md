@@ -1,6 +1,8 @@
 # JSwb3 项目进度
 
-第 1～12 批已合并。第 12 批 [管理后台](batch-12-staging.md) 应用 8bffbc0 位于 [PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，已合并于 127d432。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[预发 b74470e](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 已通过，[PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 已合并。Google OAuth 挂起，仅预发。
+第 1～13 批已合并。[PR #14](https://github.com/s65839992-svg/jswb3/pull/14) 合并于 df3c734。当前为[第 14 批截图重传和权限验收](batch-14-staging.md)，应用 b4f13bc，待评审。只读身份本轮按用户选择保留本地证据。
+
+以下是历史批次记录。第 12 批 [管理后台](batch-12-staging.md) 应用 8bffbc0 位于 [PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，已合并于 127d432。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[预发 b74470e](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 已通过，[PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 已合并。Google OAuth 挂起，仅预发。
 
 第 10 批复核的 [PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit) 的 DOCX MD5 为 `4a25bce8736fdb2e6fbe44508cc11cc2`。后续先核对 [Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA)。[原型和差异](DESIGN_AUDIT.md) 与 [开发约定](../AGENTS.md) 分别记录界面和执行规则。
 
