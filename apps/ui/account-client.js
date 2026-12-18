@@ -20,6 +20,7 @@ const messages = {
   email_already_bound: ["该账号已有验证邮箱。", "This account already has a verified email."],
   rate: ["操作过于频繁，请稍后再试。", "Too many attempts. Try again later."],
   forbidden: ["当前账号没有这项权限。", "Your account does not have permission."],
+  evidence_conflict: ["该位置已有截图，原图已保留。本次未提交申请，请核对截图后重新提交。", "A screenshot already occupies this slot. The original was kept. This attempt stopped before submission. Check your files and retry."],
   conflict: ["资料已变化或编号已占用，请刷新重试。", "The record changed or is already in use. Refresh and retry."],
   login_required: ["请先登录。", "Sign in to continue."],
   admin_login: ["请重新登录后台。", "Sign in to the admin area again."],
@@ -144,7 +145,10 @@ document.addEventListener("submit", async event => {
       for (let slot=0;slot<pictures.length;slot++) {
         const query=new URLSearchParams({id:body.id,batch:body.batch,slot});
         const response=await fetch("/api/orders/evidence?"+query,{method:"POST",body:pictures[slot]});
-        if (!response.ok) throw new Error((await response.json()).error);
+        if (!response.ok) {
+          const {error}=await response.json();
+          throw new Error(response.status===409 && error==="conflict" ? "evidence_conflict" : error);
+        }
       }
     }
     const result = await api(form.dataset.api, body);
