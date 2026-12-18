@@ -30,8 +30,8 @@ export function adminLoginPage(bootstrap) {
 function listing(kind, title, search = true) {
   const searchForm = search
     ? '<form data-search><label>' + words("关键词或编号", "Keyword or ID") +
-      '<input name="q"></label>' +
-      (["users","admins"].includes(kind)?'<select name="status"><option value="">'+words("全部","All")+'</option><option value="active">'+words("正常","Active")+'</option><option value="inactive">'+words("停用或冻结","Disabled or frozen")+'</option></select>':"") + submit("搜索", "Search") + "</form>"
+      '<input type="search" name="q"></label>' +
+      (["users","admins"].includes(kind)?'<select aria-label="状态 / Status" name="status"><option value="">'+words("全部","All")+'</option><option value="active">'+words("正常","Active")+'</option><option value="inactive">'+words("停用或冻结","Disabled or frozen")+'</option></select>':"") + submit("搜索", "Search") + "</form>"
     : "";
   return `<section data-list="${kind}"><h2>${words(...title)}</h2>${searchForm}
     <div class="records" data-records></div><p data-pagination></p>
@@ -47,9 +47,9 @@ export function adminPage(admin,key) {
   const users = admin.permissions.includes("users.read") ? listing("users", ["用户与商家", "Users and merchants"], true) : "";
   const audit = admin.permissions.includes("audit.read") ? listing("audit", ["操作记录", "Audit log"]) : "";
   const admins = listing("admins", ["管理员", "Administrators"]) +
-    `<section><h2>${words("新增管理员", "Add administrator")}</h2>
+    `<section id="create"><h2>${words("新增管理员", "Add administrator")}</h2>
       ${enrollment("/api/admin/enroll/start", input("roleId", ["角色编号", "Role ID"], "number"))}</section>`;
-  const roles=listing("roles",["角色","Roles"])+`<section><h2>${words("新增或编辑角色", "Create or edit a role")}</h2>
+  const roles=listing("roles",["角色","Roles"])+`<section id="create"><h2>${words("新增或编辑角色", "Create or edit a role")}</h2>
       ${form("/api/admin/role", input("id", ["现有角色编号（新增时留空）", "Existing role ID (empty for new roles)"], "number", { optional: true }) +
         input("name", ["角色名称", "Role name"]) +
         permissionCheckbox("orders.read",["查看交易","View orders"]) +
@@ -68,7 +68,7 @@ export function adminPage(admin,key) {
     admin: true,
     title: ["JSwb3 管理后台", "JSwb3 Admin"],
     heading: ["管理工作台", "Admin workspace"],
-    content: `${({users,audit,admins,roles})[key]}
+    content: `${["admins","roles"].includes(key)?'<a class="add" href="#create">+ '+words("新增","Add")+'</a>':""}${({users,audit,admins,roles})[key]}
       <div id="admin-permissions" data-can-edit="${admin.permissions.includes("users.write")}" data-owner="${admin.owner}" hidden></div>`,
   };
 }

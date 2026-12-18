@@ -1,3 +1,4 @@
+import { adminStyles } from "./workspace-styles.js";
 import { shell } from "./shell.js";
 import { styles } from "./styles.js";
 import { escape, words } from "./markup.js";
@@ -71,6 +72,7 @@ section,article,.metric{padding:18px;border:1px solid #dae4dc;background:white;b
 .task{padding:16px 0;border-bottom:1px solid #e3ebe6}
 @media(min-width:850px){body:has(.rail){padding-left:212px}.rail{position:fixed;inset:0 auto 0 0;width:212px;flex-direction:column}}
 @media(max-width:500px){section,article{padding:10px}dl{grid-template-columns:1fr}.metrics{gap:4px}.metric{margin:0;padding:10px;display:flex;align-items:center;justify-content:space-between}.metric b{font-size:1.3rem}}
+${adminStyles}
 ` : styles}
 </style>
 <script src="/assets/account.js" defer></script>

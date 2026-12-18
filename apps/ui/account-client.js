@@ -276,10 +276,29 @@ function makeRecord(kind, item) {
   if(["admins","roles"].includes(kind)) article.append(copyFor(make("p"),"创建时间 · "+(item.created_at?formatTime(item.created_at):"—"),"Created · "+(item.created_at?formatTime(item.created_at):"—")));
   const detail=make("details"),summary=make("summary");
   summary.append(article.firstElementChild);
-  detail.append(summary,...article.childNodes);
-  article.append(detail);
+  const info=make("div");
+  info.className="record-summary";
+  for (const node of article.querySelectorAll(":scope > p")) info.append(node);
+  if (article.childElementCount) {
+    summary.append(copyFor(make("small")," 编辑"," Edit"));
+    detail.append(summary,...article.childNodes);
+    article.append(detail,info);
+  } else article.append(summary.firstElementChild,info);
   return article;
 }
+
+document.querySelector(".rail [aria-current]")?.scrollIntoView({block:"nearest",inline:"nearest"});
+document.querySelector(".add")?.addEventListener("click",()=>{
+  const role=document.querySelector('[data-api="/api/admin/role"]');
+  if(role) {
+    role.reset();
+    const output=role.querySelector("output");
+    output.replaceChildren();
+    delete output.dataset.zh;
+    delete output.dataset.en;
+    role.elements.name.focus();
+  }
+});
 
 const lists = new Map();
 for (const section of document.querySelectorAll("[data-list]")) {
@@ -437,7 +456,7 @@ if (personal) {
 }
 
 const filters = document.querySelector(".filters");
-if (filters) {
+if (filters && document.querySelector("#results")) {
   let timer, pending;
   function refresh(event) {
     if (event.isComposing) return;

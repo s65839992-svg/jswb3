@@ -184,14 +184,14 @@ export function detailPage(item, support, control, owner) {
   return {
     title: [item.title,item.title], heading: [item.title,item.title],
     content: `<a href="${routeFor(scope)}">← ${words(...titles[scope])}</a>
-      <p>${escape(item.number)} · ${words(...kinds[kind])} · ${words(...role)} · ${words(...statuses[item.status])}</p>
-      <div class="listing-detail"><div><p class="notice" role="note"><strong>${words("如果未经平台下单完成交易，私底下交易将失去所有售后保障和合法权益，所有风险由用户本身承担。",
+      <div class="between detail-meta"><span>${escape(item.number)} · ${words(...kinds[kind])} · ${words(...role)}</span><strong class="phase">${words(...statuses[item.status])}</strong></div>
+      <div class="listing-detail offer"><div><p class="notice" role="note"><strong>${words("如果未经平台下单完成交易，私底下交易将失去所有售后保障和合法权益，所有风险由用户本身承担。",
         "If you trade privately without placing an order through the platform, you lose platform after-sales protections and legal safeguards and assume the risks.")}</strong></p>
       <section><h2>${words("交易内容","Listing details")}</h2>${note}<dl>${details}
       <dt>${words("平台担保费","Escrow fee")}</dt><dd>${words("成交价的 10%","10% of the agreed price")}</dd></dl></section><section><h2>${words("交易对方联系方式","Listing contact")}</h2>${contactRow(item.channel,item.contact)}</section>
-      <section class="support"><h2>${words("平台客服","Platform support")}</h2>${supportRows(support) || "<p>" + words("暂未配置客服联系方式。","Support contact information is currently unavailable.") + "</p>"}</section></div>
+      <section class="support"><h2><small class="verified">${words("官方客服","Official")}</small> ${words("平台客服联系方式","Platform support")}</h2>${supportRows(support) || "<p>" + words("暂未配置客服联系方式。","Support contact information is currently unavailable.") + "</p>"}</section></div>
       <aside><h2>${buying ? words("参考预算","Indicative budget") : words("商品售价","Price")}</h2>
-      <strong>${escape(amount)}</strong> USDT
+      <strong>${escape(amount)}</strong><small>USDT</small>
       <p>${buying ? words("预算仅供参考，最终金额由双方协商。","Agree on the final price together.") :
         words("拍下后锁定商品，生成付款信息后请在 45 分钟内支付。","Matching locks the listing. Pay within 45 minutes of receiving payment instructions.")}</p>
       ${owner ? actions("mine",item) : control}</aside></div>`,

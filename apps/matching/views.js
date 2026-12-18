@@ -86,7 +86,7 @@ export function ordersPage(items, user, invitations, filters) {
   return {
     title: ["我的订单", "My orders"],
     heading: ["我的订单", "My orders"],
-    content: filters.form + '<section id="invites"><div class="between"><h2>'+words("担保邀请","Invitations")+'</h2><a href="/escrow">+ '+words("发起担保","New escrow")+'</a></div>'+ (invitations || words("暂无邀请","No invitations")) + '</section><section><h2>'+words("挂单交易","Marketplace trades")+'</h2>'+ (page.map(item => matchCard(item, user)).join("") ||
+    content: filters.form + '<section id="invites"><div class="between"><h2>'+words("担保邀请","Invitations")+'</h2><a href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a></div>'+ (invitations || words("暂无邀请","No invitations")) + '</section><section><h2>'+words("挂单交易","Marketplace trades")+'</h2>'+ (page.map(item => matchCard(item, user)).join("") ||
       "<p>" + words("暂无匹配记录。", "No matches yet.") + "</p>") + pagination + "</section>",
   };
 }

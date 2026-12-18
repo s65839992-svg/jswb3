@@ -122,6 +122,12 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/user/profile", { body: { username: "<account>", accountLabel: "market label" } });
   const profileHtml = await (await user("/my?lang=en")).text();
   assert.match(profileHtml, /My account/);
+  const counters=async client=>{
+    const html=await (await client("/my")).text();
+    return Object.fromEntries([...html.matchAll(/href="\/my\/(\w+)"><span[^>]*>[^<]*<\/span><b>(\d+\/\d+)<\/b>/g)].map(m=>[m[1],m[2]]));
+  };
+  assert.deepEqual(await counters(user),{listings:"0/0",balance:"0/0",orders:"0/0",invitations:"0/0",cases:"0/0"});
+  for(const path of ["/my/invitations","/my/cases","/escrow?new=1"]) await browser()(path,{status:303});
   assert.match(profileHtml, /&lt;account&gt;/);
   await user("/api/user/password", { body: { password } });
   await user("/api/user/password", { body: { password: replacement, current: randomToken() }, status: 401 });
@@ -175,7 +181,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const pending = await (await owner("/api/admin/enroll/start", { body: { ...viewerData, roleId } })).json();
   await owner("/api/admin/enroll/finish", { body: { code: await totp(pending.secret, currentStep) } });
   await viewer("/api/admin/login", { body: { ...viewerData, code: await totp(pending.secret, currentStep + 1) } });
-  for(const path of ["","users","admins","roles","audit","orders","settings","withdrawals","payments","listings","disputes"]) {
+  for(const path of ["","users","admins","roles","audit","orders","settings","words","withdrawals","payments","listings","disputes"]) {
     const html=await (await owner("/admin/"+path)).text();
     assert.match(html,/class="rail"/);
     if(path && path!=="users") await viewer("/admin/"+path,{status:403});
@@ -183,7 +189,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   for (const lang of ["zh","en"]) {
     const home=await (await viewer("/admin/?lang="+lang)).text();
     assert.match(home,/href="\/admin\/users/);
-    assert.doesNotMatch(home,/href="\/admin\/(orders|payments|disputes|settings|withdrawals|roles|admins|audit|listings)/);
+    assert.doesNotMatch(home,/href="\/admin\/(orders|payments|disputes|settings|words|withdrawals|roles|admins|audit|listings)/);
     await viewer("/admin/users?lang="+lang);
   }
   const support={kind:"support",action:"save",id:"0",qq:"",wechat:"",telegram:"",whatsapp:"",email:"test@example.com"};
@@ -245,6 +251,11 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner(settingsPath,{body:keyword});
   await owner(settingsPath,{body:{...keyword,id:5,word:"changedword"}});
   assert.match(await (await owner("/admin/settings?kind=word")).text(),/changedword/);
+  assert.match(await (await owner("/admin/words")).text(),/changedword/);
+  const configPage=await (await owner("/admin/settings")).text();
+  assert.match(configPage,/新增客服/);
+  assert.match(configPage,/新增链接/);
+  assert.doesNotMatch(configPage,/changedword/);
   await owner(settingsPath,{body:{...keyword,id:5,action:"delete"}});
   await owner(settingsPath,{body:{kind:"link",action:"save",id:1,name:"Test link",url:"https://example.org"}});
   assert.match(await (await anonymous("/")).text(),/Test link/);
@@ -289,6 +300,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/listings", { body: otherDemand, status: 201 });
   const { id: demandId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(demand.title).first();
   const { id: expiringId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(otherDemand.title).first();
+  assert.equal((await counters(user)).listings,"2/7");
+  assert.equal((await counters(oauth)).listings,"0/0");
   await anonymous("/my/orders", { status: 303 });
   await anonymous("/api/matches/start", { body: { id: demandId }, status: 401 });
   await user("/api/matches/start", { body: { id: demandId }, status: 409 });
@@ -340,6 +353,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await viewer("/admin/payments",{status:403});
   await owner("/admin/payments");
   assert.match(await (await user("/escrow")).text(),/担保交易/);
+  assert.match(await (await user("/escrow?new=1")).text(),/data-invite/);
   const invitation = {
     buyer:email, seller:google.email, role:"buyer", buyerContact:"buyer contact", sellerContact:"seller contact",
     amount:"500", kind:"app", platform:"apple", payer:"buyer", delivery:"3 days",
@@ -349,6 +363,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/accept",{body:{id:"1"},status:409});
   assert.match(await (await oauth("/my/orders")).text(),/test &lt;terms&gt;/);
+  assert.equal((await counters(user)).invitations,"1/1");
+  assert.match(await (await oauth("/my/invitations")).text(),/test &lt;terms&gt;/);
+  const beforeAccept=await counters(oauth);
   // Simulate an invitation near expiry. Acceptance starts a separate payment window.
   await db.prepare("UPDATE invitations SET created_at=unixepoch()-3540 WHERE id=1").run();
   await oauth("/api/orders/accept",{body:{id:"1"}});
@@ -358,6 +375,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const accepted=await db.prepare("SELECT created_at,accepted_at FROM invitations WHERE id=1").first();
   assert.equal(escrow.created_at,accepted.accepted_at);
   assert.ok(accepted.accepted_at-accepted.created_at>=3540 && accepted.accepted_at-accepted.created_at<3600);
+  const afterAccept=await counters(oauth);
+  assert.equal(afterAccept.invitations,"0/1");
+  assert.equal(afterAccept.orders,beforeAccept.orders.split("/").map(n=>Number(n)+1).join("/"));
   const escrowPage = await (await user("/orders/"+escrow.id)).text();
   assert.match(escrowPage,/seller contact/);
   assert.doesNotMatch(escrowPage,/buyer contact/);
@@ -549,6 +569,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(await (await user("/my/orders?status=cases")).text(),/test &lt;terms&gt;/);
   await viewer("/admin/disputes",{status:403});
   await viewer("/admin/evidence/1/0",{status:403});
+  assert.equal((await counters(user)).cases,"1/1");
+  assert.match(await (await oauth("/my/cases")).text(),/missing item/);
+  assert.match(await (await owner("/admin/disputes?q="+escrow.id)).text(),/missing item/);
   const dashboard=await (await owner("/admin/")).text();
   assert.match(dashboard,/class="task" href="\/admin\/disputes\?id=1"/);
   assert.match(await (await owner("/admin/disputes?id=1")).text(),/missing item/);
@@ -563,6 +586,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal(await settlement(escrow.id),null);
   await Promise.all([settleDue(db),owner(decide,{body:decision(1,"refund")})]);
   await owner(decide,{body:decision(1,"reject"),status:409});
+  assert.equal((await counters(user)).cases,"0/1");
   const refund=await settlement(escrow.id);
   assert.equal(refund.credit,(await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(escrow.id).first()).payable_amount);
   assert.equal(refund.beneficiary,escrow.buyer);
@@ -676,7 +700,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user(apply,{body:request7("999999"),status:409});
   await user(apply,{body:{...request7(),network:"TRC20"},status:400});
   const all=(before7.available/1e6).toFixed(6);
+  const priorBalanceCount=(await counters(user)).balance;
   const attempts=await Promise.allSettled([user(apply,{body:request7(all)}),user(apply,{body:request7(all)})]);
+  assert.equal((await counters(user)).balance,priorBalanceCount.split("/").map(n=>Number(n)+1).join("/"));
   assert.equal(attempts.filter(r=>r.status==="fulfilled").length,1);
   assert.match(attempts.find(r=>r.status==="rejected").reason.message,/balance_low/);
   assert.equal((await funds()).available,0);
@@ -829,6 +855,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await owner(correction,{body:{...body,network:"TRC20"},status:409});
     assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first()).state,"pay");
   };
+  assert.match(await (await owner("/admin/payments?status=exception&q="+tx)).text(),/申请补单/);
+  assert.doesNotMatch(await (await owner("/admin/payments?status=exception&q=not-a-test-transfer")).text(),/申请补单/);
   await rejectMismatch(request12);
   await owner(correction,{body:request12});
   await owner(correction,{body:request12,status:409});

@@ -137,4 +137,66 @@ main .btn.primary{background:var(--green);color:white;text-decoration:none;flex:
   .steps>span{flex:1 1 auto;padding:5px}
   .trade,#invites,#invites+section{padding:10px}
 }
+/* Listing details, escrow and personal activity */
+main:has(.shortcuts,.balances,.case-list,[data-invite]){background:none;border:0;padding:0}
+.detail-meta{margin:16px 0;color:var(--muted);gap:10px}
+.detail-meta .phase,.verified{background:var(--mint);color:var(--green)}
+.verified{display:inline-block;border-radius:6px;padding:4px 8px;font-size:12px;vertical-align:middle}
+.offer,.escrow{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.offer :is(section,aside),.escrow :is(section,aside){padding:17px;border-radius:13px}
+.offer aside strong{color:var(--green);font-variant-numeric:tabular-nums}
+.offer aside small,.shortcuts~.between small,.offer aside p{color:var(--muted)}
+.offer aside :is(button,a){width:100%;text-align:center}
+.offer .support{background:white}
+.offer .support p,.offer section:has([data-copy]) p{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.offer [data-copy]{padding:5px 10px;background:white;color:var(--green);border:1px solid var(--line)}
+.offer output:empty,.escrow output:empty,.shortcuts~.grid output:empty{display:none}
+.escrow #invites{margin-top:0}
+[data-invite]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:clamp(14px,3vw,28px);background:white;border:1px solid var(--line);border-radius:13px;margin-top:16px}
+[data-invite] :is(input:not([type=checkbox]),select,textarea){width:100%;max-width:none;margin-top:5px}
+[data-invite] :is(.wide,p,button,output){grid-column:1/-1}
+[data-invite] textarea{display:block;resize:vertical;font:inherit;padding:12px;border:1px solid var(--line);border-radius:9px}
+[data-invite] input:read-only{background:var(--paper)}
+[data-invite] p{padding:14px;border-radius:10px;background:var(--amber);margin:0}
+.shortcuts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:12px 0 32px}
+.shortcuts a{position:relative;background:white;border-radius:14px;color:var(--muted);font-size:14px;padding:18px;transition:background .15s}
+.shortcuts b{display:block;margin-top:14px;color:var(--green);font-size:clamp(23px,2.3vw,32px);font-variant-numeric:tabular-nums;line-height:1.2}
+.shortcuts a:after{content:"↗";position:absolute;bottom:17px;right:14px;color:var(--green)}
+main:has(.shortcuts)>.between:first-of-type{background:var(--green);color:white;border-radius:14px;padding:20px;margin-bottom:24px}
+main:has(.shortcuts)>.between:first-of-type strong{font-size:21px}
+main:has(.shortcuts) .between h2{margin:0}
+main:has(.shortcuts) .grid section{margin-top:12px}
+main:has(.shortcuts) .grid :is(input:not([type=checkbox]),button){width:100%;max-width:none}
+main:has(.balances) .balances{padding:0;border:none}
+.balances p:first-child,.balances p:first-child>span:first-child{background:var(--green);color:white}
+main:has(.balances)>article,.records>article,.case-list article,.trade{padding:17px;border:1px solid var(--line);border-radius:13px;background:white;margin:12px 0}
+main:has(.balances)>article p,.trade p,.records article p{margin:6px 0}
+main:has(.balances)>form[method=get]{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+main:has(.balances)>form label{margin:0}
+main:has(.balances)>p:has(a[href^="?view"]){display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+main:has(.balances)>p a[href^="?view"]{padding:9px 14px;background:var(--mint);border-radius:9px;text-decoration:none}
+main:has(.filters) :is(#invites,#invites+section){background:none;border:0;padding:0}
+main:has(.filters) .trade h2,.records h2,.case-list h2{font-size:18px;margin:0}
+main:has(.filters) .between{gap:10px}
+.records article form{margin-top:12px}
+.records article button{background:white;border:1px solid var(--line);color:var(--green)}
+@media(min-width:901px){
+ .offer aside,.escrow aside{position:sticky;top:20px}
+ .records article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 15px;align-items:center}
+ .records article form{grid-area:1/2/3/3;margin:0}
+ .records article p{grid-column:1}
+}
+@media(max-width:900px){
+ .offer,.escrow{grid-template-columns:minmax(0,1fr)}
+ .offer aside{position:static}
+ .shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:600px){
+ .shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .shortcuts a{padding:12px}
+ .shortcuts a:after{display:none}
+ [data-invite]{grid-template-columns:minmax(0,1fr)}
+ [data-invite] :is(input,textarea,select){font-size:16px}
+ .offer :is(section,aside),.escrow :is(section,aside),.trade{padding:13px}
+}
 `;

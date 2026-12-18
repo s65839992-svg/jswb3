@@ -53,14 +53,14 @@ async function history(context,admin,user) {
   const status=url.searchParams.get("status")||"";
   const filter=` FROM withdrawals w JOIN users u ON u.id=w.applicant
     WHERE (?1=0 OR w.applicant=?1) AND (?2='' OR w.status=?2 OR (?2='active' AND w.status NOT IN ('paid','released'))) AND (?4='' OR w.id=?4)
-    AND (?3='' OR instr(lower(u.email),lower(?3)) OR instr(lower(u.username),lower(?3))
+    AND (?3='' OR w.id=?3 OR instr(lower(u.email),lower(?3)) OR instr(lower(u.username),lower(?3))
       OR upper(?3)=printf('U%05d',u.id) OR ?3=cast(u.id as text))`;
   const args=[user?.id??0,status,search,admin?url.searchParams.get("id")||"":""];
   const {total}=await db.prepare("SELECT count(*) total"+filter).bind(...args).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/15)));
   const {results}=await db.prepare("SELECT w.*,u.username,u.email"+filter+
     " ORDER BY w.created DESC,w.id DESC LIMIT 15 OFFSET ?5").bind(...args,(n-1)*15).all();
-  let html='<form method="get">'+(admin?input("q",["申请人 UID、用户名或邮箱","Applicant UID, name or email"],"text",{optional:true,value:search}):"")+
+  let html='<form method="get">'+(admin?input("q",["申请号、UID、用户名或邮箱","Request, UID, name or email"],"text",{optional:true,value:search}):"")+
     select("status",["状态","Status"],admin?{active:["待处理","Active"],...states}:states,status,["全部","All"],false)+submit("筛选","Filter")+"</form>";
 
   for (const r of results) {

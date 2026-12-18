@@ -62,7 +62,7 @@ export function emailAddress(value) {
 }
 
 export function destination(value) {
-  if (["/my", "/my/listings", "/my/orders", "/my/balance", "/escrow", "/publish"].includes(value)) return value;
+  if (["/my", "/my/listings", "/my/invitations", "/my/cases", "/my/orders", "/my/balance", "/escrow", "/publish"].includes(value)) return value;
   if (typeof value === "string" && /^\/(orders|listings)\/[1-9][0-9]*$/.test(value)) return value;
   return typeof value === "string" && /^\/publish\?kind=(sell-app|service|sell-account|buy-app|buy-account)$/.test(value) ? value : "/my";
 }
