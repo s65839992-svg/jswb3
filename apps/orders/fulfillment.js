@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { clean,json,limit,requireCondition } from "../worker/auth/http.js";
+import { HttpError,clean,json,limit,requireCondition } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
 import { requireAdmin } from "../worker/auth/admin.js";
 import { listingId } from "../listings/service.js";
@@ -99,7 +99,15 @@ export async function upload(context) {
       VALUES (?,?,?,?,unixepoch(),?,?)`).bind(batch,Number(slot),parts.length,id,mime,
       Buffer.from(bytes.subarray(i,i+524288)).toString("base64")));
   }
-  await db.batch(parts);
+  // Keep the entire upload atomic. Ignoring individual conflicts could splice two files.
+  try {
+    await db.batch(parts);
+  } catch (error) {
+    if (/UNIQUE constraint failed: evidence\.batch, evidence\.slot, evidence\.part/.test(error.message)) {
+      throw new HttpError(409,"conflict");
+    }
+    throw error;
+  }
   return json({ok:true});
 }
 
