@@ -73,3 +73,18 @@
 .detail-text .narrative{margin:6px 0 14px;padding:12px 15px;background:#f2f6f1;border-left:3px solid #8aab93;border-radius:0 9px 9px 0;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}
 .detail-text h3{margin:16px 0 4px;font-size:16px;color:var(--green)}
 @media(max-width:600px){.detail-text .rows>div{grid-template-columns:minmax(0,1fr);gap:2px;padding:10px 0}}
+
+.order-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:5px;border-radius:15px;background:#edf4f1;margin-bottom:16px}
+.order-tabs button{background:none;color:#235744;border:0}
+.order-tabs button[aria-pressed=true]{color:#fff;background:#155c48}
+.case-contact{display:grid;gap:12px;min-width:0}
+.case-contact [hidden],[data-flow][hidden],#empty-flow[hidden]{display:none}
+.balance-holders,.payout-detail{border-radius:18px;background:#f2f7f4;padding:20px;margin-bottom:18px}
+.balance-holders summary{cursor:pointer;font-weight:700;color:#19543f}
+.payout-detail{max-width:740px;margin:auto;font-variant-numeric:tabular-nums}
+.payout-detail .rows>div{padding:16px 0;gap:10px;flex-wrap:wrap}
+.payout-detail b,.balance-holders .muted{overflow-wrap:anywhere}
+[data-form="case"] .fields>label:first-child,[data-form="case"] .case-contact{grid-column:1/-1}
+[data-form="case"] .case-contact{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:end}
+[data-form="case"] .case-contact label[hidden]+label{grid-column:1/-1}
+@media(max-width:360px){[data-form="case"] .case-contact{grid-template-columns:minmax(0,1fr)}}
