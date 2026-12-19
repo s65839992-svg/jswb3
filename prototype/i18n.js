@@ -107,3 +107,9 @@ for(const [zh,en] of Object.entries({
  '等待商家交付':'Awaiting seller delivery','商家提交完工及交付凭证后，开始 24 小时验收。':'The 24-hour acceptance period starts after the seller submits delivery evidence.',
  '仅商家可提交完工及交付凭证':'Only the seller can submit delivery evidence.','仅买家可提交退款或投诉':'Only the buyer can request a refund or file a complaint.'
 })) english.set(zh,en);
+for(const [zh,en] of Object.entries({
+ '交付与担保':'Delivery and escrow','担保交易说明':'Escrow rules','搜索国家或地区':'Find a country or region',
+ '中文、英文或地区代码':'Chinese, English or region code','担保邀请':'Invitations','售后记录':'My cases',
+ '待处理 / 总条数':'Pending / Total','保存客服配置':'Save support settings','删除客服配置':'Delete support settings',
+ '暂无邀请':'No invitations','包类型或上架方式':'Package or method'
+}))english.set(zh,en);

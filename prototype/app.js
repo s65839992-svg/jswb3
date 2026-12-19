@@ -23,7 +23,7 @@ const demo = {
   words:['站外收款','保证过审'],
   links:[{name:'jsweb3.dev',url:'https://jsweb3.dev'}],
   contacts:{QQ:'80000000',微信:'JSwb3Demo',邮箱:'support@jswb3.example',Telegram:'@jswb3_support_demo',WhatsApp:'+00 000 0000'},
-  audit:[{message:'更新平台客服',time:'2026-12-10T09:30:00+08:00',adminId:'A-001',adminName:'运营管理员'}],
+  audit:[{message:'保存客服配置',time:'2026-12-10T09:30:00+08:00',adminId:'A-001',adminName:'运营管理员'}],
   free:100
 };
 let state;
@@ -207,7 +207,7 @@ function detail(x){
    :mine?btn('取消未匹配挂单','listing-cancel|'+x.id)
    :btn(d?'商家拍下需求':'买家拍下商品','buy|'+x.id,'primary');
  return back(d?'/demand':'/market',d?'需求大厅':'APP应用市场')+title(safe(x.name),safe(x.seller),pill(status))+
- `<div class="split"><div class="stack">${notice()}${panel('交易内容',`<p>${safe(x.note)}</p>`+rows([['平台',safe(x.platform)],['类型',safe(x.type)],['交付周期',safe(x.term)],['质保',warrantyValue(x.warrantyDays)],['担保费','成交价的 10%'],['担保费承担方',safe(x.side||'买家')]]))}${iconContactPanel(x)}</div>
+ `<div class="split"><div class="stack">${notice()}${panel('交易内容',`<p>${safe(x.note)}</p>`+rows([['平台',safe(x.platform)],['类型',safe(x.type)],['交付周期',safe(x.term)],['质保',warrantyValue(x.warrantyDays)],['担保费','成交价的 10%'],['担保费承担方',safe(x.side||'买家')]])+listingSpecs(x))}${iconContactPanel(x)}</div>
  ${panel(d?'参考预算':'商品售价',`<div class="amount">${d?safe(x.low)+'–'+safe(x.high):money(x.price)}</div><p class="muted">USDT</p><p>${d?'预算供参考，最终金额由双方协商。':'拍下后锁定商品，并生成 45 分钟付款窗口。'}</p>${action}`)}</div>`;
 }
 const platform=['App Store','Google Play'];
@@ -217,32 +217,20 @@ const accountTypes=['新开发者账户','老开发者账户','带白包账号',
 const escrowTypes=['APP交易','APP代上架','开发者账户交易'];
 const classes=['金融','游戏','财务','工具','社交','娱乐','购物/电商','效率办公','健康医疗','教育','生活实用','摄影与录像','新闻资讯','出行导航','其他'];
 const features=['任意更换 H5 链接','AB面开关','状态栏颜色调整','内外部跳转','内部跳转','外部跳转','热更新'];
-let countryNames;
-function regions(){
- if(!countryNames){
-  const names=new Intl.DisplayNames(['zh-CN'],{type:'region',fallback:'none'});
-  const enNames=new Intl.DisplayNames(['en'],{type:'region',fallback:'none'});
-  const defaults=['中国','中国香港特别行政区','中国台湾','日本','韩国','新加坡','马来西亚','美国','英国','德国','法国'];
-  const values=[];
-  for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){
-   const country=names.of(String.fromCharCode(a,b));
-   if(country && !values.includes(country) && !/未知/.test(country)){values.push(country);regionEnglish.set(country,enNames.of(String.fromCharCode(a,b))||country);}
-  }
-  regionEnglish.set('中国香港特别行政区','Hong Kong SAR China');
-  regionEnglish.set('中国台湾','Taiwan');
-  countryNames=[...new Set([...defaults,...values])].slice(0,177);
- }
- return countryNames;
-}
-const countries=()=>`<div class="full"><div class="between"><strong>上架地区（至少选择一个）</strong><small data-region-count aria-live="polite">已选择 0 个地区</small></div><div class="actions" style="margin:6px 0">${btn('全选','regions|all')}${btn('反选','regions|invert')}${btn('清空','regions|none')}</div>${checks(regions(),'regions')}</div>`;
+const regionMap={"CN":["中国","China"],"HK":["中国香港特别行政区","Hong Kong SAR China"],"TW":["台湾","Taiwan"],"JP":["日本","Japan"],"KR":["韩国","South Korea"],"SG":["新加坡","Singapore"],"MY":["马来西亚","Malaysia"],"US":["美国","United States"],"GB":["英国","United Kingdom"],"DE":["德国","Germany"],"FR":["法国","France"],"AC":["阿森松岛","Ascension Island"],"AD":["安道尔","Andorra"],"AE":["阿拉伯联合酋长国","United Arab Emirates"],"AF":["阿富汗","Afghanistan"],"AG":["安提瓜和巴布达","Antigua & Barbuda"],"AI":["安圭拉","Anguilla"],"AL":["阿尔巴尼亚","Albania"],"AM":["亚美尼亚","Armenia"],"AN":["库拉索","Curaçao"],"AO":["安哥拉","Angola"],"AQ":["南极洲","Antarctica"],"AR":["阿根廷","Argentina"],"AS":["美属萨摩亚","American Samoa"],"AT":["奥地利","Austria"],"AU":["澳大利亚","Australia"],"AW":["阿鲁巴","Aruba"],"AX":["奥兰群岛","Åland Islands"],"AZ":["阿塞拜疆","Azerbaijan"],"BA":["波斯尼亚和黑塞哥维那","Bosnia & Herzegovina"],"BB":["巴巴多斯","Barbados"],"BD":["孟加拉国","Bangladesh"],"BE":["比利时","Belgium"],"BF":["布基纳法索","Burkina Faso"],"BG":["保加利亚","Bulgaria"],"BH":["巴林","Bahrain"],"BI":["布隆迪","Burundi"],"BJ":["贝宁","Benin"],"BL":["圣巴泰勒米","St. Barthélemy"],"BM":["百慕大","Bermuda"],"BN":["文莱","Brunei"],"BO":["玻利维亚","Bolivia"],"BQ":["荷属加勒比区","Caribbean Netherlands"],"BR":["巴西","Brazil"],"BS":["巴哈马","Bahamas"],"BT":["不丹","Bhutan"],"BU":["缅甸","Myanmar (Burma)"],"BV":["布韦岛","Bouvet Island"],"BW":["博茨瓦纳","Botswana"],"BY":["白俄罗斯","Belarus"],"BZ":["伯利兹","Belize"],"CA":["加拿大","Canada"],"CC":["科科斯（基林）群岛","Cocos (Keeling) Islands"],"CD":["刚果（金）","Congo - Kinshasa"],"CF":["中非共和国","Central African Republic"],"CG":["刚果（布）","Congo - Brazzaville"],"CH":["瑞士","Switzerland"],"CI":["科特迪瓦","Côte d’Ivoire"],"CK":["库克群岛","Cook Islands"],"CL":["智利","Chile"],"CM":["喀麦隆","Cameroon"],"CO":["哥伦比亚","Colombia"],"CP":["克利珀顿岛","Clipperton Island"],"CQ":["萨克岛","Sark"],"CR":["哥斯达黎加","Costa Rica"],"CS":["塞尔维亚","Serbia"],"CU":["古巴","Cuba"],"CV":["佛得角","Cape Verde"],"CX":["圣诞岛","Christmas Island"],"CY":["塞浦路斯","Cyprus"],"CZ":["捷克","Czechia"],"DG":["迪戈加西亚岛","Diego Garcia"],"DJ":["吉布提","Djibouti"],"DK":["丹麦","Denmark"],"DM":["多米尼克","Dominica"],"DO":["多米尼加共和国","Dominican Republic"],"DZ":["阿尔及利亚","Algeria"],"EA":["休达及梅利利亚","Ceuta & Melilla"],"EC":["厄瓜多尔","Ecuador"],"EE":["爱沙尼亚","Estonia"],"EG":["埃及","Egypt"],"EH":["西撒哈拉","Western Sahara"],"ER":["厄立特里亚","Eritrea"],"ES":["西班牙","Spain"],"ET":["埃塞俄比亚","Ethiopia"],"EU":["欧盟","European Union"],"EZ":["欧元区","Eurozone"],"FI":["芬兰","Finland"],"FJ":["斐济","Fiji"],"FK":["福克兰群岛","Falkland Islands"],"FM":["密克罗尼西亚","Micronesia"],"FO":["法罗群岛","Faroe Islands"],"GA":["加蓬","Gabon"],"GD":["格林纳达","Grenada"],"GE":["格鲁吉亚","Georgia"],"GF":["法属圭亚那","French Guiana"],"GG":["根西岛","Guernsey"],"GH":["加纳","Ghana"],"GI":["直布罗陀","Gibraltar"],"GL":["格陵兰","Greenland"],"GM":["冈比亚","Gambia"],"GN":["几内亚","Guinea"],"GP":["瓜德罗普","Guadeloupe"],"GQ":["赤道几内亚","Equatorial Guinea"],"GR":["希腊","Greece"],"GS":["南乔治亚和南桑威奇群岛","South Georgia & South Sandwich Islands"],"GT":["危地马拉","Guatemala"],"GU":["关岛","Guam"],"GW":["几内亚比绍","Guinea-Bissau"],"GY":["圭亚那","Guyana"],"HM":["赫德岛和麦克唐纳群岛","Heard & McDonald Islands"],"HN":["洪都拉斯","Honduras"],"HR":["克罗地亚","Croatia"],"HT":["海地","Haiti"],"HU":["匈牙利","Hungary"],"IC":["加纳利群岛","Canary Islands"],"ID":["印度尼西亚","Indonesia"],"IE":["爱尔兰","Ireland"],"IL":["以色列","Israel"],"IM":["马恩岛","Isle of Man"],"IN":["印度","India"],"IO":["英属印度洋领地","British Indian Ocean Territory"],"IQ":["伊拉克","Iraq"],"IR":["伊朗","Iran"],"IS":["冰岛","Iceland"],"IT":["意大利","Italy"],"JE":["泽西岛","Jersey"],"JM":["牙买加","Jamaica"],"JO":["约旦","Jordan"],"KE":["肯尼亚","Kenya"],"KG":["吉尔吉斯斯坦","Kyrgyzstan"],"KH":["柬埔寨","Cambodia"],"KI":["基里巴斯","Kiribati"],"KM":["科摩罗","Comoros"],"KN":["圣基茨和尼维斯","St. Kitts & Nevis"],"KP":["朝鲜","North Korea"],"KW":["科威特","Kuwait"],"KY":["开曼群岛","Cayman Islands"],"KZ":["哈萨克斯坦","Kazakhstan"],"LA":["老挝","Laos"],"LB":["黎巴嫩","Lebanon"],"LC":["圣卢西亚","St. Lucia"],"LI":["列支敦士登","Liechtenstein"],"LK":["斯里兰卡","Sri Lanka"],"LR":["利比里亚","Liberia"],"LS":["莱索托","Lesotho"],"LT":["立陶宛","Lithuania"],"LU":["卢森堡","Luxembourg"],"LV":["拉脱维亚","Latvia"],"LY":["利比亚","Libya"],"MA":["摩洛哥","Morocco"],"MC":["摩纳哥","Monaco"],"MD":["摩尔多瓦","Moldova"],"ME":["黑山","Montenegro"],"MF":["法属圣马丁","St. Martin"],"MG":["马达加斯加","Madagascar"],"MH":["马绍尔群岛","Marshall Islands"],"MK":["北马其顿","North Macedonia"],"ML":["马里","Mali"],"MN":["蒙古","Mongolia"],"MO":["中国澳门特别行政区","Macao SAR China"],"MP":["北马里亚纳群岛","Northern Mariana Islands"],"MQ":["马提尼克","Martinique"],"MR":["毛里塔尼亚","Mauritania"],"MS":["蒙特塞拉特","Montserrat"],"MT":["马耳他","Malta"],"MU":["毛里求斯","Mauritius"],"MV":["马尔代夫","Maldives"],"MW":["马拉维","Malawi"],"MX":["墨西哥","Mexico"],"MZ":["莫桑比克","Mozambique"],"NA":["纳米比亚","Namibia"],"NC":["新喀里多尼亚","New Caledonia"],"NE":["尼日尔","Niger"],"NF":["诺福克岛","Norfolk Island"],"NG":["尼日利亚","Nigeria"],"NH":["瓦努阿图","Vanuatu"]};
+const countryCode=new Map(Object.entries(regionMap).map(([code,[name,en]])=>{
+ regionEnglish.set(name,en);return [name,code];
+}));
+const regions=()=>Array.from(countryCode.keys());
+const countries=()=>`<div class="full"><div class="between"><strong>上架地区（至少选择一个）</strong><small data-region-count aria-live="polite">已选择 0 个地区</small></div><label>搜索国家或地区<input type="search" data-country-filter placeholder="中文、英文或地区代码"></label><small data-matches role="status"></small><div class="actions" style="margin:6px 0">${btn('全选','regions|all')}${btn('反选','regions|invert')}${btn('清空','regions|none')}</div>${checks(regions(),'regions')}</div>`;
 const publishTypes=[['app','APP出售'],['service','APP代上架'],['account','出售开发者账户'],['demand-app','购买APP'],['demand-account','购买开发者账户']];
 const myNav=[['/my/profile','个人中心'],['/publish/mine','我的发布'],['/orders','我的订单'],['/wallet','资金中心']];
 function myHub(){
- return title('我的')+`<div class="grid">${myNav.map(([url,label])=>link(url,`<h3>${label} →</h3>`,'card')).join('')}</div>`;
+ return activityHub();
 }
 function profile(){
  const account=demoActor();
- return back('/my','我的')+title('个人中心')+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}${panel('绑定账户标识',form('profile-handle',select('账号标识类型','provider',oauthProviders)+field('账号标识','handle','required maxlength="80"'),'保存账号标识')+(account.handle?`<p>${safe(account.handle)}</p>`:''))}</div>`;
+ return back('/my','我的')+title('个人中心')+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}${panel('绑定账户标识',form('profile-handle',select('账号标识类型','provider',oauthProviders)+field('账号标识','handle','required maxlength="80"'),'保存账号标识')+(account.handle?`<p>${safe(account.handle)}</p>`:''))}</div>`;
 }
 const publicationStatus=item=>item.cancelledAt?'已取消':statusById(item)?'已锁定':item.hidden?'已下架':'可交易';
 function listingResults(query='',status='全部状态'){
@@ -270,11 +258,11 @@ function publish(kind){
  const name=kind==='demand-account'?'购买开发者账户':publishTypes.find(x=>x[0]===kind)?.[1];
  if(!name)return publish('');
  const demand=kind.startsWith('demand'), pkg=kind==='app'||kind==='demand-app';
- let f=roleNotice(kind)+field('标题','name','required maxlength="80"')+select('平台','platform',['app','service'].includes(kind)?allPlatforms:platform);
+ let f=roleNotice(kind)+field('标题','name','required maxlength="80"')+select('平台','platform',kind==='demand-app'?platform:allPlatforms);
  if(pkg) f+=select('包类型','package',['白包','功能包','现包'])+select('应用分类','category',classes)+countries()+`<div class="full"><div class="between"><strong>功能要求</strong><small data-feature-count aria-live="polite">已选择 0 项功能</small></div>${checks(features,'features')}</div>`+select('埋点','tracking',trackingChoices);
  if(kind==='service') f+=select('上架方式','package',['马甲包','白包','功能包','AB 包'])+countries()+`<div class="full"><div class="between"><strong>定制功能</strong><small data-feature-count aria-live="polite">已选择 0 项功能</small></div><p class="muted">定制功能可不选。任意更换 H5 链接与原生包上架最多选一项。</p>${checks(['Logo','APP 名称','应用类型','应用简介','应用展示图',features[0],'原生包上架',...features.slice(1)],'features')}</div>`+select('埋点','tracking',trackingChoices);
  if(kind.includes('account')) f+=select('账户类型','account',accountTypes)+(demand?select('注册类型','entity',['企业','个人']):'');
- f+=warrantyFields();
+ f+='<div class="full"><h2>交付与担保 <button type="button" class="help" aria-expanded="false" aria-controls="rules" aria-label="担保交易说明">!</button></h2><div class="notice" id="rules" hidden>'+escrowRules()+'</div></div>'+warrantyFields();
  f+=(demand?field('最低预算（USDT）','low','required min="1" step="1"','number')+field('最高预算（USDT）','high','required min="1" step="1"','number'):field('价格（USDT）','price','required min="1" step="'+(kind==='app'?'1':'0.01')+'"','number'));
  f+=field(['app','service'].includes(kind)?'交付周期（天）':'交付周期（小时）','term','required min="1" step="1"','number')+select('担保费承担方','side',['买家','商家'])+area('交付或需求说明','note','required maxlength="600"');
  f+=select('联系方式渠道','contactChannel',[...contactChannels,'其他'])+field('联系方式','contact','required maxlength="120"')+`<p class="muted full">交易对方仅凭此联系方式与你咨询沟通，请认真填写。</p>`;
@@ -407,7 +395,7 @@ function orderPage(o){
   const copy={'已放款':'款项已结算至商家可提现余额。','已退款':'买家实际支付金额已转入买家可提现余额。','已关闭':'订单关闭。迟到款项由客服核对。','已取消':'需求发布方已取消订单。','仲裁中':'平台正在审核交付情况。放款已暂停。'};
   box=panel('订单结果',`<p>${copy[status]||safe(status)}</p>${status==='已放款'&&isBuyer?link('/order/'+o.id+'/case','提交质保投诉','btn'):''}${status==='仲裁中'?link('/admin/cases','查看后台仲裁','btn'):''}`);
  }
- return back('/orders','我的订单')+title(safe(o.title),safe(o.id)+' · '+safe(o.type),pill(status))+`<div class="stepbar">${stages.map((x,i)=>`<span class="${i===active?'current':''}">${x}</span>`).join('')}</div><div class="split"><div class="stack">${scenarioActor()}${escrowOrder?notice():''}${canCancelDemand(o)?btn('取消需求订单','cancel-demand|'+o.id):''}${clock?panel('',`<div class="between"><div><small>${status==='待验收'?'验收剩余':status==='待付款'?'付款剩余':status==='待对方确认'?'邀请确认剩余':'报价确认剩余'}</small><div class="deal" id="countdown" data-id="${o.id}">${clock}</div></div>${pill(status)}</div>`):''}${box}</div>${panel('交易快照',extras)}</div>`;
+ return back('/orders','我的订单')+title(safe(o.title),safe(o.id)+' · '+safe(o.type),pill(status))+`<div class="stepbar ${escrowOrder?'escrow-progress':''}">${stages.map((x,i)=>`<span class="${i===active?'current':''}">${x}</span>`).join('')}</div><div class="split"><div class="stack">${scenarioActor()}${escrowOrder?notice():''}${canCancelDemand(o)?btn('取消需求订单','cancel-demand|'+o.id):''}${clock?panel('',`<div class="between"><div><small>${status==='待验收'?'验收剩余':status==='待付款'?'付款剩余':status==='待对方确认'?'邀请确认剩余':'报价确认剩余'}</small><div class="deal" id="countdown" data-id="${o.id}">${clock}</div></div>${pill(status)}</div>`):''}${box}</div>${panel('交易快照',extras)}</div>`;
 }
 function casePage(o){
  if(!o) return title('订单不存在');
@@ -658,6 +646,8 @@ function render(){
  else if(first==='login')html=authPage();
  else if(path==='/my')html=myHub();
  else if(path==='/my/profile')html=profile();
+ else if(path==='/my/invitations')html=title('担保邀请')+panel('',myOrders().filter(x=>x.type==='担保订单').map(orderRow).join('')||'暂无邀请');
+ else if(path==='/my/cases')html=title('售后记录')+panel('',personalCases().map(c=>work(c.id,c.title,c.order,c.status,'/order/'+c.order)).join('')||'暂无记录');
  else if(path==='/escrow')html=escrow();
  else if(path==='/escrow/new')html=escrowNew();
  else if(path==='/orders')html=orderList();
@@ -707,6 +697,7 @@ function render(){
  document.documentElement.lang=language;
  document.title=language==='en'?'JSwb3 · App Marketplace':'JSwb3 · 应用交易市场';
  localize(app);
+ prepareTradeForm();
  updateSelectionCounts();
  if(path==='/wallet/withdraw')document.querySelector('[name=amount]').oninput=e=>document.querySelector('#net').textContent=Number(e.target.value)>2.5?money(Number(e.target.value)-2.5)+' USDT':'—';
 }
@@ -821,7 +812,7 @@ app.addEventListener('click',async e=>{
   signIn(account);
  }
  else if(action==='regions'){
-  for(const el of document.querySelectorAll('[name=regions]'))el.checked=id==='all'||(id==='invert'&&!el.checked);
+  for(const el of document.querySelectorAll('[name=regions]'))if(!el.closest('label').hidden)el.checked=id==='all'||(id==='invert'&&!el.checked);
   updateSelectionCounts();
  }else if(action==='user-status'){
   const x=state.users.find(u=>u.id===id);x.status=x.status==='冻结'?'正常':'冻结';audit(id+' → '+x.status);save();render();
@@ -870,10 +861,85 @@ app.addEventListener('change', event => {
  if(input.name==='features')updateSelectionCounts();
 });
 app.addEventListener('input',e=>{if(e.target.matches('[data-escrow-email]'))checkEscrowEmail(e.target);});
+function personalCases(){
+ return state.cases.filter(c=>myOrders().some(o=>o.id===c.order));
+}
+function activityCards(){
+ const orders=myOrders(),cases=personalCases(),list=[...state.market,...state.demand].filter(listingIsMine);
+ const transfers=state.transfers.filter(x=>(x.userId||'U-109')===demoActor().id);
+ const credits=orders.filter(o=>(o.status==='已放款'&&o.sellerId===demoActor().id)||(o.status==='已退款'&&o.buyerId===demoActor().id));
+ const trades=orders.filter(o=>o.type!=='担保订单'||!['待对方确认','已关闭'].includes(o.status)||o.acceptedAt);
+ const invites=orders.filter(o=>o.type==='担保订单');
+ const counts=[
+  ['/publish/mine','我的发布',list.filter(activeListing).length,list.length],
+  ['/wallet','资金中心',transfers.filter(x=>!['已确认','已释放'].includes(x.status)).length,transfers.length+credits.length],
+  ['/orders','我的订单',trades.filter(o=>!['已取消','已关闭','已放款','已退款'].includes(o.status)).length,trades.length],
+  ['/my/invitations','担保邀请',invites.filter(o=>o.status==='待对方确认').length,invites.length],
+  ['/my/cases','售后记录',cases.filter(c=>c.status==='待裁决').length,cases.length]
+ ];
+ return '<p class="muted">待处理 / 总条数</p><div class="activity">'+counts.map(([url,label,a,b])=>link(url,'<small>'+label+'</small><strong>'+a+'/'+b+'</strong>','card')).join('')+'</div>';
+}
+function activityHub(){
+ return title('我的','',link('/my/profile','个人中心','btn'))+activityCards();
+}
+function listingSpecs(x){
+ const sample=['m1','m4','d1'].includes(x.id);
+ const fields=x.fields||(sample?{regions:['中国','日本','美国','新加坡','英国','韩国','德国','法国'],features:['内部跳转','外部跳转'],tracking:'AF'}:{});
+ const params=Object.entries({category:'应用分类',package:'包类型或上架方式',tracking:'埋点',features:'功能',account:'账户类型',entity:'注册类型'})
+  .filter(([key])=>fields[key]?.length).map(([key,label])=>[label,safe([fields[key]].flat().join(' · '))]);
+ return (fields.regions?.length?'<h3>'+(language==="en"?"Regions":"上架地区")+' · '+fields.regions.length+'</h3><div class="country-grid">'+fields.regions.map(name=>'<span><b>'+safe(countryCode.get(name)||'')+'</b><span>'+safe(name)+'</span></span>').join('')+'</div>':'')+(params.length?rows(params):'');
+}
+function escrowRules(){
+ return language==='en'?'Marketplace trades charge 10% to the selected party. Standalone escrow costs 3%, minimum 30 USDT. Quotes and confirmation share 45 minutes. Invitations expire in 60 minutes. Pay within 45 minutes of confirmation or receiving instructions. Delivery starts a 24-hour review. Open disputes pause release. Warranty complaints do not pay compensation.':
+ '商品与求购担保费为成交价的 10%，由指定方承担。独立担保费为本金的 3%，最低 30 USDT。报价与确认共用 45 分钟，担保邀请 60 分钟内有效。生成付款信息、确认求购或接受邀请后须在 45 分钟内付款。交付后 24 小时内可主动验收，无争议到期自动放款。争议暂停放款，质保投诉不赔付。';
+}
+function clearTradeError(f){
+ f.querySelector('.field-error')?.remove();
+ const field=f.querySelector('[aria-invalid=true]');
+ if(field){field.removeAttribute('aria-invalid');field.removeAttribute('aria-describedby');}
+}
+function prepareTradeForm(){
+ const f=app.querySelector('[data-form=publish],[data-form=escrow]');
+ if(!f)return;
+ f.noValidate=true;
+ f.addEventListener('input',()=>clearTradeError(f));
+ const help=f.querySelector('.help');
+ if(help)help.onclick=()=>{
+  const rules=f.querySelector('#rules');rules.hidden=!rules.hidden;
+  help.setAttribute('aria-expanded',String(!rules.hidden));
+ };
+ const search=f.querySelector('[data-country-filter]');
+ if(!search)return;
+ search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+ search.oninput=()=>{
+  const q=search.value.trim().toLowerCase();
+  let n=0;
+  for(const box of f.querySelectorAll('[name=regions]')){
+   const match=box.value.includes(q)||regionEnglish.get(box.value).toLowerCase().includes(q)||countryCode.get(box.value).toLowerCase()===q;
+   box.closest('label').hidden=!match;if(match)n++;
+  }
+  f.querySelector('[data-matches]').textContent=q?(language==='en'?'Matches: '+n+'. Bulk actions affect matches only.':'匹配 '+n+' 项，批量操作仅影响匹配项'):'';
+ };
+}
+function checkTradeForm(f){
+ clearTradeError(f);
+ const search=f.querySelector('[data-country-filter]');
+ for(const field of f.elements){
+  const region=field===search;
+  if(region?f.querySelector('[name=regions]:checked'):(!field.willValidate||field.validity.valid&&(!field.required||field.value.trim())))continue;
+  const error=document.createElement('span');error.className='field-error';error.id='field-problem';error.setAttribute('role','alert');
+  error.textContent=language==='en'?(region?'Select at least one region.':'Complete this field correctly.'):(region?'请至少选择一个上架地区。':'请填写此项并检查格式。');
+  field.after(error);field.setAttribute('aria-invalid','true');field.setAttribute('aria-describedby',error.id);
+  field.focus({preventScroll:true});field.scrollIntoView({block:'center'});return false;
+ }
+ return true;
+}
+
 app.addEventListener('submit',async e=>{
  const f=e.target;
  if(!f.matches('[data-form]'))return;
  e.preventDefault();
+ if(f.matches('[data-form=publish],[data-form=escrow]')&&!checkTradeForm(f))return;
  const data=new FormData(f),v=Object.fromEntries(data),id=f.dataset.id,action=f.dataset.form;
  const o=getOrder(id);
  const warrantyDays=v.warranty==='有质保'?Number(v.days):0;
@@ -934,7 +1000,7 @@ app.addEventListener('submit',async e=>{
   save();render();flash('资料已保存');
  }else if(action==='escrow'){
   const buyer=checkEscrowEmail(f.elements.buyerEmail), seller=checkEscrowEmail(f.elements.sellerEmail);
-  if(!buyer||!seller){flash(invalidEscrowEmail);return;}
+  if(!buyer||!seller){const field=!buyer?f.elements.buyerEmail:f.elements.sellerEmail;field.focus();field.scrollIntoView({block:'center'});flash(invalidEscrowEmail);return;}
   if(buyer.id===seller.id){flash('买家和商家须为不同账号');return;}
   const isBuyer=v.initiatorRole==='我是买家';
   const initiator=isBuyer?buyer:seller, invited=isBuyer?seller:buyer;
@@ -998,7 +1064,7 @@ app.addEventListener('submit',async e=>{
   save();render();
  }else if(action==='contacts'){
   state.supportContacts=[...f.querySelectorAll('.contact-editor')].map((_,i)=>Object.fromEntries(contactChannels.map(k=>[k,String(v['support-'+i+'-'+k]||'').trim()]))).filter(group=>Object.values(group).some(Boolean));
-  audit('更新平台客服');save();render();flash('客服配置已保存');
+  audit('保存客服配置');save();render();flash('客服配置已保存');
  }else if(action==='admin-member'||action==='admin-role'){
   const isAdmin=action==='admin-member';
   const collection=isAdmin?state.admins:state.roles;

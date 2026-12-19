@@ -1,6 +1,6 @@
 # JSwb3 原型
 
-需求来源为 [Google Drive 上的 PRD v0.12](https://docs.google.com/document/d/1KVtfmtCX7RJkoYD-prE0eHrgUmubOk_O/edit)。
+本版对照 PRD v0.14。进入 `index.html#/market/m4` 查看完整地区与参数，发布表单可搜索地区并点击感叹号查看担保规则。个人中心显示五组待处理数与总数。图册为静态示例，表单校验请在交互原型中体验。
 
 - 打开 `index.html` 进入可点击原型。首页底部可以切换管理后台。
 - 打开 `gallery.html` 按页面查看桌面 Web（1440px）和移动 H5（390px）原图。
