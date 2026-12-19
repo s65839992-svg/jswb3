@@ -128,7 +128,7 @@ export async function orderPage(context,id) {
     '<div class="listing-detail"><section><strong class="phase">'+words(...roles[buyer?"buyer":"seller"])+" · "+words(...(order.state==="paid"?progress(order):due && order.state==="ready"?["付款超时，等待关闭","Expired, awaiting closure"]:due?["已到期，等待扫链核对","Expired, checking chain coverage"]:states[order.state]))+"</strong>"+
     line("发布时间","Published",stamp(terms.published??order.invited_at??order.created_at))+
     line("订单创建","Created",stamp(order.created_at))+line("对方邮箱","Counterparty",order.email);
-  if (order.invitation_id) content += invitationDetails(terms,buyer);
+  if (order.invitation_id) content += '<h2>'+words("担保条款","Escrow terms")+'</h2>'+invitationDetails(terms,buyer);
   else {
     content += "<h2>"+escape(terms.title)+"</h2>";
     content += detailFields(terms.kind,terms.details);
@@ -169,6 +169,7 @@ export async function orderPage(context,id) {
   }
   content += "</aside></div>";
   if (order.state==="paid") content+="<section>"+await fulfillmentPanel(context.db,order,buyer)+"</section>";
+  if (order.invitation_id) content='<div class="escrow-order"><p class="notice">'+words("请在平台内下单并按订单付款，私下交易不享受平台售后保障。","Pay through the platform. Private deals have no platform after-sales protection.")+'</p>'+content+'</div>';
   return page(["订单 #"+id,"Order #"+id],content);
 }
 

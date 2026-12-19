@@ -171,13 +171,11 @@ main:has(.offer){width:min(1184px,100% - 56px)}
 .offer-rows dt,.offer-rows dd{padding:0;border:0}
 .offer-rows dt{font-weight:400}
 .offer-rows dd{font-weight:700}
-.offer-specs{margin-top:10px;border-top:1px solid var(--line)}
-.offer-specs summary{display:flex;justify-content:space-between;gap:6px;color:var(--green);font-size:14px;font-weight:650;text-align:left;padding:10px 0 0}
-.offer-specs summary:after{content:"+"}
-.offer-specs[open] summary:after{content:"−"}
-.offer-specs[open] summary{padding:10px}
-.offer-specs dl{margin:4px 0}
-.offer-specs dd{max-height:12rem;overflow:auto}
+ .offer .offer-specs{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.offer .region-heading,.offer .countries{grid-column:1/-1;border:0;text-align:left}
+.offer .countries{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:7px;margin:0 0 10px;padding:0}
+.countries>span{display:flex;align-items:center;gap:7px;background:#f1f6ef;border-radius:8px;padding:8px;min-width:0;font-size:14px}
+.countries b{font:650 12px/1.6 ui-monospace,monospace;color:#154d39;background:#dcebdc;border-radius:5px;padding:1px 5px}
 @media(max-width:950px){
  main:has(.offer){width:calc(100% - 36px)}
 }
@@ -186,9 +184,8 @@ main:has(.offer){width:min(1184px,100% - 56px)}
  .offer-head{align-items:flex-start;flex-direction:column;margin-bottom:16px}
  .offer-head h1{font-size:29px}
  .offer h2{font-size:20px}
- .offer .offer-specs dl{grid-template-columns:minmax(0,1fr);gap:0}
- .offer-specs dt{border:none}
- .offer-specs dd{text-align:left}
+ .offer .offer-specs{gap:6px}
+ .offer .countries{grid-template-columns:repeat(2,minmax(0,1fr))}
  .offer :is(section,aside){padding:13px}
 }
 .offer output:empty,.escrow output:empty,.shortcuts~.grid output:empty{display:none}
@@ -238,5 +235,33 @@ main:has(.filters) .between{gap:10px}
  [data-invite]{grid-template-columns:minmax(0,1fr)}
  [data-invite] :is(input,textarea,select){font-size:16px}
  .offer :is(section,aside),.escrow :is(section,aside),.trade{padding:13px}
+}
+[data-listing-form] [aria-invalid=true]{border:2px solid #ae382e;background:#fff8f5;outline-color:#ae382e}
+.field-error{display:block;margin-top:6px;color:#a3211c;font-weight:650;font-size:14px;line-height:1.5}
+.region-search input[type=search]{width:100%;max-width:none;margin:6px 0;font-size:16px}
+[data-matches]:not(:empty){display:block;margin:6px 0;color:var(--green)}
+[data-multiple=regions] .listing-options{max-height:320px;overflow:auto;padding:5px}
+.listing-options label[hidden],#trade-rules[hidden]{display:none}
+[data-listing-form] .rule-toggle{border-radius:50%;width:28px;height:28px;min-width:28px;padding:0;line-height:1;font-size:18px;background:var(--mint);color:var(--green);border-color:#91b79f;vertical-align:middle}
+.rule-toggle[aria-expanded=true]{box-shadow:0 0 0 3px #cce8ba}
+#trade-rules{background:var(--mint);color:#163e31;margin:12px 0;padding:16px;border-radius:12px;border:0}
+#trade-rules h3,#trade-rules p{margin:0 0 8px}
+.escrow-order .listing-detail>section,.escrow-order>section{margin:0;padding:20px;border:1px solid var(--line);background:white;border-radius:13px}
+.escrow-order>section{margin-top:16px}
+.escrow-order .listing-detail h2{font-size:19px;margin:15px 0 10px}
+.escrow-order .listing-detail p{border-bottom:1px solid var(--line);padding:10px 0;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.escrow-order .listing-detail p>span:first-child{color:var(--muted)}
+.escrow-order .listing-detail aside{background:#f1f7ee;padding:20px}
+.escrow-order .listing-detail aside h2{margin-top:0}
+.escrow-order .due-amount{background:var(--green);color:white;margin:12px 0}
+.escrow-order .due-amount p>span:first-child{color:#e1f9b9}
+.escrow-order .listing-detail aside form{margin-top:10px}
+.escrow-order .listing-detail aside button{width:100%}
+.escrow-order .trade-clock{display:block;font-size:24px}
+@media(max-width:680px){
+ .escrow-order .listing-detail>section,.escrow-order .listing-detail>aside,.escrow-order>section{padding:14px}
+ .escrow-order .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));font-size:12px}
+ .escrow-order .steps>span{font-size:12px}
+ [data-listing-form] input:not([type=checkbox]),[data-listing-form] select{font-size:16px}
 }
 `;

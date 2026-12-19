@@ -117,11 +117,57 @@ document.addEventListener("input",event=>{
   if(form) form.querySelector("[data-net]").textContent=netAmount(form.elements.amount.value)||"—";
 });
 
+// Native tooltips can disappear behind the mobile keyboard. Keep an inline
+// message next to the first failing control until that field is edited.
+function clearProblem(form) {
+  const target=form.querySelector('[aria-invalid="true"]');
+  if(target) {
+    target.removeAttribute("aria-invalid");
+    target.removeAttribute("aria-describedby");
+  }
+  form.querySelector(".field-error")?.remove();
+}
+function showProblem(form,field,message) {
+  clearProblem(form);
+  const group=field.closest('[data-multiple="regions"]');
+  const target=group?.querySelector("[data-country-search]")||field;
+  const error=document.createElement("span");
+  error.className="field-error";
+  error.id="listing-problem";
+  error.setAttribute("role","alert");
+  error.textContent=message;
+  (group?.querySelector(".region-search")||field.closest("label")).append(error);
+  target.setAttribute("aria-invalid","true");
+  target.setAttribute("aria-describedby",error.id);
+  target.focus({preventScroll:true});
+  const reveal=()=>{if(error.isConnected) target.scrollIntoView({block:"center",behavior:"instant"});};
+  reveal();
+  setTimeout(reveal,320);
+}
+function validateListing(form) {
+  clearProblem(form);
+  for (const field of form.elements) {
+    if (!field.willValidate || field.type==="submit" || !field.name) continue;
+    const blank=field.required && !field.value.trim();
+    if (!blank && field.validity.valid) continue;
+    const label=field.closest("label")?.querySelector("span")?.textContent||"";
+    let message=localize("请填写或选择"+label,"Please complete "+label+".");
+    if (field.name==="regions") message=localize(...messages.listing_regions);
+    else if(!blank && field.validity.customError) message=field.validationMessage;
+    else if(field.validity.typeMismatch) message=localize(...messages.invalid_email);
+    else if(field.validity.patternMismatch) message=localize("请检查"+label+"的格式。","Check the format of "+label+".");
+    showProblem(form,field,message);
+    return false;
+  }
+  return true;
+}
+
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
   if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
   event.preventDefault();
+  if (form.matches("[data-listing-form]") && !validateListing(form)) return;
   if (Object.hasOwn(form.dataset, "confirmListing") && !confirm(localize("确认取消此发布？", "Cancel this listing?"))) return;
   const button = event.submitter ?? form.querySelector("button");
   button.disabled = true;
@@ -174,7 +220,13 @@ document.addEventListener("submit", async event => {
     feedback(output, form.dataset.copyEmail ? "sent" : "done");
     if (form.dataset.reloadList) await lists.get(form.dataset.reloadList)?.load();
   } catch (error) {
-    feedback(output, error.message, true);
+    const name={invite_invalid:form.elements.role?.value==="buyer"?"seller":"buyer",delivery_period:"delivery",listing_budget:"max",listing_regions:"regions"}[error.message];
+    if(form.matches("[data-listing-form]") && name) {
+      showProblem(form,form.querySelector('[name="'+name+'"]'),localize(...messages[error.message]));
+    } else {
+      feedback(output,error.message,true);
+      if(form.matches("[data-listing-form]")) output.scrollIntoView({block:"center"});
+    }
   } finally {
     button.disabled = false;
   }
@@ -333,6 +385,24 @@ for (const section of document.querySelectorAll("[data-list]")) {
 
 for (const group of document.querySelectorAll("[data-multiple]")) {
   const boxes = [...group.querySelectorAll('input[type="checkbox"]')];
+  const search=group.querySelector("[data-country-search]");
+  if(search) {
+    const filter=()=>{
+      const q=search.value.trim().toLowerCase();
+      let count=0;
+      for(const box of boxes) {
+        const label=box.closest("label");
+        const {zh,en}=label.querySelector("span").dataset;
+        label.hidden=!(zh.includes(q)||en.toLowerCase().includes(q)||box.value.toLowerCase()===q);
+        if(!label.hidden) count++;
+      }
+      group.querySelector("[data-matches]").textContent=q?localize("匹配 "+count+" 项，批量操作仅影响匹配项","Matches: "+count+". Bulk changes apply only to results."):"";
+      for(const button of group.querySelectorAll("[data-selection]")) button.disabled=!count;
+    };
+    search.addEventListener("input",filter);
+    search.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.isComposing) event.preventDefault();});
+    document.querySelector("#language").addEventListener("translated",filter);
+  }
   const update = () => {
     const count = boxes.filter(box => box.checked).length;
     group.querySelector("[data-selected-count]").textContent = count;
@@ -347,8 +417,9 @@ for (const group of document.querySelectorAll("[data-multiple]")) {
   group.addEventListener("change", update);
   for (const button of group.querySelectorAll("[data-selection]")) {
     button.addEventListener("click", () => {
-      for (const box of boxes) box.checked = button.dataset.selection === "invert" ? !box.checked : button.dataset.selection === "all";
+      for (const box of boxes) if(!box.closest("label").hidden) box.checked = button.dataset.selection === "invert" ? !box.checked : button.dataset.selection === "all";
       update();
+      if(boxes.some(box=>box.checked) && search?.hasAttribute("aria-invalid")) clearProblem(group.closest("form"));
     });
   }
   update();
@@ -368,6 +439,13 @@ for (const form of document.querySelectorAll("[data-invite]")) {
   selectRole();
 }
 for (const form of document.querySelectorAll("[data-listing-form]")) {
+  form.noValidate=true;
+  const help=form.querySelector(".rule-toggle");
+  help?.addEventListener("click",()=>{
+    const panel=document.getElementById("trade-rules");
+    panel.hidden=!panel.hidden;
+    help.setAttribute("aria-expanded",String(!panel.hidden));
+  });
   const days = form.querySelector("[data-warranty-days]");
   const warranty = form.elements.warranty;
   const update = () => {
@@ -382,7 +460,12 @@ for (const form of document.querySelectorAll("[data-listing-form]")) {
     if (max) max.setCustomValidity(Number(min.value) > Number(max.value) && max.value ? localize(...messages.listing_budget) : "");
     if (note) note.setCustomValidity(note.value.trim() ? "" : localize("请填写说明","Enter a description"));
   };
-  form.addEventListener("input", validate);
+  form.addEventListener("input",event=>{
+    validate();
+    const field=form.querySelector('[aria-invalid="true"]');
+    if(field && (field===event.target || (event.target.name==="regions" && field.hasAttribute("data-country-search")) ||
+      (field.name==="warrantyDays" && event.target===warranty))) clearProblem(form);
+  });
   document.querySelector("#language").addEventListener("translated", validate);
   validate();
   warranty.addEventListener("change", update);

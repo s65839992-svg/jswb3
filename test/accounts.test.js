@@ -216,9 +216,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const cases = [
     { kind: "sell-app", ...app, price: "100" },
     { kind: "service", mode: "white", regions: ["US"], custom: [], tracking: "none", days: "2", price: "23.50" },
-    { kind: "sell-account", account: "new", hours: "4", price: "80" },
+    { kind: "sell-account", platform:"other", account: "new", hours: "4", price: "80" },
     { kind: "buy-app", ...app, min: "10", max: "12" },
-    { kind: "buy-account", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
+    { kind: "buy-account", platform:"other", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
   ];
   const first = { ...common, ...cases[0], note: "Details <demo>", submission: randomToken(16) };
   await browser()("/api/listings", { body: first, status: 401 });
@@ -274,7 +274,18 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(detail, /data-confirm-listing/);
   assert.match(detail, /offer-back[\s\S]+<h1>[\s\S]+交易安全提示/);
   assert.equal(detail.match(/<div><dt>/g).length,6);
-  assert.match(detail, /<details class="offer-specs"><summary>[\s\S]*上架地区（2）/);
+  assert.match(detail, /<dl class="offer-specs">/);
+  assert.doesNotMatch(detail, /<details class="offer-specs"/);
+  assert.match(detail, /class="countries".*<b>CN<.*<b>US</);
+  for (const {kind} of cases) {
+    const html=await (await user("/publish?kind="+kind)).text();
+    assert.match(html,/aria-controls="trade-rules"/);
+    assert.equal(html.includes("data-country-search"),!kind.endsWith("account"));
+  }
+  for(const path of ["/market","/demand"]) {
+    const html=await (await user(path+"?platform=other")).text();
+    assert.equal(html.match(/class="tile"/g)?.length,1);
+  }
   assert.match(detail, /<div class="amount">/);
   assert.doesNotMatch(detail, /action="\/api\/matches\/start"/);
   const filtered = await (await user("/market?q=APP出售&platform=apple&kind=sell-app")).text();
