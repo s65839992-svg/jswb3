@@ -1,6 +1,9 @@
 "use strict";
 
 const messages = {
+  price_conflict:["订单或付款状态已变化，或暂时无法生成新付款金额。请刷新后核对。","Order changed or no new payment amount is available. Refresh and check."],
+  price_invalid:["请修改本金或费用，金额最多 6 位小数。商家承担时费用不得超过本金。","Change principal or fee. Use up to 6 decimals. Seller fee cannot exceed principal."],
+  match_contact:["请填写联系方式，最多 120 个字符。","Enter your contact details (up to 120 characters)."],
   amount_invalid:["金额必须大于 2.5 USDT，最多 6 位小数。","Enter more than 2.5 USDT with up to six decimals."],
   address_invalid:["请核对网络和收款地址。","Check the network and recipient address."],
   balance_low:["可提现余额不足或申请已变化，请刷新。","Insufficient available funds or request changed. Refresh."],
@@ -167,6 +170,17 @@ document.addEventListener("submit", async event => {
   if (!form.dataset.api) return;
   if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
   event.preventDefault();
+  if(form.hasAttribute("data-sensitive") && !confirm(form.dataset.api==="/api/admin/security"
+    ? localize("确认修改账号安全信息？该用户需要重新登录。","Change account security and sign this user out?")
+    : localize("确认改价？原付款信息将作废，截止时间不变。","Reprice and invalidate previous payment instructions? The deadline stays unchanged."))) return;
+  if (form.hasAttribute("data-match")) {
+    clearProblem(form);
+    const field=form.elements.contact;
+    if(!field.value.trim() || field.value.trim().length>120) {
+      showProblem(form,field,localize(...messages.match_contact));
+      return;
+    }
+  }
   if (form.matches("[data-listing-form]") && !validateListing(form)) return;
   if (Object.hasOwn(form.dataset, "confirmListing") && !confirm(localize("确认取消此发布？", "Cancel this listing?"))) return;
   const button = event.submitter ?? form.querySelector("button");
@@ -289,6 +303,21 @@ function makeRecord(kind, item) {
         field("accountLabel", "账户标识", "Account label", item.account_label),
         field("frozen", "冻结", "Freeze", item.frozen, "checkbox"),
       ], item, kind));
+    }
+    if(document.querySelector("#admin-permissions").dataset.security==="true"){
+      const password=field("password","新密码（留空不修改，12–128 字符）","New password (12–128, blank to keep)","","password");
+      Object.assign(password.querySelector("input"),{minLength:12,maxLength:128,autocomplete:"new-password"});
+      const security=editable("/api/admin/security",[
+        copyFor(make("strong"),"账号安全","Account security"),
+        field("email","邮箱号","Email",item.email,"email"),password,
+        copyFor(make("small"),"保存会撤销现有登录和验证码。","Saving revokes existing sessions and codes."),
+      ],item,kind);
+      security.dataset.sensitive="";
+      security.elements.email.required=Boolean(item.email);
+      for(const [name,value] of [["previousEmail",item.email??""],["version",item.security_version]]) {
+        security.append(Object.assign(make("input"),{type:"hidden",name,value}));
+      }
+      article.append(security);
     }
   } else if (kind === "admins") {
     article.append(make("strong", "A" + String(item.id).padStart(5, "0") + " · " + item.username),
@@ -425,6 +454,10 @@ for (const group of document.querySelectorAll("[data-multiple]")) {
   }
   update();
 }
+for(const form of document.querySelectorAll("[data-match]")) {
+  form.noValidate=true;
+  form.elements.contact.addEventListener("input",()=>clearProblem(form));
+}
 for (const form of document.querySelectorAll("[data-invite]")) {
   const { buyer, seller, role } = form.elements;
   const email = buyer.value;
@@ -473,10 +506,32 @@ for (const form of document.querySelectorAll("[data-listing-form]")) {
   warranty.addEventListener("change", update);
   update();
 }
+const watch=document.querySelector("[data-watch-order]");
+async function paymentCurrent() {
+  if(!watch) return true;
+  try {
+    const row=await api("/api/orders/version?id="+watch.dataset.watchOrder);
+    if(String(row.price_version)!==watch.dataset.version || row.state!==watch.dataset.state){
+      location.reload();
+      return false;
+    }
+    watch.textContent="";
+    return true;
+  } catch {
+    watch.textContent=localize("无法核对最新金额，请暂停付款并刷新。","Cannot verify the amount. Do not pay until refreshed.");
+    return false;
+  }
+}
+if(watch){
+  window.addEventListener("pageshow",paymentCurrent);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden) paymentCurrent();});
+  setInterval(()=>{if(!document.hidden) paymentCurrent();},15000);
+}
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const output = button.parentElement.querySelector("output");
     try {
+      if(watch && !await paymentCurrent()) return;
       await navigator.clipboard.writeText(button.dataset.copy);
       feedback(output,"copied");
     } catch {

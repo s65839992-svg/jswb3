@@ -1,5 +1,9 @@
 // Stable event keys stay in the audit trail. Labels are for display and search only.
 export const auditLabels = {
+  "user.email": ["修改用户邮箱", "Change user email"],
+  "user.password": ["重置用户密码", "Reset user password"],
+  "user.security": ["修改邮箱并重置密码", "Change email and reset password"],
+  "order.reprice": ["调整订单本金或费用", "Change order principal or fee"],
   "user.freeze": ["冻结用户", "Freeze user"],
   "user.update": ["更新用户资料或状态", "Update user profile or status"],
   "admin.create": ["新增管理员", "Create administrator"],

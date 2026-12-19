@@ -8,7 +8,7 @@ import {
 import { auditLabels } from "../../admin/audit-labels.js";
 import { userView } from "./users.js";
 
-const permissions = ["orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
+const permissions = ["users.security","orders.reprice","orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();
@@ -136,7 +136,7 @@ export async function listUsers(context) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pageParams(url), totalPages);
   const { results } = await db.prepare(`
-    SELECT id, email, username, account_label, registration_method, frozen, created_at,
+    SELECT id, email, username, account_label, registration_method, frozen, created_at, security_version,
       password_hash IS NOT NULL AS has_password
     FROM users ${filter} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
   `).bind(...args, pageSize, (page - 1) * pageSize).all();
@@ -205,6 +205,8 @@ export async function saveRole(context, body) {
   requireCondition(name && Array.isArray(body.permissions) && body.permissions.length <= permissions.length &&
     body.permissions.every(permission => permissions.includes(permission)), 400, "invalid");
   requireCondition(!body.permissions.includes("payments.review") || body.permissions.includes("payments.read"),400,"invalid");
+  requireCondition(!body.permissions.includes("users.security") || body.permissions.includes("users.read"),400,"invalid");
+  requireCondition(!body.permissions.includes("orders.reprice") || body.permissions.includes("orders.read"),400,"invalid");
   requireCondition(!body.permissions.includes("users.write") || body.permissions.includes("users.read"), 400, "invalid");
   requireCondition(!body.permissions.some(p=>p.startsWith("withdrawals.")) || body.permissions.includes("finance.read"),400,"invalid");
   const data = JSON.stringify([...new Set(body.permissions)]);

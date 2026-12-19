@@ -53,6 +53,8 @@ export function adminPage(admin,key) {
       ${form("/api/admin/role", input("id", ["现有角色编号（新增时留空）", "Existing role ID (empty for new roles)"], "number", { optional: true }) +
         input("name", ["角色名称", "Role name"]) +
         permissionCheckbox("orders.read",["查看交易","View orders"]) +
+        permissionCheckbox("orders.reprice",["订单改价（需查看交易）","Reprice orders (requires view)"]) +
+        permissionCheckbox("users.security",["账号安全（需查看用户）","Account security (requires view)"]) +
         permissionCheckbox("payments.review",["异常复核","Review exceptions"]) +
         permissionCheckbox("settings.manage",["运营配置","Manage settings"]) +
         permissionCheckbox("users.read", ["查看用户", "View users"]) +
@@ -69,6 +71,6 @@ export function adminPage(admin,key) {
     title: ["JSwb3 管理后台", "JSwb3 Admin"],
     heading: ["管理工作台", "Admin workspace"],
     content: `${["admins","roles"].includes(key)?'<a class="add" href="#create">+ '+words("新增","Add")+'</a>':""}${({users,audit,admins,roles})[key]}
-      <div id="admin-permissions" data-can-edit="${admin.permissions.includes("users.write")}" data-owner="${admin.owner}" hidden></div>`,
+      <div id="admin-permissions" data-security="${admin.permissions.includes("users.security")}" data-can-edit="${admin.permissions.includes("users.write")}" data-owner="${admin.owner}" hidden></div>`,
   };
 }

@@ -2,7 +2,7 @@ import { orderWhere } from "../orders/filters.js";
 
 const quoteWindow = 45 * 60;
 
-export function matchListing(db, listingId, matcherId, now, contact=null) {
+export function matchListing(db, listingId, matcherId, now, contact) {
   return db.prepare(`
     INSERT INTO listing_matches (listing_id, matcher_id, created_at, quote_deadline, matcher_contact)
     SELECT id, ?1, ?2, CASE WHEN kind IN ('buy-app', 'buy-account') THEN ?2 + ?3 END, ?5

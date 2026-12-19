@@ -61,6 +61,15 @@ export async function accept(context,body) {
   return success();
 }
 
+export async function paymentVersion(context) {
+  const user=await actor(context);
+  const id=listingId(context.url.searchParams.get("id"));
+  const row=await context.db.prepare("SELECT price_version,state FROM orders WHERE id=? AND ? IN (buyer,seller)")
+    .bind(id,user.id).first();
+  requireCondition(row,404,"not_found");
+  return json(row);
+}
+
 export async function reserve(context,body) {
   const user = await actor(context);
   const id = listingId(body.id);
@@ -68,6 +77,7 @@ export async function reserve(context,body) {
   const order = await db.prepare("SELECT * FROM orders WHERE id=? AND buyer=?").bind(id,user.id).first();
   requireCondition(order,404,"not_found");
   requireCondition(!order.deadline || order.deadline>now(),409,"match_state");
+  requireCondition(String(order.price_version)===(body.version??"0"),409,"price_conflict");
   if (order.network === body.network && order.state==="pay") return success();
   requireCondition(order.state==="ready",409,"match_state");
   const config = configurations(env).find(item=>item.network===body.network);
@@ -82,16 +92,18 @@ export async function reserve(context,body) {
       amounts AS (SELECT ((?2+i)%?1)*?3 AS discount FROM choices),
       available AS (SELECT discount FROM amounts WHERE NOT EXISTS (
         SELECT 1 FROM orders WHERE network=?4 AND token=?5 AND address=?6 AND payable_amount=?7-discount
+      ) AND NOT EXISTS (
+        SELECT 1 FROM order_price_changes WHERE network=?4 AND token=?5 AND address=?6 AND retired_amount=?7-discount
       ) LIMIT 1)
       UPDATE orders SET coupon_discount=(SELECT discount FROM available),
         payable_amount=original_amount-(SELECT discount FROM available),
         network=?4,token=?5,address=?6,starts_at=unixepoch(),deadline=coalesce(deadline,unixepoch()+2700),state='pay'
-      WHERE id=?8 AND buyer=?9 AND state='ready' AND (deadline IS NULL OR deadline>unixepoch()) AND EXISTS(SELECT 1 FROM available)
+      WHERE id=?8 AND buyer=?9 AND price_version=?10 AND original_amount=?7 AND state='ready' AND (deadline IS NULL OR deadline>unixepoch()) AND EXISTS(SELECT 1 FROM available)
         AND EXISTS(SELECT 1 FROM scan_progress WHERE network=?4 AND token=?5 AND address=?6
           AND covered_at BETWEEN unixepoch()-900 AND unixepoch())
         AND EXISTS(SELECT 1 FROM users WHERE id=?9 AND frozen=0)
       RETURNING id
-    `).bind(slots,seed,step,network,token,address,order.original_amount,id,user.id).first();
+    `).bind(slots,seed,step,network,token,address,order.original_amount,id,user.id,order.price_version).first();
     if (result) return success();
   }
   const existing = await db.prepare("SELECT id FROM orders WHERE id=? AND network=? AND state='pay' AND deadline>unixepoch()").bind(id,network).first();

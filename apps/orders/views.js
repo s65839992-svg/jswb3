@@ -66,7 +66,7 @@ function invitationDetails(terms, buyer) {
 
 export async function invitations(db,user,before,{role,status,q,query},route="/my/orders") {
   const {results} = await db.prepare(`
-    SELECT i.*,o.id AS order_id,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
+    SELECT i.*,o.id AS order_id,o.principal AS current_principal,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
     WHERE ?1 IN (creator,recipient) AND (?2 IS NULL OR i.id<?2) ${orderWhere(true)} ORDER BY i.id DESC LIMIT 21
   `).bind(user.id,before,role,status,q).all();
   const items = results.slice(0,20).map(item=>{
@@ -78,6 +78,7 @@ export async function invitations(db,user,before,{role,status,q,query},route="/m
     else if (item.recipient===user.id) action = form("/api/orders/accept",
       hidden("id",item.id)+submit("确认上述条款","Accept these terms"));
     const terms = JSON.parse(item.terms);
+    if(item.order_id) terms.amount=money(item.current_principal);
     const email = item.buyer===user.id ? terms.seller : terms.buyer;
     return '<article class="trade invite-card"><div class="between"><h2>'+words("担保邀请","Invitation")+" #"+item.id+" · "+words(...roles[item.buyer===user.id?"buyer":"seller"])+'</h2><strong class="state-tag" data-tone="'+
       (item.order_id?orderTone(item):until<=now()?"closed":"ready")+'">'+
@@ -128,6 +129,7 @@ export async function orderPage(context,id) {
   `).bind(user.id,id).first();
   requireCondition(order,404,"not_found");
   const terms = JSON.parse(order.terms);
+  if(order.invitation_id) terms.amount=money(order.principal);
   const buyer = user.id===order.buyer;
   const timed = (order.state==="ready" || order.state==="pay") && order.deadline!=null;
   const due = timed && now()>=order.deadline;
@@ -142,8 +144,9 @@ export async function orderPage(context,id) {
     content += fact("对方联系方式","Counterparty contact",order.matcher_id===user.id
       ? terms.channel+" · "+terms.contact : order.matcher_contact || order.email);
   }
-  content += "</section><aside><h2>"+words("金额明细","Amount breakdown")+"</h2>"+fact("本金","Principal",money(order.principal))+
-    fact("担保费","Escrow fee",money(order.fee)+" ("+order.rate_percent+"%)")+
+  content += "</section><aside><h2>"+words("金额明细","Amount breakdown")+"</h2>"+(order.price_version?'<p class="notice">'+words("订单金额已调整，原付款信息已作废。请核对最新金额及截止时间。","Order repriced. Previous payment details are void. Check the latest amount and deadline.")+'</p>':"")+
+    fact("本金","Principal",money(order.principal)+" USDT")+
+    fact("担保费","Escrow fee",money(order.fee)+" USDT"+(order.price_version?"":" ("+order.rate_percent+"%)"))+
     fieldRow(...labels.payer,words(...roles[order.payer]))+
     fact("基准金额","Original amount",money(order.original_amount)+" USDT");
   if (timed && !due) content += countdown(order.deadline,"付款剩余","Time left");
@@ -154,7 +157,7 @@ export async function orderPage(context,id) {
     if (!configs.length) content += words("测试网配置待补齐","Testnet configuration pending");
     for (const {network} of configs) {
       const label = network==="TRC20"?"TRC20 · Nile":"BEP20 · BSC Testnet";
-      content += form("/api/orders/reserve",hidden("id",id)+hidden("network",network)+submit(label,label));
+      content += form("/api/orders/reserve",hidden("id",id)+hidden("network",network)+hidden("version",order.price_version)+submit(label,label));
     }
   }
   if (order.deadline) content += fact("付款截止","Payment deadline",stamp(order.deadline));
@@ -173,6 +176,9 @@ export async function orderPage(context,id) {
   content += order.paid_at?fact("付款时间","Paid at",stamp(order.paid_at)):"<p>"+(order.state==="pending"?words("已检测到付款，等待链上确认，请勿重复支付。","Payment detected. Awaiting finality. Do not pay again."):words("未支付","Unpaid"))+"</p>";
   if (buyer && timed && !due && order.quote_deadline && !order.payment_evidence_at) {
     content += form("/api/matches/cancel",hidden("id",order.match_id)+submit("取消求购并下架","Cancel and unlist request"));
+  }
+  if(!due && ["ready","pay"].includes(order.state)) {
+    content+='<output role="status" data-watch-order="'+id+'" data-version="'+order.price_version+'" data-state="'+order.state+'"></output>';
   }
   content += "</aside></div>";
   if (order.state==="paid") content+="<section>"+await fulfillmentPanel(context.db,order,buyer)+"</section>";
@@ -379,6 +385,26 @@ export async function adminOrders({db,url},manager) {
         line("付款","Payment",[o.network,o.hash].filter(Boolean).join(" · ")||"—");
       for(const [field,zh,en] of [["deadline","付款截止","Payment deadline"],["paid_at","核销","Credited"],["due","交付截止","Delivery due"],["submitted","交付","Delivered"],["review_until","验收截止","Review deadline"],["posted","结算","Settled"]])
         if(o[field]) html+=line(zh,en,stamp(o[field]));
+      if(manager.permissions.includes("orders.reprice")) {
+        if(await db.prepare("SELECT 1 FROM repriceable WHERE id=?").bind(o.id).first()) {
+          html+='<h3>'+words("订单改价","Reprice order")+'</h3><p>'+words("费用承担方","Fee payer")+" · "+words(...roles[o.payer])+'</p>'+
+            form("/api/admin/reprice",hidden("id",o.id)+hidden("state",o.state)+hidden("version",o.price_version)+
+              input("principal",["本金（USDT）","Principal (USDT)"],"text",{value:money(o.principal)})+
+              input("fee",["费用（USDT）","Fee (USDT)"],"text",{value:money(o.fee)})+
+              input("reason",["改价原因（必填）","Reason (required)"])+
+              '<p>'+words("保留承担方与原付款截止时间。待付款订单将生成新付款金额，旧金额不可再使用。","Fee payer and deadline stay unchanged. A new payment amount replaces any previous one.")+'</p>'+
+              submit("确认改价","Confirm changes"),"data-sensitive data-refresh");
+        } else html+='<p>'+words("当前状态不可改价，或付款数据需核对。","Pricing locked. Check order and payment status.")+'</p>';
+        const history=await db.prepare("SELECT * FROM order_price_changes WHERE order_id=? ORDER BY version DESC LIMIT 20").bind(o.id).all();
+        for(const row of history.results){
+          html+='<section><h3>'+words("改价记录","Price change")+' · V'+row.version+'</h3>'+
+            line("操作","Changed",uid(row.admin_id,"A")+" · "+stamp(row.changed_at))+
+            line("本金","Principal",money(row.old_principal)+" → "+money(row.principal)+" USDT")+
+            line("费用","Fee",money(row.old_fee)+" → "+money(row.fee)+" USDT")+
+            (row.retired_amount?line("原付款金额（已作废）","Voided payment",money(row.retired_amount)+" USDT"):"")+
+            line("原因","Reason",row.reason)+'</section>';
+        }
+      }
       if(o.proof) html+=line("完工凭证","Proof",o.proof);
       const cases=await db.prepare("SELECT * FROM disputes WHERE order_id=? ORDER BY opened DESC,id DESC").bind(o.id).all();
       for(const c of cases.results) html+="<section>"+caseStatus(c)+(manager.permissions.includes("disputes.manage")?
