@@ -41,3 +41,28 @@
 .escrow-progress+.split>.panel{background:#f1f7ee}
 .escrow-progress+.split .rows b{max-width:65%}
 @media(max-width:680px){.activity,.country-grid{grid-template-columns:repeat(2,minmax(0,1fr))}input,select,textarea{font-size:16px}}
+
+.more-regions{grid-column:1/-1;margin:4px 0 12px}
+.more-regions summary{cursor:pointer;color:#155638;font-weight:650;padding:10px 0}
+.more-regions:not([open]) summary>span:last-child,.more-regions[open] summary>span:first-child{display:none}
+.state-tag{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:650;padding:5px 11px;border-radius:18px;background:#edf1f3;color:#344254}
+.state-tag:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%;flex:none}
+[data-tone=ready]{background:#e9efff;color:#274daf}
+[data-tone=pay]{background:#fff2d1;color:#874300}
+[data-tone=pending]{background:#f1ebff;color:#5933aa}
+[data-tone=paid]{background:#e0f6fe;color:#075573}
+[data-tone=accept]{background:#dbf6f4;color:#03645f}
+[data-tone=settling]{background:#eff5d2;color:#505b0e}
+[data-tone=review]{background:#fff0e3;color:#9e4104}
+[data-tone=confirmed]{background:#dbf6e3;color:#14612e}
+[data-tone=timeout]{background:#d4f7f0;color:#125748}
+[data-tone=refund]{background:#fde6f1;color:#972052}
+[data-tone=reject]{background:#ffe5e5;color:#9f2020}
+[data-tone=handled]{background:#e1edff;color:#174990}
+[data-tone=cancelled]{background:#f6ece5;color:#69402c}
+
+.record-card{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;overflow-wrap:anywhere;background:#fff}
+.record-card .workrow{padding:0 0 12px;grid-template-columns:minmax(0,1fr) auto auto auto}
+.record-card .record-summary{padding:12px 0 0;margin:0}
+.record-card .between{flex-wrap:wrap;gap:10px}
+@media(max-width:800px){.record-card .workrow{grid-template-columns:minmax(0,1fr) auto}.record-card{padding:12px}}

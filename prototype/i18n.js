@@ -97,7 +97,7 @@ for(const [zh,en] of Object.entries({
  '如果你是商家，请发布出售开发者账户申请。':'If you are selling, post a developer account listing.',
  '取消未匹配挂单':'Cancel unmatched listing','仅发布者可取消未匹配挂单':'Only the publisher can cancel an unmatched listing.','已取消':'Cancelled','挂单已取消':'Listing cancelled',
  '原型演示账号':'Prototype demo account','当前登录账号':'Current account','切换演示账号可体验另一方的操作。':'Switch demo accounts to try the other party’s actions.',
- '确认发起角色':'Choose your role','发起角色':'Initiator role','暂无担保订单。':'No escrow orders yet.','此邮箱号不属于本平台担保用户，请核对后再填写':'No registered escrow account uses this email. Please check it and try again.',
+ '确认发起角色':'Choose your role','发起角色':'Initiator role','暂无担保订单。':'No escrow orders yet.','您输入的买家/商家邮箱不存在，请输入正确的邮箱。':'No registered escrow account uses this email. Please check it and try again.',
  '已找到平台账号':'Platform account found','买家和商家须为不同账号':'Buyer and seller must be different accounts.',
  '所选角色的邮箱必须是当前登录账号的绑定邮箱':'The selected role must use the email linked to your current account.',
  '邀请已发送，等待被邀请方确认。':'Invitation sent. Waiting for the invited party to confirm.',
