@@ -66,3 +66,10 @@
 .record-card .record-summary{padding:12px 0 0;margin:0}
 .record-card .between{flex-wrap:wrap;gap:10px}
 @media(max-width:800px){.record-card .workrow{grid-template-columns:minmax(0,1fr) auto}.record-card{padding:12px}}
+
+.detail-text .rows>div{display:grid;grid-template-columns:minmax(82px,32%) minmax(0,1fr);align-items:baseline;gap:5px 16px;padding:11px 0;border-bottom:1px solid var(--line)}
+.detail-text .rows>div>b{font-size:15px;line-height:1.6;font-weight:550;max-width:none;text-align:left;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.detail-text .rows .muted,.detail-text small{font-size:13px;color:#58685e}
+.detail-text .narrative{margin:6px 0 14px;padding:12px 15px;background:#f2f6f1;border-left:3px solid #8aab93;border-radius:0 9px 9px 0;white-space:pre-wrap;line-height:1.8;overflow-wrap:anywhere}
+.detail-text h3{margin:16px 0 4px;font-size:16px;color:var(--green)}
+@media(max-width:600px){.detail-text .rows>div{grid-template-columns:minmax(0,1fr);gap:2px;padding:10px 0}}

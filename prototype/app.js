@@ -296,7 +296,7 @@ function scenarioActor(){
 }
 function escrow(){
  return title('担保交易','双方确认条款后付款，凭证验收后放款。',link('/escrow/new','+ 发起担保','btn primary'))+
- `<div class="split">${panel('我的担保订单与邀请',getOrders().filter(x=>x.type==='担保订单'&&escrowIsParticipant(x)).map(orderRow).join('')||'<p class="muted">暂无担保订单。</p>')}<div class="stack">${scenarioActor()}${panel('费用规则',rows([['担保费率','3%'],['最低担保费','30 USDT'],['邀请确认','60 分钟'],['付款时限','45 分钟']]))}</div></div>`;
+ `<div class="split">${panel('我的担保订单与邀请',getOrders().filter(x=>x.type==='担保订单'&&escrowIsParticipant(x)).map(invitationCard).join('')||'<p class="muted">暂无担保订单。</p>')}<div class="stack">${scenarioActor()}${panel('费用规则',rows([['担保费率','3%'],['最低担保费','30 USDT'],['邀请确认','60 分钟'],['付款时限','45 分钟']]))}</div></div>`;
 }
 function escrowEmailField(label,name,value=''){
  return `<label>${label}<input name="${name}" type="email" required value="${safe(value)}" data-escrow-email><small data-email-feedback aria-live="polite"></small></label>`;
@@ -310,6 +310,7 @@ function escrowNew(){
   warrantyFields()+area('担保条款','terms','required')+notice(),'发送担保邀请'))}</div>`;
 }
 function checkEscrowEmail(input){
+ input.removeAttribute("aria-invalid");
  const value=input.value.trim();
  const user=escrowPerson(value);
  const message=value?(user?'已找到平台账号':invalidEscrowEmail):'';
@@ -347,7 +348,10 @@ function orderBadge(status){
  return `<strong class="state-tag" data-tone="${tone}">${safe(status)}</strong>`;
 }
 function caseCard(c){
- return `<article class="record-card"><div class="between"><strong>${safe(c.title)} · ${safe(c.id)}</strong>${orderBadge(c.status)}</div><p>${safe(c.reason)}</p>${link('/order/'+c.order,'查看订单 '+safe(c.order),'btn')}</article>`;
+ return `<article class="record-card"><div class="between"><strong>${safe(c.title)} · ${safe(c.id)}</strong>${orderBadge(c.status)}</div><div class="detail-text">${rows([['提交时间',displayTime(c.createdAt)]])}<small>申请理由</small><p class="narrative">${safe(c.reason)}</p></div>${link('/order/'+c.order,'查看订单 '+safe(c.order),'btn')}</article>`;
+}
+function invitationCard(o){
+ return `<article class="record-card detail-text"><div class="between"><strong>${safe(o.title)}</strong>${orderBadge(o.status)}</div><h3>时间信息</h3>${rows(orderMetadata(o).map(([k,v])=>[k,safe(v)]))}<h3>担保条款</h3>${rows([['担保本金',money(o.price)+' USDT'],['交付期限',safe(o.term)],['质保',warrantyValue(o.warrantyDays)]])}<p class="narrative">${safe(o.terms||'—')}</p>${link('/order/'+o.id,'查看订单 '+safe(o.id),'btn')}</article>`;
 }
 function orderRow(o){
  return `<article class="record-card"><div class="workrow"><div><strong>${safe(o.title)}</strong><br><small>${safe(o.id)}</small></div><div class="work-meta">${safe(o.type)}</div><div>${orderBadge(o.status)}</div>${link('/order/'+o.id,'查看','btn')}</div><dl class="record-summary">${orderMetadata(o).map(([label,value])=>`<div><dt>${label}</dt><dd>${safe(value)}</dd></div>`).join('')}</dl></article>`;
@@ -382,7 +386,7 @@ function orderPage(o){
  let box='';
  if(status==='待对方确认'){
    const mayConfirm=demoActor()?.id===parties.invitedId;
-   box=panel('确认担保条款',`<p>${safe(o.terms)}</p>${rows([
+   box=panel('确认担保条款',`<p class="narrative">${safe(o.terms)}</p>${rows([
     ['发起角色',parties.initiatorId===parties.buyerId?'买家':'商家'],['买家邮箱号',safe(o.buyerEmail||'—')],['商家邮箱号',safe(o.sellerEmail||'—')],
     ['担保本金',money(o.price)+' USDT'],['期限',safe(o.term)],['质保',warrantyValue(o.warrantyDays)]
    ])}<div class="actions divider">${mayConfirm?btn('确认条款','advance|'+o.id+'|待付款','primary'):'<p class="muted">邀请已发送，等待被邀请方确认。</p>'}</div>`);
@@ -402,7 +406,7 @@ function orderPage(o){
   const copy={'已放款':'款项已结算至商家可提现余额。','已退款':'买家实际支付金额已转入买家可提现余额。','已关闭':'订单关闭。迟到款项由客服核对。','已取消':'需求发布方已取消订单。','仲裁中':'平台正在审核交付情况。放款已暂停。'};
   box=panel('订单结果',`<p>${copy[status]||safe(status)}</p>${status==='已放款'&&isBuyer?link('/order/'+o.id+'/case','提交质保投诉','btn'):''}${status==='仲裁中'?link('/admin/cases','查看后台仲裁','btn'):''}`);
  }
- return back('/orders','我的订单')+title(safe(o.title),safe(o.id)+' · '+safe(o.type),orderBadge(status))+`<div class="stepbar ${escrowOrder?'escrow-progress':''}">${stages.map((x,i)=>`<span class="${i===active?'current':''}">${x}</span>`).join('')}</div><div class="split"><div class="stack">${scenarioActor()}${escrowOrder?notice():''}${canCancelDemand(o)?btn('取消需求订单','cancel-demand|'+o.id):''}${clock?panel('',`<div class="between"><div><small>${status==='待验收'?'验收剩余':status==='待付款'?'付款剩余':status==='待对方确认'?'邀请确认剩余':'报价确认剩余'}</small><div class="deal" id="countdown" data-id="${o.id}">${clock}</div></div>${orderBadge(status)}</div>`):''}${box}</div>${panel('交易快照',extras)}</div><div class="stack">${personalCases().filter(c=>c.order===o.id).map(caseCard).join('')}</div>`;
+ return back('/orders','我的订单')+title(safe(o.title),safe(o.id)+' · '+safe(o.type),orderBadge(status))+`<div class="stepbar ${escrowOrder?'escrow-progress':''}">${stages.map((x,i)=>`<span class="${i===active?'current':''}">${x}</span>`).join('')}</div><div class="split ${escrowOrder||personalCases().some(c=>c.order===o.id)?'detail-text':''}"><div class="stack">${scenarioActor()}${escrowOrder?notice():''}${canCancelDemand(o)?btn('取消需求订单','cancel-demand|'+o.id):''}${clock?panel('',`<div class="between"><div><small>${status==='待验收'?'验收剩余':status==='待付款'?'付款剩余':status==='待对方确认'?'邀请确认剩余':'报价确认剩余'}</small><div class="deal" id="countdown" data-id="${o.id}">${clock}</div></div>${orderBadge(status)}</div>`):''}${box}</div>${panel('交易快照',extras)}</div><div class="stack">${personalCases().filter(c=>c.order===o.id).map(caseCard).join('')}</div>`;
 }
 function casePage(o){
  if(!o) return title('订单不存在');
@@ -937,6 +941,11 @@ function checkTradeForm(f){
  for(const field of f.elements){
   const region=field===search;
   if(region?f.querySelector('[name=regions]:checked'):(!field.willValidate||field.validity.valid&&(!field.required||field.value.trim())))continue;
+  if(field.matches('[data-escrow-email]')&&field.value.trim()){
+   checkEscrowEmail(field);
+   field.setAttribute('aria-invalid','true');
+   field.focus({preventScroll:true});field.scrollIntoView({block:'center'});return false;
+  }
   const error=document.createElement('span');error.className='field-error';error.id='field-problem';error.setAttribute('role','alert');
   error.textContent=language==='en'?(region?'Select at least one region.':'Complete this field correctly.'):(region?'请至少选择一个上架地区。':'请填写此项并检查格式。');
   field.after(error);field.setAttribute('aria-invalid','true');field.setAttribute('aria-describedby',error.id);
