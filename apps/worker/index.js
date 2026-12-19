@@ -87,7 +87,7 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
