@@ -101,7 +101,7 @@ export async function configured(db,kind,legacy) {
 }
 
 export async function correct(context,body) {
-  const admin=await requireAdmin(context,"owner");
+  const admin=await requireAdmin(context,"payments.correct");
   const {network,tx,index,target,action,proof}=body;
   requireCondition([network,tx,index].every(v=>typeof v==="string"&&v.length>0&&v.length<=100)&&
     Number.isSafeInteger(Number(target))&&Number(target)>0&&["request","approve"].includes(action),400,"invalid");

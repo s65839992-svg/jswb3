@@ -43,6 +43,9 @@ body:has(.rail){background:#f7f8f4;color:#172921;font:15px/1.55 Inter,"PingFang 
 .rail~main [data-list]>h2{display:none}
 .rail~main .records article{padding:11px 14px}
 .rail~main :is(.records,article) form{margin-block:10px}
+.rail~main [data-owner-only]{grid-column:1/-1;min-width:0;border:1px solid #b9d6b1;border-radius:12px;padding:12px;background:#eff7ec}
+.rail~main [data-owner-only] legend{font-weight:700;color:#154d39}
+.rail~main [data-owner-only] p{margin:0 0 10px;font-size:14px}
 .rail~main [data-api="/api/admin/role"]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px}
 .rail~main [data-api="/api/admin/role"] label:has(input[type=checkbox]){background:#f7f8f4;padding:10px;border-radius:8px;margin:0}
 .rail~main [data-api="/api/admin/role"] label:has(input:not([type=checkbox])){grid-column:1/-1}

@@ -12,7 +12,7 @@ export const modules = {
   withdrawals:["finance.read","资金与提现","Withdrawals"],
   words:["settings.manage","敏感词","Restricted words"],
   settings:["settings.manage","运营配置","Settings"],
-  admins:["owner","管理员","Administrators"],
+  admins:["admins.manage","管理员","Administrators"],
   roles:["owner","角色管理","Roles"],
   audit:["audit.read","操作记录","Audit log"],
 };

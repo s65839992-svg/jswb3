@@ -66,7 +66,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -206,6 +206,33 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(records[0].actionLabel[0],label);
   }
   await viewer("/api/admin/audit?q=support",{status:403});
+  {
+    const endpoint="/api/admin/role", list="/api/admin/access?kind=roles";
+    const root=roles.records.find(row=>row.id===1);
+    const rights=JSON.parse(root.permissions);
+    assert.ok(rights.includes("admins.manage")&&rights.includes("payments.correct"));
+    const edit={id:1,name:root.name,previousPermissions:root.permissions,permissions:[]};
+    await viewer(endpoint,{body:edit,status:403});
+    for(const key of ["admins.manage","payments.correct"])
+      await owner(endpoint,{body:{id:roleId,name:"Read only",permissions:["payments.read",key]},status:403});
+    await owner(endpoint,{body:{...edit,name:"Other"},status:409});
+    await owner(endpoint,{body:{...edit,permissions:["orders.reprice"]},status:400});
+    await owner(endpoint,{body:edit});
+    for(const url of ["/admin/users","/admin/admins","/api/admin/access?kind=admins","/admin/payments","/admin/orders","/api/admin/audit"])
+      await owner(url,{status:403});
+    for(const url of ["/api/admin/account","/api/admin/security","/api/admin/reprice","/api/admin/correction"])
+      await owner(url,{body:{},status:403});
+    await owner("/admin/roles");
+    const saved=(await (await owner(list)).json()).records.find(row=>row.id===1);
+    assert.deepEqual(JSON.parse(saved.permissions),[]);
+    await owner(endpoint,{body:{...edit,permissions:rights},status:409});
+    await owner(endpoint,{body:{...edit,previousPermissions:saved.permissions,permissions:rights}});
+    await owner("/admin/admins");
+    const changes=(await (await owner("/api/admin/audit?q=role.owner")).json()).records;
+    assert.equal(changes.length,2);
+    assert.match(changes[0].target,/[+]orders.reprice/);
+    assert.match(changes[1].target,/-users.security/);
+  }
   const query = await (await viewer("/api/admin/users?q=U00145")).json();
   assert.deepEqual(query.users.map(record => record.uid), ["U00145"]);
   const common = {
@@ -1152,7 +1179,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

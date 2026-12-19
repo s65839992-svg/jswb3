@@ -87,12 +87,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,ownerPermissionsVersion:versions.owner_permissions_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });

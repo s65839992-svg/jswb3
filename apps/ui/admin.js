@@ -52,6 +52,10 @@ export function adminPage(admin,key) {
   const roles=listing("roles",["角色","Roles"])+`<section id="create"><h2>${words("新增或编辑角色", "Create or edit a role")}</h2>
       ${form("/api/admin/role", input("id", ["现有角色编号（新增时留空）", "Existing role ID (empty for new roles)"], "number", { optional: true }) +
         input("name", ["角色名称", "Role name"]) +
+        '<fieldset data-owner-only hidden disabled><legend>'+words("超级管理员专属","Super administrator only")+'</legend>'+
+        '<p>'+words("角色管理始终保留。保存后当前角色立即生效。","Role management stays available. Changes apply immediately.")+'</p>'+
+        permissionCheckbox("admins.manage",["管理员管理","Manage administrators"])+
+        permissionCheckbox("payments.correct",["人工补单（需查看入账）","Manual corrections (requires transfer access)"])+'</fieldset>'+
         permissionCheckbox("orders.read",["查看交易","View orders"]) +
         permissionCheckbox("orders.reprice",["订单改价（需查看交易）","Reprice orders (requires view)"]) +
         permissionCheckbox("users.security",["账号安全（需查看用户）","Account security (requires view)"]) +

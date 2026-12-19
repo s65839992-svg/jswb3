@@ -9,6 +9,7 @@ export const auditLabels = {
   "admin.create": ["新增管理员", "Create administrator"],
   "admin.update": ["更新管理员", "Update administrator"],
   "admin.disable": ["停用管理员", "Disable administrator"],
+  "role.owner": ["修改超级管理员权限", "Update super administrator permissions"],
   "role.create": ["新增角色", "Create role"],
   "role.update": ["修改角色权限或名称", "Update role permissions or name"],
   "listing.hide": ["下架发布", "Hide listing"],

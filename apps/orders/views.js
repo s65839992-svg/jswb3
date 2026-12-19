@@ -227,7 +227,7 @@ export async function ledger({db,url,manager}) {
     line("金额","Amount",transferAmount(row))+line("最小单位","Raw units",row.amount)+
     line("订单","Order",row.order_id??"—")+
     line("买家","Buyer",row.buyer&&row.status==="credited"?[uid(row.buyer),row.username,row.email].join(" · "):"")+
-    (manager.owner?correctionPanel(row):"")+
+    (manager.owner && manager.permissions.includes("payments.correct")?correctionPanel(row):"")+
     (row.reviewed?line("已复核","Reviewed",[stamp(row.reviewed),uid(row.reviewer,"A"),row.note].join(" · ")):
       manager.permissions.includes("payments.review")&&!["credited","pending"].includes(row.status)?
         form("/api/admin/review",hidden("network",row.network)+hidden("tx",row.tx)+hidden("index",row.event_index)+

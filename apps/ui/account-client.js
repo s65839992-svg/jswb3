@@ -170,6 +170,8 @@ document.addEventListener("submit", async event => {
   if (!form.dataset.api) return;
   if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
   event.preventDefault();
+  if(form.dataset.api==="/api/admin/role" && form.elements.id.value==="1" &&
+    !confirm(localize("确认修改超级管理员权限？将立即生效，角色管理始终保留。","Apply super administrator permissions now? Role management will remain available."))) return;
   if(form.hasAttribute("data-sensitive") && !confirm(form.dataset.api==="/api/admin/security"
     ? localize("确认修改账号安全信息？该用户需要重新登录。","Change account security and sign this user out?")
     : localize("确认改价？原付款信息将作废，截止时间不变。","Reprice and invalidate previous payment instructions? The deadline stays unchanged."))) return;
@@ -212,6 +214,10 @@ document.addEventListener("submit", async event => {
       }
     }
     const result = await api(form.dataset.api, body);
+    if(form.dataset.api==="/api/admin/role" && body.id===1){
+      location.reload();
+      return;
+    }
     for (const field of form.querySelectorAll('input[type="password"]')) field.value = "";
     if (Object.hasOwn(form.dataset, "refresh")) {
       location.reload();
@@ -330,20 +336,26 @@ function makeRecord(kind, item) {
       ], item, kind));
     }
   } else if (kind === "roles") {
-    article.append(make("strong", String(item.id) + " · " + item.name), make("p", JSON.parse(item.permissions).join(" · ") || "—"));
-    if (item.id > 1) {
-      const edit = copyFor(make("button"), "编辑角色", "Edit role");
-      edit.type = "button";
-      edit.addEventListener("click", () => {
-        const form = document.querySelector('[data-api="/api/admin/role"]');
-        form.elements.id.value = item.id;
-        form.elements.name.value = item.name;
-        const permissions = JSON.parse(item.permissions);
-        for (const checkbox of form.querySelectorAll('[name="permissions"]')) checkbox.checked = permissions.includes(checkbox.value);
-        form.elements.name.focus();
-      });
-      article.append(edit);
-    }
+    const title=item.id===1 ? copyFor(make("strong"),"1 · 超级管理员","1 · Super administrator") :
+      make("strong",String(item.id)+" · "+item.name);
+    const permissions=JSON.parse(item.permissions);
+    const labels=[...document.querySelectorAll('[data-api="/api/admin/role"] [name="permissions"]')]
+      .filter(box=>permissions.includes(box.value)).map(box=>box.parentElement.querySelector("span"));
+    article.append(title,copyFor(make("p"),labels.map(el=>el.dataset.zh).join(" · ")||"—",
+      labels.map(el=>el.dataset.en).join(" · ")||"—"));
+    const edit = item.id===1 ? copyFor(make("button"),"编辑超级管理员权限","Edit super administrator permissions") :
+      copyFor(make("button"), "编辑角色", "Edit role");
+    edit.type = "button";
+    edit.addEventListener("click", () => {
+      const form = document.querySelector('[data-api="/api/admin/role"]');
+      roleMode(form,item);
+      form.elements.id.value = item.id;
+      form.elements.name.value = item.name;
+      for (const checkbox of form.querySelectorAll('[name="permissions"]')) checkbox.checked = permissions.includes(checkbox.value);
+      (item.id===1 ? form.querySelector('[name="permissions"]') : form.elements.name).focus();
+      form.scrollIntoView({block:"start"});
+    });
+    article.append(edit);
   } else {
     article.append(copyFor(make("strong"), ...(item.actionLabel ?? [item.action, item.action])),
       make("p", [formatTime(item.occurred_at), item.target, item.admin_username, item.adminUid].join(" · ")));
@@ -363,10 +375,31 @@ function makeRecord(kind, item) {
 }
 
 document.querySelector(".rail [aria-current]")?.scrollIntoView({block:"nearest",inline:"nearest"});
+function roleMode(form,item) {
+  const owner=item?.id===1;
+  const exclusive=form.querySelector("[data-owner-only]");
+  exclusive.disabled=exclusive.hidden=!owner;
+  form.elements.id.readOnly=form.elements.name.readOnly=owner;
+  form.querySelector('[name="previousPermissions"]')?.remove();
+  if(owner) form.append(Object.assign(make("input"),{name:"previousPermissions",type:"hidden",value:item.permissions}));
+}
+
+const roleEditor=document.querySelector('[data-api="/api/admin/role"]');
+roleEditor?.addEventListener("change",event=>{
+  const box=event.target;
+  if(box.name!=="permissions") return;
+  const needs={"users.security":"users.read","users.write":"users.read","orders.reprice":"orders.read",
+    "payments.review":"payments.read","payments.correct":"payments.read","withdrawals.review":"finance.read","withdrawals.manage":"finance.read"};
+  for(const control of roleEditor.querySelectorAll('[name="permissions"]')){
+    if(box.checked && needs[box.value]===control.value) control.checked=true;
+    if(!box.checked && needs[control.value]===box.value) control.checked=false;
+  }
+});
 document.querySelector(".add")?.addEventListener("click",()=>{
   const role=document.querySelector('[data-api="/api/admin/role"]');
   if(role) {
     role.reset();
+    roleMode(role);
     const output=role.querySelector("output");
     output.replaceChildren();
     delete output.dataset.zh;
