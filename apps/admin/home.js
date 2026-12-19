@@ -1,4 +1,5 @@
 import { words, escape, form, submit } from "../ui/layout.js";
+import { logo } from "../ui/logo.js";
 import { stamp, pager, pageNumber } from "../orders/views.js";
 
 export const modules = {
@@ -9,8 +10,9 @@ export const modules = {
   disputes:["disputes.manage","退款与仲裁","Disputes"],
   payments:["payments.read","入账记录","Deposits"],
   withdrawals:["finance.read","资金与提现","Withdrawals"],
+  words:["settings.manage","敏感词","Restricted words"],
   settings:["settings.manage","运营配置","Settings"],
-  admins:["owner","管理员","Administrators"],
+  admins:["admins.manage","管理员","Administrators"],
   roles:["owner","角色管理","Roles"],
   audit:["audit.read","操作记录","Audit log"],
 };
@@ -22,8 +24,8 @@ export function workspace(admin,path,page) {
     const href="/admin/"+key;
     return '<a href="'+href+'" '+(path===href?'aria-current="page"':'')+'>'+label(key)+'</a>';
   }).join("");
-  return {...page,admin:true,sidebar:'<aside class="rail"><strong>JSwb3</strong>'+links+'</aside>',
-    toolbar:escape(admin.username)+" · "+escape(admin.uid)+form("/api/admin/logout",submit("退出后台","Sign out"))};
+  return {...page,admin:true,sidebar:'<aside class="rail"><strong><img src="'+logo+'" alt="">JSwb3</strong><small>'+words("管理后台","Administration")+'</small>'+links+'</aside>',
+    toolbar:'<b>JSwb3 · '+words("管理后台","Admin")+'</b>'+escape(admin.username)+" · "+escape(admin.uid)+form("/api/admin/logout",submit("退出后台","Sign out"))};
 }
 
 export async function dashboard({db,url},admin) {
@@ -39,9 +41,13 @@ export async function dashboard({db,url},admin) {
   const total=counts.reduce((sum,r)=>sum+r.n,0);
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/6)));
   const rows=total?(await db.prepare(union+" ORDER BY moment DESC,kind,ref DESC LIMIT 6 OFFSET ?").bind((n-1)*6).all()).results:[];
-  const cards=queues.map(([key,,,,zh,en,status])=>'<a class="metric" href="/admin/'+key+'?status='+(key==="payments"?"exception":key==="withdrawals"?"active":status)+'">'+words(zh,en)+'<b>'+(counts.find(r=>r.kind===key)?.n||0)+'</b>→</a>').join("");
-  const items=rows.map(r=>'<a class="task" href="/admin/'+r.kind+'?id='+r.ref+'">'+label(r.kind)+' #'+r.ref+' · '+stamp(r.moment)+' →</a>').join("");
+  const cards=queues.map(([key,,,,zh,en,status])=>'<a class="metric" href="/admin/'+key+'?status='+(key==="payments"?"exception":key==="withdrawals"?"active":status)+'">'+words(zh,en)+'<b>'+String(counts.find(r=>r.kind===key)?.n||0).padStart(2,"0")+'</b><small>'+words("查看队列","Open queue")+' →</small></a>' ).join("");
+  const items=rows.map(r=>'<a class="task" href="/admin/'+r.kind+'?id='+r.ref+'">'+'<strong>'+label(r.kind)+' #'+r.ref+'</strong><time>'+stamp(r.moment)+'</time><span>→</span></a>').join("");
   return {heading:modules[""].slice(1),title:modules[""].slice(1),content:
-    '<div class="metrics">'+cards+'</div><div class="desk"><section><h2>'+words("优先处理","Priority queue")+'</h2>'+
-    (items||words("暂无待办","No tasks"))+pager(url,n,total,6)+'</section><section><h2>'+words("资金规则","Payment terms")+'</h2>TRC20 · BEP20 / '+words("提现手续费","Withdrawal fee")+' 2.50 USDT · '+words("验收期","Review window")+' 24 h</section></div>'};
+    '<p class="intro">'+words("查看待办、订单进度和资金异常。","Review tasks, transaction progress and exceptions.")+'</p><div class="metrics">'+cards+'</div><div class="desk"><section><h2>'+words("优先处理","Priority queue")+'</h2>'+
+    (items||words("暂无待办","No tasks"))+pager(url,n,total,6)+'</section><section><h2>'+words("资金概况","Funds overview")+'</h2><dl>'+
+    '<dt>'+words("链上付款网络","Networks")+'</dt><dd>TRC20 / BEP20</dd>'+
+    (allowed(admin,"payments")?'<dt>'+words("异常队列","Exceptions")+'</dt><dd>'+(counts.find(r=>r.kind==="payments")?.n||0)+'</dd>':"")+
+    '<dt>'+words("提现固定费","Withdrawal fee")+'</dt><dd>2.50 USDT</dd><dt>'+words("验收期","Acceptance")+'</dt><dd>24 h</dd></dl>'+
+    (allowed(admin,"audit")?'<a href="/admin/audit">'+words("操作记录","Audit log")+' →</a>':"")+'</section></div>'};
 }

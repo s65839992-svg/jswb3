@@ -24,7 +24,7 @@ export function loginPage(next, googleEnabled) {
   };
 }
 
-export function profilePage(user, returnTo = "/my") {
+export function profilePage(user, counts, returnTo = "/my") {
   const profile = form("/api/user/profile", input("username", ["用户名", "Username"], "text", { value: user.username }) +
     input("accountLabel", ["账户标识", "Account label"], "text", { value: user.account_label, optional: true }) +
     submit("保存资料", "Save profile"));
@@ -41,10 +41,12 @@ export function profilePage(user, returnTo = "/my") {
     title: ["JSwb3 个人中心", "JSwb3 profile"],
     heading: ["个人中心", "My account"],
     content: `<div class="between"><strong>${escape(user.username)}</strong><span>UID ${escape("U" + String(user.id).padStart(5, "0"))}</span></div>
-      <div class="shortcuts"><a href="/my/listings">${words("我的发布","My listings")}</a><a href="/my/balance">${words("资金中心","Balance")}</a><a href="/my/orders">${words("我的订单","My orders")}</a>
-      <a href="/my/orders#invites">${words("担保邀请","Invitations")}</a>
-      <a href="/my/orders?status=cases">${words("售后记录","My cases")}</a>
-      <a href="#security">${words("账号安全","Security")}</a></div>
+      <div class="between"><h2>${words("我的交易","My activity")}</h2><small>${words("待处理 / 总条数","Pending / Total")}</small></div>
+      <div class="shortcuts">${[
+        ["listings","我的发布","My listings"],["balance","资金中心","Balance"],
+        ["orders","我的订单","My orders"],["invitations","担保邀请","Invitations"],["cases","售后记录","My cases"]
+      ].map(([key,zh,en])=>'<a href="/my/'+key+'">'+words(zh,en)+'<b>'+(counts[key]??"0/0")+'</b></a>').join("")}</div>
+      <div class="between"><h2>${words("账号设置","Account settings")}</h2><a href="#security">${words("账号安全","Security")}</a></div>
       <div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
       <section><h2>${words("邮箱绑定", "Email binding")}</h2>${binding}</section>
       <section id="security"><h2>${words("密码", "Password")}</h2>${credentials}</section></div>

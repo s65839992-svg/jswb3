@@ -5,9 +5,11 @@ import {
 import {
   clean, clearSession, cookie, cookieValue, json, limit, now, requireCondition, sessionCookie, sessionId, uid,
 } from "./http.js";
+import { auditLabels } from "../../admin/audit-labels.js";
 import { userView } from "./users.js";
 
-const permissions = ["orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
+const exclusive = ["admins.manage","payments.correct"];
+const permissions = [...exclusive,"users.security","orders.reprice","orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();
@@ -29,7 +31,8 @@ export async function currentAdmin(context) {
 export async function requireAdmin(context, permission) {
   const admin = await currentAdmin(context);
   requireCondition(admin, 401, "admin_login");
-  requireCondition(permission === "owner" ? admin.owner : admin.permissions.includes(permission), 403, "forbidden");
+  requireCondition(permission === "owner" ? admin.owner :
+    admin.permissions.includes(permission) && (!exclusive.includes(permission) || admin.owner), 403, "forbidden");
   return admin;
 }
 
@@ -67,7 +70,7 @@ export async function enrollStart(context, body, bootstrap = false) {
       await equal(env.ADMIN_BOOTSTRAP_TOKEN, body.token), 403, "forbidden");
     requireCondition(!(await db.prepare("SELECT 1 FROM admins LIMIT 1").first()), 409, "conflict");
   } else {
-    creator = await requireAdmin(context, "owner");
+    creator = await requireAdmin(context, "admins.manage");
     roleId = body.roleId;
     requireCondition(Number.isSafeInteger(roleId) && roleId > 1 &&
       await db.prepare("SELECT 1 FROM admin_roles WHERE id = ?").bind(roleId).first(), 400, "invalid");
@@ -91,7 +94,7 @@ export async function enrollFinish(context, body) {
   const pending = await db.prepare("SELECT * FROM admin_enrollments WHERE digest = ? AND expires_at > ?").bind(key, now()).first();
   requireCondition(pending, 400, "invalid");
   const bootstrap = pending.creator === null;
-  const creator = bootstrap ? null : await requireAdmin(context, "owner");
+  const creator = bootstrap ? null : await requireAdmin(context, "admins.manage");
   requireCondition(bootstrap ? env.ADMIN_BOOTSTRAP_TOKEN : creator.id === pending.creator, 403, "forbidden");
   await limit(context, "admin-enroll-confirm", key, 6, 600);
   const step = await totpStep(await decryptTotp(env.ADMIN_TOTP_KEY, pending.totp_ciphertext, pending.username), clean(body.code, 6), now());
@@ -135,7 +138,7 @@ export async function listUsers(context) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pageParams(url), totalPages);
   const { results } = await db.prepare(`
-    SELECT id, email, username, account_label, registration_method, frozen, created_at,
+    SELECT id, email, username, account_label, registration_method, frozen, created_at, security_version,
       password_hash IS NOT NULL AS has_password
     FROM users ${filter} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
   `).bind(...args, pageSize, (page - 1) * pageSize).all();
@@ -167,19 +170,22 @@ export async function listAudit(context) {
   const { db, url } = context;
   await requireAdmin(context, "audit.read");
   const q=(url.searchParams.get("q")||"").trim().slice(0,120);
-  const filter=" WHERE instr(lower(action||' '||target||' '||admin_username||' '||id||' '||printf('A%05d',admin_id)),lower(?))";
-  const { total } = await db.prepare("SELECT count(*) AS total FROM admin_audit"+filter).bind(q).first();
+  const keys=q ? Object.keys(auditLabels).filter(key=>auditLabels[key].some(
+    label=>label.toLowerCase().includes(q.toLowerCase()))) : [];
+  const filter=" WHERE instr(lower(action||' '||target||' '||admin_username||' '||id||' '||printf('A%05d',admin_id)),lower(?))"+
+    (keys.length?" OR action IN ("+keys.map(()=>"?").join(",")+")":"");
+  const { total } = await db.prepare("SELECT count(*) AS total FROM admin_audit"+filter).bind(q,...keys).first();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pageParams(url), totalPages);
   const { results } = await db.prepare("SELECT * FROM admin_audit"+filter+" ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?")
-    .bind(q,pageSize, (page - 1) * pageSize).all();
-  return json({ records: results.map(row => ({ ...row, adminUid: uid(row.admin_id, "A") })), page, totalPages });
+    .bind(q,...keys,pageSize, (page - 1) * pageSize).all();
+  return json({ records: results.map(row => ({ ...row, actionLabel:auditLabels[row.action]??[row.action,row.action], adminUid: uid(row.admin_id, "A") })), page, totalPages });
 }
 
 export async function listAccess(context) {
   const { db, url } = context;
-  await requireAdmin(context, "owner");
   const kind = url.searchParams.get("kind") === "roles" ? "roles" : "admins";
+  await requireAdmin(context,kind==="roles"?"owner":"admins.manage");
   const table = kind === "roles" ? "admin_roles" : "admins";
   const fields = kind === "roles" ? "id, name, permissions" : "id, username, enabled, role_id";
   const q=(url.searchParams.get("q")||"").trim().slice(0,120);
@@ -200,11 +206,34 @@ export async function saveRole(context, body) {
   const name = clean(body.name, 60);
   requireCondition(name && Array.isArray(body.permissions) && body.permissions.length <= permissions.length &&
     body.permissions.every(permission => permissions.includes(permission)), 400, "invalid");
+  requireCondition(body.id===1 || !body.permissions.some(p=>exclusive.includes(p)),403,"forbidden");
+  requireCondition(!body.permissions.includes("payments.correct") || body.permissions.includes("payments.read"),400,"invalid");
   requireCondition(!body.permissions.includes("payments.review") || body.permissions.includes("payments.read"),400,"invalid");
+  requireCondition(!body.permissions.includes("users.security") || body.permissions.includes("users.read"),400,"invalid");
+  requireCondition(!body.permissions.includes("orders.reprice") || body.permissions.includes("orders.read"),400,"invalid");
   requireCondition(!body.permissions.includes("users.write") || body.permissions.includes("users.read"), 400, "invalid");
   requireCondition(!body.permissions.some(p=>p.startsWith("withdrawals.")) || body.permissions.includes("finance.read"),400,"invalid");
   const data = JSON.stringify([...new Set(body.permissions)]);
   const id = body.id;
+  if(id===1) {
+    // Only change the permission list. Role administration is tied to the
+    // owner identity so even an empty selection remains recoverable.
+    const current=await db.prepare("SELECT name,permissions FROM admin_roles WHERE id=1").first();
+    requireCondition(name===current.name && body.previousPermissions===current.permissions,409,"conflict");
+    const before=JSON.parse(current.permissions);
+    const added=body.permissions.filter(p=>!before.includes(p));
+    const removed=before.filter(p=>!body.permissions.includes(p));
+    if(!added.length&&!removed.length) return json({ok:true});
+    const target=["#1",...added.map(p=>"+"+p),...removed.map(p=>"-"+p)].join(" ");
+    const [,record]=await db.batch([
+      db.prepare("UPDATE admin_roles SET permissions=? WHERE id=1 AND permissions=? AND name=?")
+        .bind(data,current.permissions,current.name),
+      db.prepare(`INSERT INTO admin_audit(occurred_at,action,target,admin_id,admin_username)
+        SELECT unixepoch(),'role.owner',?,?,? WHERE changes()=1`).bind(target,admin.id,admin.username)
+    ]);
+    requireCondition(record.meta.changes===1,409,"conflict");
+    return json({ok:true});
+  }
   requireCondition(id == null || (Number.isSafeInteger(id) && id > 1), 400, "invalid");
   const mutation = id == null
     ? db.prepare("INSERT INTO admin_roles(name, permissions,created_at) VALUES (?, ?,unixepoch()) ON CONFLICT(name) DO NOTHING").bind(name, data)
@@ -220,7 +249,7 @@ export async function saveRole(context, body) {
 
 export async function updateAdmin(context, body) {
   const { db } = context;
-  const actor = await requireAdmin(context, "owner");
+  const actor = await requireAdmin(context, "admins.manage");
   const { id, roleId, enabled } = body;
   requireCondition(Number.isSafeInteger(id) && id > 1 && Number.isSafeInteger(roleId) && roleId > 1 &&
     typeof enabled === "boolean", 400, "invalid");

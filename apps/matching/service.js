@@ -12,10 +12,10 @@ export async function changeMatch(context, body, action) {
   const time = now();
   let result;
   if (action === "match") {
+    const contact = typeof body.contact==="string" ? body.contact.trim() : "";
+    requireCondition(contact.length>0 && contact.length<=120,400,"match_contact");
     await expireQuotes(db, time);
-    const contact = body.contact ?? "";
-    requireCondition(typeof contact==="string" && contact.length<=120,400,"invalid");
-    result = await matchListing(db, id, user.id, time, contact.trim() || null);
+    result = await matchListing(db, id, user.id, time, contact);
   } else if (action === "quote" || action === "confirm") {
     const input = action === "quote" ? body.price : body.revision;
     requireCondition((typeof input === "number" || typeof input === "string") && /^\d+$/.test(String(input)), 400, "invalid");

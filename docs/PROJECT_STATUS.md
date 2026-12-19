@@ -1,6 +1,10 @@
 # JSwb3 项目进度
 
-第 1～12 批已合并。第 12 批 [管理后台](batch-12-staging.md) 应用 8bffbc0 位于 [PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，已合并于 127d432。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[预发 b74470e](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 已通过，[PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 已合并。Google OAuth 挂起，仅预发。
+> 2026-12-19 第 14 批追加更新（PRD v0.18）。[最新验收范围](batch-14-staging.md#超级管理员权限编辑)取代下文旧版折叠方案和挂起安排。地区默认展示前 8 个，其余可展开，其他参数始终展示，订单 #8 已自然放款并完成两次只读对账。新匹配须填写联系方式，账号安全、订单改价分别授权，改价后原付款金额停用。超级管理员可编辑自身权限，角色管理始终保留。
+
+第 1～13 批已合并。[PR #14](https://github.com/s65839992-svg/jswb3/pull/14) 合并于 df3c734。当前为[第 14 批截图、权限和页面验收](batch-14-staging.md)，截图修复 b4f13bc，初次页面调整 39ed135，挂单 16 与操作记录修订 9985aae，[草稿 PR #15](https://github.com/s65839992-svg/jswb3/pull/15) 待评审。只读身份本轮按用户选择保留本地证据。
+
+以下是历史批次记录。第 12 批 [管理后台](batch-12-staging.md) 应用 8bffbc0 位于 [PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，已合并于 127d432。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[预发 b74470e](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 已通过，[PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 已合并。Google OAuth 挂起，仅预发。
 
 第 10 批复核的 [PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit) 的 DOCX MD5 为 `4a25bce8736fdb2e6fbe44508cc11cc2`。后续先核对 [Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA)。[原型和差异](DESIGN_AUDIT.md) 与 [开发约定](../AGENTS.md) 分别记录界面和执行规则。
 
@@ -33,7 +37,7 @@
 | [apps/ui](../apps/ui)、apps/web、apps/admin | 公共 HTML 布局与样式、浏览器脚本、用户与后台界面。核对实际路由后再定位页面 |
 | [apps/listings](../apps/listings)、[apps/matching](../apps/matching) | 字段、发布、查询、撮合、报价、通知 |
 | [apps/orders](../apps/orders)、[apps/finance](../apps/finance) | 订单、扫链、履约、仲裁、资金和提现核验 |
-| [migrations](../migrations)、[test](../test) | 第 12 批分支 D1 0001～0011，含状态触发器、唯一约束和视图。Node 测试通过 Miniflare 运行 Worker |
+| [migrations](../migrations)、[test](../test) | 第 14 批分支 D1 0001～0013，含状态触发器、唯一约束和视图。Node 测试通过 Miniflare 运行 Worker |
 
 [配置](../cloudflare.config.ts) 中每 5 分钟执行一次预发任务，覆盖报价过期、到期结算、未选链过期、支付扫描、提现核对和通知。邮件走 Resend。定时执行时间与付款截止时间可能不同。
 
@@ -56,13 +60,13 @@
 
 ## 仍需在线补验
 
-- 第 11 批预发双账号已验订单 #5 发布、改价、BSC Testnet 核销、交付、主动验收及商家入账。订单 #6 已验独立担保、Nile 核销、带图退款及仲裁，买家站内余额增加 30.64 测试 USDT。订单 #5 质保投诉 #3 已核图并以“质保已处理”结案，说明不支持诉求，双方余额及流水不变。质保阶段无正式驳回选项。订单 #7 验收期带图投诉 #4 已正式驳回，恢复验收后买家确认放款，商家新增 2.70 测试 USDT。订单 #8 已核销并交付，24 小时自然放款及双方对账按用户要求挂起。真机剪贴板及提现到账仍待补验，详见[验收记录](batch-11-staging.md)。
+- 第 11 批预发双账号已验订单 #5 发布、改价、BSC Testnet 核销、交付、主动验收及商家入账。订单 #6 已验独立担保、Nile 核销、带图退款及仲裁，买家站内余额增加 30.64 测试 USDT。订单 #5 质保投诉 #3 已核图并以“质保已处理”结案，说明不支持诉求，双方余额及流水不变。质保阶段无正式驳回选项。订单 #7 验收期带图投诉 #4 已正式驳回，恢复验收后买家确认放款，商家新增 2.70 测试 USDT。订单 #8 已自然放款并对账通过。真机剪贴板及提现到账仍待补验，详见[验收记录](batch-11-staging.md)。
 
 - 第 10 批五类发布、取消、跨账号及后台上下架为本地验收。预发需补真实账号和设备剪贴板。
 
 - 第 9 批登录态为本地 Chrome + Miniflare，预发仅用游客。Figma 配额恢复后可补核首页画板。
 
 - 第 2～3 批只读写入拦截的部分场景只有本地测试。Google OAuth 客户端创建受阻，未验真实回跳。
-- 第 5～7 批部分通知使用模拟收件地址，不能推定真实邮箱已收到。第 6 批的带图退款已在第 11 批补验，订单 #8 的自然放款结果挂起，未判定通过。
+- 第 5～7 批部分通知使用模拟收件地址，不能推定真实邮箱已收到。第 6 批的带图退款已在第 11 批补验，订单 #8 已自然放款并对账通过。
 - 第 7 批只读提现拦截、异常核查与释放、重复提交和重复结清待实测。
 - 第 8 批已证实自然超时释放，未采集精确关单时刻，未在线提交截止瞬间请求或新增转账。定时处理后旧页面需刷新。H5 付款宽度为本地浏览器测试。详见[后续计划](ROADMAP.md)。

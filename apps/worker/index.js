@@ -1,11 +1,13 @@
+import { security, reprice } from "../admin/edits.js";
 import { correct, settings, save, review, configured } from "../admin/operations.js";
 import { homePage } from "../web/home.js";
 import {apply,handle,reconcile} from "../finance/service.js";
 import {financePage} from "../finance/views.js";
 import {deliver,confirmDelivery,dispute,decide,settleDue,upload,picture} from "../orders/fulfillment.js";
 import {adminOrders,casesPage} from "../orders/views.js";
-import { invite, accept, reserve, resume } from "../orders/service.js";
-import { invitationPage, invitations, orderPage, ledger } from "../orders/views.js";
+import { invite, accept, reserve, resume, paymentVersion } from "../orders/service.js";
+import { accountCounts } from "../orders/account.js";
+import { escrowPage, personalCases, invitationPage, invitations, orderPage, ledger } from "../orders/views.js";
 import { expireUnreserved, scanAll } from "../orders/chain.js";
 import { changeMatch } from "../matching/service.js";
 import { orderFilters } from "../orders/filters.js";
@@ -31,6 +33,7 @@ import { kinds } from "../listings/schema.js";
 import { detailPage, listingIndex, publishPage } from "../listings/views.js";
 
 const get = {
+  "/api/orders/version": paymentVersion,
   "/api/admin/listings": adminListings,
   "/api/admin/access": listAccess,
   "/api/admin/audit": listAudit,
@@ -72,6 +75,8 @@ const post = {
   "/api/admin/logout": adminLogout,
   "/api/admin/role": saveRole,
   "/api/admin/user": updateUser,
+  "/api/admin/security": security,
+  "/api/admin/reprice": reprice,
   "/api/email/code": sendCode,
   "/api/user/bind": bindEmail,
   "/api/user/login": userLogin,
@@ -82,12 +87,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
@@ -110,7 +115,7 @@ async function render(context, page, status = 200) {
   });
   if (selected) headers.set("Set-Cookie", cookie(url, "jswb3_lang", locale, 31_536_000));
   if (!context.manager && !page.admin) page.links=await configured(context.db,"link");
-  if (context.manager) page=workspace(context.manager,url.pathname,page);
+  if (context.manager) page=workspace(context.manager,url.pathname==="/admin/settings" && url.searchParams.get("kind")==="word"?"/admin/words":url.pathname,page);
   return new Response(layout({ ...page, locale, path: url.pathname, signedIn: !page.admin && Boolean(await currentUser(context)) }), { status, headers });
 }
 
@@ -144,7 +149,7 @@ async function page(context, pathname) {
     if(key==="disputes") return render(context,await casesPage(context));
     if(key==="withdrawals") return render(context,await financePage(context,null,manager));
     if(key==="payments") return render(context,await ledger(context));
-    if(key==="settings") return render(context,await settings(context));
+    if(key==="settings"||key==="words") return render(context,await settings(context));
     if(key==="orders") return render(context,await adminOrders(context,manager));
     if (["admins","roles","users","audit"].includes(key))
       return render(context,{...adminPage(manager,key),heading:modules[key].slice(1)});
@@ -159,10 +164,13 @@ async function page(context, pathname) {
     if (!user) return redirect("/login?next=/my/balance");
     return render(context,await financePage(context,user,null));
   }
-  if (pathname === "/escrow") {
+  if (["/escrow","/my/invitations","/my/cases"].includes(pathname)) {
     const user = await currentUser(context);
-    if (!user) return redirect("/login?next=/escrow");
-    return user.email ? render(context,invitationPage(user)) : redirect("/my?next=/escrow");
+    if (!user) return redirect("/login?next="+pathname);
+    if (pathname==="/my/cases") return render(context,await personalCases(context,user));
+    if (pathname==="/escrow" && !user.email) return redirect("/my?next=/escrow");
+    if (pathname==="/escrow" && url.searchParams.has("new")) return render(context,invitationPage(user));
+    return render(context,await escrowPage(context,user,pathname==="/escrow"));
   }
   if (pathname.startsWith("/orders/")) {
     const id = listingId(pathname.slice(8));
@@ -184,6 +192,9 @@ async function page(context, pathname) {
     const { results } = await participantMatches(db, user.id, before === null ? null : listingId(before),filters);
     const inviteCursor = url.searchParams.get("invites");
     const list = await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters);
+    const tab=url.searchParams.get("tab");
+    filters.invites=tab==="invites"||(!tab&&(!!inviteCursor||(!results.length&&!!list)));
+    filters.offset=Number(before)||0;
     return render(context, ordersPage(results, user, list, filters));
   }
   if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {
@@ -196,7 +207,7 @@ async function page(context, pathname) {
       return user.email ? render(context, publishPage(kind)) : redirect("/my?next=" + encodeURIComponent(requestedPage));
     }
     if (pathname === "/my/listings") return render(context, listingIndex("mine", await listListings(context,"mine",user)));
-    return render(context, profilePage(user, destination(url.searchParams.get("next"))));
+    return render(context, profilePage(user, await accountCounts(db,user.id), destination(url.searchParams.get("next"))));
   }
   if (pathname === "/admin" || pathname === "/admin/") {
     const admin = await currentAdmin(context);

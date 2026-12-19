@@ -7,7 +7,7 @@ export function matchControl(item, user) {
     return '<p><a href="/login?next=/listings/' + item.id + '">' + words("登录后匹配", "Sign in to match") + "</a></p>";
   }
   if (!user.email) return '<p><a href="/my">' + words("先绑定邮箱", "Bind your email first") + "</a></p>";
-  return form("/api/matches/start", hidden("id", item.id) + input("contact",["联系方式（选填，留空使用已验证邮箱）","Contact (optional, defaults to verified email)"],"text",{optional:true}) + (item.role === "buyer" ? submit("商家拍下需求","Accept request") : submit("买家拍下商品","Buy listing")));
+  return form("/api/matches/start", hidden("id", item.id) + input("contact",["联系方式（必填）","Contact (required)"]) + (item.role === "buyer" ? submit("商家拍下需求","Accept request") : submit("买家拍下商品","Buy listing")),"data-match");
 }
 
 export function matchPage(item,user) {
@@ -56,6 +56,8 @@ function matchCard(item, user, detail=false) {
         submit("确认当前报价", "Confirm current quote")));
     }
   }
+  if(canCancel && item.confirmed_at && item.order_id && ["ready","pay"].includes(item.order_state))
+    controls.push('<a class="btn primary" href="/orders/'+item.order_id+'">'+words("去付款","Pay now")+'</a>');
   if (canCancel) controls.push(form("/api/matches/cancel", id + submit("取消求购并下架", "Cancel and unlist request")));
   const deadline = active && demand && !item.confirmed_at
     ? "<p>" + words("报价截止", "Quote deadline") + " · " + timestamp(item.quote_deadline) + "</p>" + countdown(item.quote_deadline,"报价剩余","Quote time left") : "";
@@ -82,11 +84,16 @@ function timestamp(seconds) {
 export function ordersPage(items, user, invitations, filters) {
   const page = items.slice(0, 20);
   const pagination = items.length > page.length
-    ? '<p><a href="/my/orders?before=' + page.at(-1).id + '&amp;' + escape(filters.query) + '">' + words("更早记录", "Older records") + "</a></p>" : "";
+    ? '<p><a href="/my/orders?tab=matches&amp;before=' + (filters.offset+20) + '&amp;' + escape(filters.query) + '">' + words("更早记录", "Older records") + "</a></p>" : "";
   return {
     title: ["我的订单", "My orders"],
     heading: ["我的订单", "My orders"],
-    content: filters.form + '<section id="invites"><div class="between"><h2>'+words("担保邀请","Invitations")+'</h2><a href="/escrow">+ '+words("发起担保","New escrow")+'</a></div>'+ (invitations || words("暂无邀请","No invitations")) + '</section><section><h2>'+words("挂单交易","Marketplace trades")+'</h2>'+ (page.map(item => matchCard(item, user)).join("") ||
-      "<p>" + words("暂无匹配记录。", "No matches yet.") + "</p>") + pagination + "</section>",
+    content: `<nav class="trade-tabs">
+      <a aria-current="${filters.invites}" href="?tab=invites&amp;${escape(filters.query)}">${words("担保邀请","Invitations")}</a>
+      <a aria-current="${!filters.invites}" href="?tab=matches&amp;${escape(filters.query)}">${words("挂单交易","Marketplace trades")}</a>
+    </nav>`+filters.form.replace(">",">"+hidden("tab",filters.invites?"invites":"matches"))+
+      (filters.invites?'<section id="invites"><a href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a>'+
+        (invitations||words("暂无邀请","No invitations"))+'</section>':
+        '<section>'+(page.map(item=>matchCard(item,user)).join("")||words("暂无匹配记录。","No matches yet."))+pagination+'</section>'),
   };
 }

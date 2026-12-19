@@ -1,9 +1,10 @@
+import { adminStyles } from "./workspace-styles.js";
 import { shell } from "./shell.js";
 import { styles } from "./styles.js";
 import { escape, words } from "./markup.js";
 export * from "./markup.js";
 
-export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, sitemap, links, sidebar, toolbar }) {
+export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, customHeading, sitemap, links, sidebar, toolbar }) {
   const english = locale === "en";
   const site = admin ? null : shell(path, signedIn, english, links);
   const nav = '<a href="/admin/">' + words("管理工作台", "Admin workspace") + "</a>";
@@ -71,14 +72,15 @@ section,article,.metric{padding:18px;border:1px solid #dae4dc;background:white;b
 .task{padding:16px 0;border-bottom:1px solid #e3ebe6}
 @media(min-width:850px){body:has(.rail){padding-left:212px}.rail{position:fixed;inset:0 auto 0 0;width:212px;flex-direction:column}}
 @media(max-width:500px){section,article{padding:10px}dl{grid-template-columns:1fr}.metrics{gap:4px}.metric{margin:0;padding:10px;display:flex;align-items:center;justify-content:space-between}.metric b{font-size:1.3rem}}
+${adminStyles}
 ` : styles}
 </style>
-<script src="/assets/account.js" defer></script>
+<script src="/assets/account.js?v=19" defer></script>
 </head>
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
 ${admin ? `${translate(sidebar||"")}<header>${translate(toolbar||nav)}<a href="/">${translate(words("返回前台","Back to site"))}</a>
 <button type="button" id="language" lang="${english ? "zh-CN" : "en"}">${english ? "简体中文" : "English"}</button></header>` : translate(site.header)}
-<main${home ? ' class="home"' : ""}>${home ? "" : "<h1>" + translate(headingText) + "</h1>"}${translateOptions(translate(content))}</main>
+<main${home ? ' class="home"' : ""}>${home || customHeading ? "" : "<h1>" + translate(headingText) + "</h1>"}${translateOptions(translate(content))}</main>
 ${admin ? "" : translate(site.footer)}
 </body></html>`;
 }
