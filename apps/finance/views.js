@@ -17,12 +17,12 @@ const reasons={
   confirmed:["链上已确认","Confirmed on chain"],failed:["链上交易失败","Failed on chain"],
   timeout:["未登记交易，需核查","Missing transaction reference"]
 };
-const item=(zh,en,value)=>"<p>"+words(zh,en)+" · "+escape(value)+"</p>";
+const item=(zh,en,value)=>'<p class="money-line">'+words(zh,en)+"<b>"+escape(value)+"</b></p>";
 const amount=n=>money(n)+" USDT";
 const page=(title,content,admin=false)=>({title,heading:title,content,admin});
 const identity=(id,name,email)=>[uid(id),name,email].join(" · ");
-function summary(r){
-  return '<section class="balances">'+item("可提现余额（仅测试记账）","Available (test only)",amount(r.available))+
+function summary(r,admin){
+  return '<section class="balances">'+(admin?'<a href="?view=holders">':"")+item("可提现余额（仅测试记账）","Available (test only)",amount(r.available))+(admin?"</a>":"")+
     item("预留中","Reserved",amount(r.reserved))+item("累计提现（含手续费）","Settled including fees",amount(r.withdrawn))+
     item("累计手续费","Fees",amount(r.fees))+'</section>';
 }
@@ -65,7 +65,7 @@ async function history(context,admin,user) {
 
   for (const r of results) {
     const address=a=>displayAddress(r.network,a);
-    html+="<article><h2>"+(admin?'<a href="?id='+r.id+'">#'+r.id+'</a>':"#"+r.id)+" · "+words(...states[r.status])+"</h2>"+
+    html+='<article class="payout-record"><h2>'+(admin?'<a href="?id='+r.id+'">#'+r.id+'</a>':"#"+r.id)+' <span class="state-tag" data-tone="'+(r.status==="paid"?"confirmed":r.status==="released"?"closed":"review")+'">'+words(...states[r.status])+"</span></h2>"+
       item("申请时间","Requested",stamp(r.created))+
       (admin?item("申请人","Applicant",identity(r.applicant,r.username,r.email))+
         "<p>"+words("独立提现，关联买家与商家不适用","Standalone withdrawal. Linked buyer and seller not applicable.")+"</p>":"")+
@@ -118,12 +118,52 @@ async function credits({db,url},user) {
         (r.order_id?"#"+r.order_id+item("买家","Buyer",identity(r.buyer,r.bn,r.be))+item("商家","Seller",identity(r.seller,r.sn,r.se)):""))+"</article>").join("")+pager(url,n,total);
 }
 
+async function holders({db,url}){
+  const from=" FROM funds f JOIN users u ON u.id=f.id WHERE f.available>0";
+  const total=await db.prepare("SELECT count(*)"+from).first("count(*)");
+  const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
+  const {results}=await db.prepare("SELECT f.id,u.username,u.email,f.available"+from+
+    " ORDER BY f.available DESC,f.id LIMIT 20 OFFSET ?").bind((n-1)*20).all();
+  return "<h2>"+words("可提现余额持有人","Available balance holders")+" · "+total+"</h2>"+
+    results.map(r=>'<article class="between"><strong>'+escape(identity(r.id,r.username,r.email))+
+      '</strong><b>'+amount(r.available)+'</b></article>').join("")+pager(url,n,total);
+}
+
+async function activity({db,url},user){
+  const actions={confirmed:["买家确认放款","Buyer release"],timeout:["到期放款","Auto release"],
+    refund:["全额退款","Refund"],fixture:["预发测试额度","Test credit"],pending:["提现预留","Withdrawal hold"],
+    released:["预留释放","Hold released"],paid:["提现结清（含手续费）","Withdrawal paid incl. fees"]};
+  const kind=url.searchParams.get("kind")||"",ref=(url.searchParams.get("ref")||"").trim().slice(0,30);
+  const from=` FROM (
+    SELECT posted ts,reason kind,order_id ref,credit delta,0 held,0 seq FROM settlements WHERE beneficiary=?1
+    UNION ALL SELECT created,'fixture',NULL,amount,0,0 FROM staging_credits WHERE user_id=?1
+    UNION ALL SELECT e.occurred,e.status,w.id,
+      CASE e.status WHEN 'pending' THEN -w.amount WHEN 'released' THEN w.amount ELSE 0 END,
+      CASE e.status WHEN 'pending' THEN w.amount ELSE -w.amount END,e.id
+      FROM withdrawals w JOIN withdrawal_events e ON e.withdrawal=w.id
+      WHERE w.applicant=?1 AND e.status IN ('pending','released','paid')
+    ) WHERE (?2='' OR kind=?2) AND (?3='' OR cast(ref AS TEXT)=?3)`;
+  const args=[user.id,kind,ref];
+  const {total}=await db.prepare("SELECT count(*) total"+from).bind(...args).first();
+  const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
+  const {results}=await db.prepare("SELECT *"+from+" ORDER BY ts DESC,seq DESC,ref DESC LIMIT 20 OFFSET ?4")
+    .bind(...args,(n-1)*20).all();
+  const signed=v=>(v<0?"−":v>0?"+":"")+amount(Math.abs(v));
+  return "<h2>"+words("资金明细","Balance activity")+'</h2><form method="get">'+hidden("view","activity")+
+    select("kind",["类型","Type"],actions,kind,["全部","All"],false)+
+    input("ref",["订单号或提现申请号","Order or withdrawal ID"],"search",{optional:true,value:ref})+submit("查询","Search")+"</form>"+
+    (total?"":words("暂无资金变动","No activity"))+results.map(r=>'<article class="payout-record"><h2>'+words(...actions[r.kind])+
+      (r.ref?" · "+(r.seq?words("提现","Withdrawal"):words("订单","Order"))+" #"+r.ref:"")+"</h2>"+
+      item("时间","Time",stamp(r.ts))+item("可提现变动","Available change",signed(r.delta))+
+      (r.held?item("预留变动","Reserved change",signed(r.held)):"")+"</article>").join("")+pager(url,n,total);
+}
+
 export async function financePage(context,user,admin) {
   const {db,url,env}=context;
   const row=await db.prepare(user?"SELECT * FROM funds WHERE id=?1":
     "SELECT coalesce(sum(available),0) available,coalesce(sum(reserved),0) reserved,coalesce(sum(withdrawn),0) withdrawn,coalesce(sum(fees),0) fees FROM funds WHERE ?1=0")
     .bind(user?.id??0).first();
-  let html=summary(row);
+  let html=summary(row,admin);
   if(user) {
     const options=Object.fromEntries(configurations(env).map(c=>[c.network,networks[c.network]]));
     html+='<details class="payout"><summary>'+words("申请测试提现","Request test withdrawal")+"</summary>"+
@@ -135,6 +175,10 @@ export async function financePage(context,user,admin) {
     html+='<a href="/admin/payments">'+words("链上入账流水","Incoming transfers")+'</a>';
   }
   html+='<p><a href="?view=credits">'+words("收入与退款","Credits and refunds")+'</a> · <a href="?view=requests">'+words("提现记录","Withdrawals")+'</a></p>';
+  const view=url.searchParams.get("view");
+  if(user) html+='<a class="btn" href="?view=activity">'+words("资金明细","Balance activity")+'</a>';
+  if(admin&&view==="holders") return page(["资金与提现管理","Funds and withdrawals"],html+await holders(context),true);
+  if(user&&view==="activity") return page(["资金中心","Balance"],html+await activity(context,user));
   const showCredits=url.searchParams.get("view")==="credits"||(user&&!url.searchParams.has("view")&&!url.searchParams.has("status"));
   if(showCredits) html+="<h2>"+words("收入与退款","Credits and refunds")+"</h2>"+await credits(context,user);
   if(url.searchParams.get("view")!=="credits") html+="<h2>"+words("提现记录","Withdrawals")+"</h2>"+await history(context,admin,user);

@@ -24,6 +24,7 @@ export const auditLabels = {
   "correction.request": ["申请人工补单", "Request payment correction"],
   "correction.approve": ["批准人工补单", "Approve payment correction"],
   "dispute.refund": ["裁决全额退款", "Approve full refund"],
+  "dispute.redeliver": ["裁决订单未交付", "Return for redelivery"],
   "dispute.reject": ["驳回售后申请", "Reject dispute"],
   "dispute.handled": ["标记质保投诉已处理", "Resolve warranty complaint"],
   "withdraw.pending": ["提现待审核", "Withdrawal pending review"],

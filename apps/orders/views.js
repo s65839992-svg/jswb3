@@ -8,6 +8,11 @@ import { now, requireCondition, uid } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
 import { configurations, displayAddress } from "./chain.js";
 
+const types={...kinds,"sell-app":["APP出售","Sell an app"],service:["APP代上架","App publishing service"],"buy-app":["购买APP","Buy an app"],escrow:["担保交易","Escrow"]};
+const channels=Object.fromEntries(["Telegram","WhatsApp","Wechat","QQ"].map(k=>[k,[k,k]]));
+function contactFields(side,label){
+  return '<div data-case-contact>'+select(side+"Type",[label[0]+"类型",label[1]+" type"],channels,"",undefined,false)+input(side+"Contact",label)+'</div>';
+}
 const roles = {buyer:["买家","Buyer"], seller:["商家","Seller"]};
 const services = {app:["APP 交易","App sale"],service:["APP 代上架","Publishing"],account:["开发者账户交易","Developer account"]};
 const platforms = {apple:["App Store","App Store"],google:["Google Play","Google Play"],other:["其他","Other"]};
@@ -67,7 +72,11 @@ function invitationDetails(terms, buyer) {
 export async function invitations(db,user,before,{role,status,q,query},route="/my/orders") {
   const {results} = await db.prepare(`
     SELECT i.*,o.id AS order_id,o.principal AS current_principal,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
-    WHERE ?1 IN (creator,recipient) AND (?2 IS NULL OR i.id<?2) ${orderWhere(true)} ORDER BY i.id DESC LIMIT 21
+    WHERE ?1 IN (creator,recipient) ${orderWhere(true)}
+    ORDER BY max(i.created_at*1000,CASE WHEN i.accepted_at IS NULL AND i.created_at+3600<=unixepoch()
+      THEN (i.created_at+3600)*1000 ELSE 0 END,
+      coalesce((SELECT changed FROM trade_activity WHERE source='order' AND ref=o.id),0)) DESC,i.id DESC
+    LIMIT 21 OFFSET coalesce(?2,0)
   `).bind(user.id,before,role,status,q).all();
   const items = results.slice(0,20).map(item=>{
     const until = item.created_at+3600;
@@ -90,7 +99,7 @@ export async function invitations(db,user,before,{role,status,q,query},route="/m
       fact("邀请截止","Expires",stamp(until))+
       (item.order_id ? fact("对方邮箱","Counterparty",email) : "")+'</div><div><h3>'+words("担保条款","Escrow terms")+'</h3>'+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined)+'</div></div><div class="invite-action">'+action+"</div></article>";
   });
-  if (results.length>20) items.push('<a href="'+route+'?invites='+results[19].id+(query?'&amp;'+escape(query):"")+'#invites">'+words("更早邀请","Older invitations")+"</a>");
+  if (results.length>20) items.push('<a href="'+route+'?tab=invites&amp;invites='+((before||0)+20)+(query?'&amp;'+escape(query):"")+'#invites">'+words("更早邀请","Older invitations")+"</a>");
   return items.join("");
 }
 
@@ -133,8 +142,9 @@ export async function orderPage(context,id) {
   const buyer = user.id===order.buyer;
   const timed = (order.state==="ready" || order.state==="pay") && order.deadline!=null;
   const due = timed && now()>=order.deadline;
-  let content = '<a href="/my/orders">← '+words("我的订单","My orders")+'</a>'+steps(order)+
+  let content = '<a href="/my/orders?tab='+(order.invitation_id?"invites":"matches")+'">← '+words("我的订单","My orders")+'</a>'+steps(order)+
     '<div class="listing-detail"><section><strong class="phase state-tag" data-tone="'+orderTone(order)+'">'+words(...roles[buyer?"buyer":"seller"])+" · "+words(...(order.state==="paid"?progress(order):due && order.state==="ready"?["付款超时，等待关闭","Expired, awaiting closure"]:due?["已到期，等待扫链核对","Expired, checking chain coverage"]:states[order.state]))+"</strong>"+
+    fieldRow("发布类型","Listing type",words(...types[order.invitation_id?"escrow":terms.kind]))+
     fact("发布时间","Published",stamp(terms.published??order.invited_at??order.created_at))+
     fact("订单创建","Created",stamp(order.created_at))+fact("对方邮箱","Counterparty",order.email);
   if (order.invitation_id) content += '<h2>'+words("担保条款","Escrow terms")+'</h2>'+invitationDetails(terms,buyer);
@@ -235,7 +245,7 @@ export async function ledger({db,url,manager}) {
   return {...page(["链上入账","On-chain transfers"],filters+(rows.join("")||words("暂无记录","No records"))+pager(url,n,total)),admin:true};
 }
 
-const decisions={refund:["全额退款","Full refund"],reject:["驳回","Rejected"],handled:["质保已处理","Warranty handled"]};
+const decisions={redeliver:["订单未交付","Not delivered"],refund:["全额退款","Full refund"],reject:["驳回","Rejected"],handled:["质保已处理","Warranty handled"]};
 const resolution={confirmed:["买家确认放款","Buyer confirmed"],timeout:["验收到期放款","Auto release"],refund:decisions.refund};
 const kindsOfCase={refund:["申请退款","Refund request"],complaint:["投诉","Complaint"]};
 const phases={overdue:["交付逾期","Overdue"],review:["验收期","Acceptance"],warranty:["质保期","Warranty"]};
@@ -261,7 +271,7 @@ function caseStatus(c, detail=false) {
 }
 async function fulfillmentPanel(db,o,buyer) {
   const {results}=await db.prepare("SELECT * FROM disputes WHERE order_id=? ORDER BY id DESC").bind(o.id).all();
-  const id=hidden("id",o.id);
+  const id=hidden("id",o.id)+hidden("cycle",o.cycle);
   let html="<h2>"+words("交付与验收","Delivery and acceptance")+"</h2>";
   if(o.due) html+=fact("约定交付截止","Deliver by",stamp(o.due));
   if(o.submitted) html+=fact("交付时间","Delivered",stamp(o.submitted))+fact("完工说明与凭证","Proof of completion",o.proof,"narrative")+
@@ -299,13 +309,13 @@ async function fulfillmentPanel(db,o,buyer) {
     phase="overdue";
     html+="<p>"+words("交付已超期，可以继续等待或申请退款。","Delivery overdue. Wait or request a refund.")+"</p>";
   }
-  if(!phase||results.some(c=>c.phase===phase)) return html;
+  if(!phase||results.some(c=>c.phase===phase&&c.cycle===o.cycle)) return html;
   const warranty=phase==="warranty";
   return html+"<h2>"+words("售后申请","Open a case")+"</h2>"+form("/api/orders/dispute",id+
     (warranty?hidden("kind","complaint")+words("质保投诉不涉及赔付。","Warranty complaints do not change balances."):
       select("kind",["申请类型","Request"],kindsOfCase,""))+
-    input("reason",["理由","Reason"])+input("buyerContact",["本人联系方式","Your contact"])+
-    input("sellerContact",["商家联系方式","Merchant contact"])+
+    input("reason",["理由","Reason"])+contactFields("buyer",["本人联系方式","Your contact"])+
+    contactFields("seller",["商家联系方式","Merchant contact"])+
     '<label>'+words("证明截图（选填，最多 10 张，每张 5 MB）","Optional screenshots (up to 10, 5 MB each)")+
     '<input type="file" multiple accept="image/png,image/jpeg,image/webp"></label><div class="previews" aria-live="polite"></div>'+submit("提交申请","Submit case"));
 }
@@ -324,7 +334,7 @@ const pageNumber=url=>Math.max(1,Math.min(1000000,parseInt(url.searchParams.get(
 export async function casesPage({db,url}) {
   const search=(url.searchParams.get("q")||"").trim().slice(0,100);
   const status=url.searchParams.get("status")||"";
-  const from=` FROM disputes c JOIN fulfillment o ON o.id=c.order_id
+  const from=` FROM disputes c JOIN fulfillment o ON o.id=c.order_id LEFT JOIN returned_deliveries r ON r.case_id=c.id
     JOIN users b ON b.id=o.buyer JOIN users s ON s.id=o.seller
     WHERE (?1='' OR coalesce(c.decision,'pending')=?1) AND (?3='' OR c.id=?3)
     AND (?2='' OR c.id=?2 OR c.order_id=?2 OR instr(lower(b.email),lower(?2)) OR instr(lower(s.email),lower(?2))
@@ -332,18 +342,28 @@ export async function casesPage({db,url}) {
       OR upper(?2) IN (printf('U%05d',b.id),printf('U%05d',s.id),cast(b.id as text),cast(s.id as text)))`;
   const {total}=await db.prepare("SELECT count(*) total"+from).bind(status,search,url.searchParams.get("id")||"").first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
-  const {results}=await db.prepare(`SELECT c.*,o.proof,o.due,o.submitted,o.review_until,o.payable_amount,
+  const {results}=await db.prepare(`SELECT c.*,o.due,o.payable_amount,o.terms,o.invitation_id,
+    (SELECT matcher_contact FROM listing_matches WHERE id=o.match_id) matcher_contact,
+    (SELECT matcher_id FROM listing_matches WHERE id=o.match_id) matcher_id,
+    CASE WHEN c.phase!='overdue' THEN coalesce(r.proof,o.proof) END proof,
+    CASE WHEN c.phase!='overdue' THEN coalesce(r.submitted,o.submitted) END submitted,
+    coalesce(r.review_until,o.review_until) review_until,
     o.buyer,o.seller,b.username bn,b.email be,s.username sn,s.email se,
     (SELECT group_concat(slot) FROM evidence WHERE case_id=c.id AND part=0) slots`+
     from+" ORDER BY c.opened DESC,c.id DESC LIMIT 20 OFFSET ?4").bind(status,search,url.searchParams.get("id")||"",(n-1)*20).all();
   const filters='<form method="get">'+input("q",["申请号、订单号、UID、用户名或邮箱","Case, order, UID, name or email"],"search",{optional:true,value:search})+
     select("status",["状态","Status"],{pending:["待裁决","Pending"],...decisions},status,["全部","All"],false)+submit("查询","Search")+"</form>";
   const rows=results.map(c=>{
-    const actions=c.phase==="warranty"?{handled:decisions.handled}:{refund:decisions.refund,reject:["驳回申请","Reject"]};
+    const terms=JSON.parse(c.terms);
+    const original=side=>c.invitation_id?terms[side+"Contact"]:
+      c.matcher_id===c[side]?c.matcher_contact:[terms.channel,terms.contact].filter(Boolean).join(" · ");
+    const actions=c.phase==="warranty"?{handled:decisions.handled}:{...(c.phase==="review"?{redeliver:decisions.redeliver}:{}),refund:decisions.refund,reject:["驳回申请","Reject"]};
     return '<article><h2><a href="?id='+c.id+'">'+words("仲裁","Case")+" #"+c.id+'</a> · '+words("订单","Order")+" #"+c.order_id+"</h2>"+caseStatus(c)+
       (c.phase==="warranty"?words("质保投诉不赔付，不改变原结算。","Warranty complaints do not change settlement or issue compensation."):"")+
-      line("买家","Buyer",[uid(c.buyer),c.bn,c.be,c.buyer_contact].join(" · "))+
-      line("商家","Merchant",[uid(c.seller),c.sn,c.se,c.seller_contact].join(" · "))+
+      line("买家","Buyer",[uid(c.buyer),c.bn,c.be].join(" · "))+line("买家联系方式","Buyer contact",c.buyer_contact)+
+      line("商家","Merchant",[uid(c.seller),c.sn,c.se].join(" · "))+line("商家联系方式","Merchant contact",c.seller_contact)+
+      line("订单原留买家联系方式","Original buyer contact",original("buyer")||"—")+
+      line("订单原留商家联系方式","Original merchant contact",original("seller")||"—")+
       line("实付","Paid",money(c.payable_amount)+" USDT")+
       line("交付截止","Delivery deadline",c.due?stamp(c.due):"—")+
       line("交付凭证","Delivery proof",c.proof||"—")+
@@ -358,7 +378,7 @@ export async function casesPage({db,url}) {
 export {money,stamp,pager,pageNumber};
 
 export async function adminOrders({db,url},manager) {
-  const types={...kinds,escrow:["独立担保","Escrow"]};
+
   const statuses={...states,review:["待验收或结算","Acceptance"],hold:["争议中","Disputed"],...resolution};
   const [id,q,status,kind]=["id","q","status","kind"].map(k=>(url.searchParams.get(k)||"").trim().slice(0,120));
   const args=[id,q,status,kind];
@@ -370,7 +390,7 @@ export async function adminOrders({db,url},manager) {
     AND (?3='' OR stage=?3) AND (?4='' OR category=?4)`;
   const {total}=await db.prepare("SELECT count(*) total"+from).bind(...args).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
-  const {results}=await db.prepare(`SELECT o.*,b.username bn,s.username sn,b.email be,s.email se,
+  const {results}=await db.prepare(`SELECT o.*,(SELECT listing_id FROM listing_matches WHERE id=o.match_id) listing_id,b.username bn,s.username sn,b.email be,s.email se,
     (SELECT tx FROM chain_events WHERE order_id=o.id AND status='credited') hash`+from+
     " ORDER BY o.created_at DESC,o.id DESC LIMIT 20 OFFSET ?5").bind(...args,(n-1)*20).all();
   let html='<form method="get">'+input("id",["订单编号","Order ID"],"search",{optional:true,value:id})+
@@ -378,6 +398,8 @@ export async function adminOrders({db,url},manager) {
     select("kind",["类型","Type"],types,kind,["全部","All"],false)+select("status",["状态","Status"],statuses,status,["全部","All"],false)+submit("查询","Search")+"</form>";
   for(const o of results) {
     html+='<article><h2><a href="?id='+o.id+'">#'+o.id+' · '+words(...types[o.category])+'</a> · '+words(...statuses[o.stage])+'</h2>'+
+      "<p>"+words("发布类型","Listing type")+" · "+words(...types[o.category])+"</p>"+
+      line("关联发布订单号","Listing ID",o.listing_id?"#"+o.listing_id:"—")+
       line("创建","Created",stamp(o.created_at))+line("买家","Buyer",[uid(o.buyer),o.bn,o.be].join(" · "))+
       line("商家","Merchant",[uid(o.seller),o.sn,o.se].join(" · "))+line("本金 / 费用","Principal / fee",money(o.principal)+" / "+money(o.fee)+" USDT");
     if(id){

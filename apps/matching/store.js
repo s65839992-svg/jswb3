@@ -61,8 +61,12 @@ export function participantMatches(db, userId, before, {role="",status="",q=""}=
     FROM listing_matches m JOIN listings l ON l.id = m.listing_id
     LEFT JOIN fulfillment o ON o.match_id=m.id
     JOIN users matcher ON matcher.id = m.matcher_id
-    WHERE (l.owner_id = ?1 OR m.matcher_id = ?1) AND (?2 IS NULL OR m.id < ?2)
+    WHERE (l.owner_id = ?1 OR m.matcher_id = ?1)
     ${orderWhere(false)} AND (?6 IS NULL OR m.id=?6)
-    ORDER BY m.id DESC LIMIT 21
+    ORDER BY max(m.created_at*1000,coalesce(m.confirmed_at,m.expired_at,m.cancelled_at,0)*1000,
+      coalesce(m.paid_at,0)*1000,coalesce(m.cancelled_at,0)*1000,
+      coalesce((SELECT changed FROM trade_activity WHERE source='match' AND ref=m.id),0),
+      coalesce((SELECT changed FROM trade_activity WHERE source='order' AND ref=o.id),0)) DESC,m.id DESC
+    LIMIT 21 OFFSET coalesce(?2,0)
   `).bind(userId, before,role,status,q,matchId).all();
 }

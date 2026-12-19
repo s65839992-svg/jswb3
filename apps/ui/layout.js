@@ -75,7 +75,7 @@ section,article,.metric{padding:18px;border:1px solid #dae4dc;background:white;b
 ${adminStyles}
 ` : styles}
 </style>
-<script src="/assets/account.js?v=18" defer></script>
+<script src="/assets/account.js?v=19" defer></script>
 </head>
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
 ${admin ? `${translate(sidebar||"")}<header>${translate(toolbar||nav)}<a href="/">${translate(words("返回前台","Back to site"))}</a>

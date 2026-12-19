@@ -1,3 +1,4 @@
+import { participantMatches } from "../apps/matching/store.js";
 import { settleDue } from "../apps/orders/fulfillment.js";
 import { configurations, scan, expireUnreserved } from "../apps/orders/chain.js";
 import assert from "node:assert/strict";
@@ -66,7 +67,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -386,6 +387,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/matches/confirm", { body: { id: 1, revision: 2 }, status: 409 });
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 2 } });
   assert.match(await (await oauth("/my/orders")).text(), /22 USDT/);
+  assert.match(await (await user("/my/orders?tab=matches")).text(),/去付款/);
+  assert.doesNotMatch(await (await oauth("/my/orders?tab=matches")).text(),/去付款/);
   await oauth("/api/matches/cancel", { body: { id: 1 }, status: 409 });
   for (const field of ["payment_evidence_at", "paid_at"]) {
     await db.prepare("UPDATE listing_matches SET " + field + " = 1 WHERE id = 1").run();
@@ -436,7 +439,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/accept",{body:{id:"1"},status:409});
-  assert.match(await (await oauth("/my/orders")).text(),/test &lt;terms&gt;/);
+  assert.match(await (await oauth("/my/orders?tab=invites")).text(),/test &lt;terms&gt;/);
   assert.equal((await counters(user)).invitations,"1/1");
   assert.match(await (await oauth("/my/invitations")).text(),/test &lt;terms&gt;/);
   const beforeAccept=await counters(oauth);
@@ -583,7 +586,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
 
   // Use the two scanner-credited orders for the main fulfillment paths.
   const delivery = id=>({id:String(id),proof:"test <proof>"});
-  const requestCase = id=>({id:String(id),kind:"refund",reason:"missing item",buyerContact:"buyer",sellerContact:"seller"});
+  const requestCase = id=>({id:String(id),kind:"refund",reason:"missing item",buyerType:"Telegram",sellerType:"QQ",buyerContact:"buyer",sellerContact:"seller"});
   const decision = (id,decision)=>({id:String(id),decision,note:"reviewed evidence"});
   const settlement = id=>db.prepare("SELECT * FROM settlements WHERE order_id=?").bind(id).first();
   const delivered="/api/orders/deliver", confirm="/api/orders/confirm", dispute="/api/orders/dispute", decide="/api/admin/decide";
@@ -640,7 +643,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/admin/evidence/1/2",{status:404});
   await user(confirm,{body:{id:String(escrow.id)},status:409});
   assert.doesNotMatch(await (await user("/orders/"+escrow.id)).text(),/data-payment-until="/);
-  assert.match(await (await user("/my/orders?status=cases")).text(),/test &lt;terms&gt;/);
+  assert.match(await (await user("/my/orders?tab=invites&status=cases")).text(),/test &lt;terms&gt;/);
   await viewer("/admin/disputes",{status:403});
   await viewer("/admin/evidence/1/0",{status:403});
   assert.equal((await counters(user)).cases,"1/1");
@@ -704,6 +707,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='balance' AND source_id=?").bind(timed).first()).n,1);
   await oauth(dispute,{body:requestCase(timed),status:409});
   await oauth(dispute,{body:{...requestCase(timed),kind:"complaint"}});
+  await owner(decide,{body:decision(3,"redeliver"),status:409});
   await owner(decide,{body:decision(3,"refund"),status:409});
   const warrantyFunds=await balances();
   await owner(decide,{body:decision(3,"reject"),status:409});
@@ -975,6 +979,49 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await oauth(confirm,{body:{id:String(active)}});
   await oauth(confirm,{body:{id:String(active)},status:409});
   assert.equal((await settlement(active)).reason,"confirmed");
+  const repeat=await paidFixture();
+  await user(delivered,{body:delivery(repeat)});
+  const typed={...requestCase(repeat),kind:"complaint"};
+  await oauth(dispute,{body:{...typed,buyerType:""},status:400});
+  await oauth(dispute,{body:{...typed,sellerType:"Email"},status:400});
+  await oauth(dispute,{body:typed});
+  const lastCase=()=>db.prepare("SELECT max(id) id FROM disputes WHERE order_id=?").bind(repeat).first("id");
+  const previous=await lastCase();
+  const caseDetail=await (await owner("/admin/disputes?id="+previous)).text();
+  for(const label of ["买家联系方式","商家联系方式","Telegram · buyer","QQ · seller","订单未交付"]) assert.ok(caseDetail.includes(label));
+  await ageReview(repeat);
+  const originalFunds=await balances();
+  await Promise.all([owner(decide,{body:decision(previous,"redeliver")}),settleDue(db)]);
+  await owner(decide,{body:decision(previous,"refund"),status:409});
+  await settleDue(db);
+  assert.equal(await settlement(repeat),null);
+  assert.deepEqual(await balances(),originalFunds);
+  assert.deepEqual(await db.prepare("SELECT submitted,review_until,state,cycle FROM fulfillment WHERE id=?").bind(repeat).first(),
+    {submitted:null,review_until:null,state:"paid",cycle:1});
+  await user(delivered,{body:delivery(repeat),status:409});
+  await user(delivered,{body:{...delivery(repeat),proof:"new proof",cycle:"1"}});
+  await oauth(confirm,{body:{id:String(repeat)},status:409});
+  assert.equal(await db.prepare("SELECT review_until-submitted span FROM deliveries WHERE order_id=?").bind(repeat).first("span"),86400);
+  assert.match(await (await owner("/admin/disputes?id="+previous)).text(),/test &lt;proof&gt;/);
+  await oauth(dispute,{body:{...typed,cycle:"1"}});
+  await owner(decide,{body:decision(await lastCase(),"refund")});
+  await settleDue(db);
+  assert.equal((await settlement(repeat)).reason,"refund");
+  assert.match(await (await owner("/admin/orders?id="+repeat)).text(),/关联发布订单号/);
+  assert.match(await buyerPage(repeat),/发布类型/);
+  await viewer("/admin/withdrawals?view=holders",{status:403});
+  assert.match(await (await owner("/admin/withdrawals?view=holders")).text(),/可提现余额持有人/);
+  assert.match(await (await oauth("/my/balance?view=activity&kind=refund&ref="+repeat)).text(),/可提现变动/);
+  assert.doesNotMatch(await (await user("/my/balance?view=activity&kind=refund&ref="+repeat)).text(),/可提现变动/);
+  assert.match(await (await user("/my/balance?view=activity&kind=paid")).text(),/预留变动/);
+  // Updating an older trade must outrank a more recent order ID.
+  const account=await db.prepare("SELECT buyer FROM orders WHERE id=?").bind(repeat).first("buyer");
+  const latest=async()=>(await participantMatches(db,account,null)).results[0].order_id;
+  assert.equal(await latest(),repeat);
+  await oauth(dispute,{body:{...requestCase(active),kind:"complaint"}});
+  assert.equal(await latest(),active);
+  const warrantyId=await db.prepare("SELECT id FROM disputes WHERE order_id=? AND decision IS NULL").bind(active).first("id");
+  await owner(decide,{body:decision(warrantyId,"handled")});
   const outsider=browser(), outsideEmail="outside@example.test";
   await outsider("/api/email/code",{body:{email:outsideEmail,purpose:"login"}});
   await outsider("/api/user/login",{body:{...payload,email:outsideEmail,code:sent.text.match(/\d{6}/)[0]}});

@@ -650,3 +650,17 @@ if (filters && document.querySelector("#results")) {
   filters.addEventListener("compositionend", refresh);
   document.querySelector("#language").addEventListener("translated", refresh);
 }
+
+for(const group of document.querySelectorAll("[data-case-contact]")){
+  const {kind}=group.closest("form").elements;
+  const type=group.querySelector("select"), value=group.querySelector("input");
+  function syncContact(){
+    const complaint=kind.value==="complaint";
+    type.closest("label").hidden=!complaint;
+    type.required=complaint;
+    value.disabled=complaint&&!type.value;
+  }
+  kind.addEventListener("change",syncContact);
+  type.addEventListener("change",syncContact);
+  syncContact();
+}
