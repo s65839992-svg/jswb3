@@ -1,6 +1,6 @@
 # JSwb3 项目进度
 
-第 1～13 批已合并。[PR #14](https://github.com/s65839992-svg/jswb3/pull/14) 合并于 df3c734。当前为[第 14 批截图、权限和页面验收](batch-14-staging.md)，截图修复 b4f13bc，页面调整 39ed135，[草稿 PR #15](https://github.com/s65839992-svg/jswb3/pull/15) 待评审。只读身份本轮按用户选择保留本地证据。
+第 1～13 批已合并。[PR #14](https://github.com/s65839992-svg/jswb3/pull/14) 合并于 df3c734。当前为[第 14 批截图、权限和页面验收](batch-14-staging.md)，截图修复 b4f13bc，初次页面调整 39ed135，挂单 16 与操作记录修订 9985aae，[草稿 PR #15](https://github.com/s65839992-svg/jswb3/pull/15) 待评审。只读身份本轮按用户选择保留本地证据。
 
 以下是历史批次记录。第 12 批 [管理后台](batch-12-staging.md) 应用 8bffbc0 位于 [PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，已合并于 127d432。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[预发 b74470e](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 已通过，[PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 已合并。Google OAuth 挂起，仅预发。
 
