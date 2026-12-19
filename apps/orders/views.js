@@ -70,17 +70,20 @@ export async function invitations(db,user,before,{role,status,q,query},route="/m
     const until = item.created_at+3600;
     let action = words("等待对方确认","Awaiting acceptance");
     if (item.order_id && ["ready","pay"].includes(item.state) && item.deadline && item.deadline<=now()) action = words("付款已到期，等待核对","Payment window ended, checking")+orderLink(item.order_id);
-    else if (item.order_id) action = words(...(item.state==="paid"?progress(item):states[item.state]))+orderLink(item.order_id);
+    else if (item.order_id) action = orderLink(item.order_id);
     else if (now()>=until) action = words("邀请已超时关闭","Invitation expired");
     else if (item.recipient===user.id) action = form("/api/orders/accept",
       hidden("id",item.id)+submit("确认上述条款","Accept these terms"));
     const terms = JSON.parse(item.terms);
     const email = item.buyer===user.id ? terms.seller : terms.buyer;
-    return '<article class="trade"><h2>'+words("担保邀请","Invitation")+" #"+item.id+" · "+words(...roles[item.buyer===user.id?"buyer":"seller"])+"</h2>"+
-      line("发起时间","Published",stamp(item.created_at))+
+    return '<article class="trade invite-card"><div class="between"><h2>'+words("担保邀请","Invitation")+" #"+item.id+" · "+words(...roles[item.buyer===user.id?"buyer":"seller"])+'</h2><strong class="state-tag" data-tone="'+
+      (item.order_id?orderTone(item):until<=now()?"closed":"ready")+'">'+
+      (item.order_id?words(...(item.state==="paid"?progress(item):states[item.state])):
+        until<=now()?words("已过期","Expired"):words("待确认","Pending"))+'</strong></div>'+
+      '<div class="invite-body"><div>'+line("发起时间","Published",stamp(item.created_at))+
       (item.order_id ? line("订单创建","Order created",stamp(item.ordered_at))+
         (item.paid_at ? line("付款时间","Paid at",stamp(item.paid_at)) : words(...(item.state==="pending"?states.pending:["未支付","Unpaid"]))) : countdown(until,"邀请剩余","Invitation time left"))+
-      (item.order_id ? line("对方邮箱","Counterparty",email) : "")+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined)+line("邀请截止","Expires",stamp(until))+action+"</article>";
+      (item.order_id ? line("对方邮箱","Counterparty",email) : "")+'</div><div>'+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined)+line("邀请截止","Expires",stamp(until))+'</div></div><div class="invite-action">'+action+"</div></article>";
   });
   if (results.length>20) items.push('<a href="'+route+'?invites='+results[19].id+(query?'&amp;'+escape(query):"")+'#invites">'+words("更早邀请","Older invitations")+"</a>");
   return items.join("");
@@ -125,7 +128,7 @@ export async function orderPage(context,id) {
   const timed = (order.state==="ready" || order.state==="pay") && order.deadline!=null;
   const due = timed && now()>=order.deadline;
   let content = '<a href="/my/orders">← '+words("我的订单","My orders")+'</a>'+steps(order)+
-    '<div class="listing-detail"><section><strong class="phase">'+words(...roles[buyer?"buyer":"seller"])+" · "+words(...(order.state==="paid"?progress(order):due && order.state==="ready"?["付款超时，等待关闭","Expired, awaiting closure"]:due?["已到期，等待扫链核对","Expired, checking chain coverage"]:states[order.state]))+"</strong>"+
+    '<div class="listing-detail"><section><strong class="phase state-tag" data-tone="'+orderTone(order)+'">'+words(...roles[buyer?"buyer":"seller"])+" · "+words(...(order.state==="paid"?progress(order):due && order.state==="ready"?["付款超时，等待关闭","Expired, awaiting closure"]:due?["已到期，等待扫链核对","Expired, checking chain coverage"]:states[order.state]))+"</strong>"+
     line("发布时间","Published",stamp(terms.published??order.invited_at??order.created_at))+
     line("订单创建","Created",stamp(order.created_at))+line("对方邮箱","Counterparty",order.email);
   if (order.invitation_id) content += '<h2>'+words("担保条款","Escrow terms")+'</h2>'+invitationDetails(terms,buyer);
@@ -232,9 +235,16 @@ function progress(o) {
   if(o.submitted) return o.review_until>now()?["待买家验收","Awaiting acceptance"]:["验收结束，等待结算","Awaiting settlement"];
   return states.paid;
 }
+function orderTone(o) {
+  if(o.state!=="paid") return o.state;
+  if(o.hold) return "review";
+  if(o.result) return o.result;
+  if(o.submitted) return o.review_until>now()?"accept":"settling";
+  return "paid";
+}
 function caseStatus(c) {
   return words(...phases[c.phase])+" · "+words(...kindsOfCase[c.kind])+" · "+
-    words(...(decisions[c.decision]??["待裁决","Pending"]))+
+    '<strong class="state-tag" data-tone="'+(c.decision||"review")+'">'+words(...(decisions[c.decision]??["待裁决","Pending"]))+"</strong>"+
     line("提交时间","Submitted",stamp(c.opened))+line("理由","Reason",c.reason)+
     (c.decided?line("裁决时间","Decided",stamp(c.decided))+line("处理说明","Decision",c.note):"");
 }
@@ -261,7 +271,7 @@ async function fulfillmentPanel(db,o,buyer) {
       if(o.warranty_seconds) html+=line("质保截止","Warranty ends",stamp(end));
     }
   }
-  for(const c of results) html+="<article><h3>"+words("售后申请","Case")+" #"+c.id+"</h3>"+caseStatus(c)+"</article>";
+  for(const c of results) html+="<article class=\"case-panel\"><h3>"+words("售后申请","Case")+" #"+c.id+"</h3>"+caseStatus(c)+"</article>";
   if(o.hold) return html+words("等待平台处理，期间不发生资金划转。","Awaiting platform review. No funds will move.");
   if(!o.result&&!o.submitted&&!buyer) html+=form("/api/orders/deliver",id+
     input("proof",["完工说明与交付凭证（请勿填写密码）","Completion and proof of delivery (no passwords)"])+
@@ -391,13 +401,14 @@ export async function escrowPage({db,url},user,overview) {
 }
 
 export async function personalCases({db,url},user) {
-  const from=" FROM disputes d JOIN orders o ON o.id=d.order_id WHERE o.buyer=? OR o.seller=?";
+  const from=" FROM disputes d JOIN fulfillment o ON o.id=d.order_id WHERE o.buyer=? OR o.seller=?";
   const {total}=await db.prepare("SELECT count(*) total"+from).bind(user.id,user.id).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
-  const {results}=await db.prepare("SELECT d.*"+from+" ORDER BY d.opened DESC,d.id DESC LIMIT 20 OFFSET ?")
+  const {results}=await db.prepare("SELECT d.*,o.state,o.hold,o.result,o.submitted,o.review_until"+from+" ORDER BY d.opened DESC,d.id DESC LIMIT 20 OFFSET ?")
     .bind(user.id,user.id,(n-1)*20).all();
   return page(["售后记录","My cases"],'<a href="/my">← '+words("个人中心","My account")+'</a><div class="case-list">'+
     (results.map(c=>'<article class="trade"><div class="between"><h2>'+words("申请","Case")+' #'+c.id+'</h2>'+
-      orderLink(c.order_id)+'</div>'+caseStatus(c)+'</article>').join("")||'<p>'+words("暂无售后记录","No cases yet")+'</p>')+
+       '<strong class="state-tag" data-tone="'+orderTone(c)+'">'+words(...(c.state==="paid"?progress(c):states[c.state]))+
+      '</strong></div>'+caseStatus(c)+orderLink(c.order_id)+'</article>').join("")||'<p>'+words("暂无售后记录","No cases yet")+'</p>')+
     pager(url,n,total)+'</div>');
 }

@@ -7,7 +7,7 @@ const messages = {
   withdraw_conflict:["状态已变化或交易哈希已使用，请核查原申请。","State changed or hash already used. Check the original request."],
   delivery_period:["交付期限请填写整数天或小时，如 3 天。","Use whole days or hours, e.g. 3 days."],
   images:["最多 10 张 PNG、JPEG 或 WebP 截图，每张不超过 5 MB。","Up to 10 PNG, JPEG or WebP images, 5 MB each."],
-  invite_invalid: ["此邮箱号不属于本平台担保用户，请核对后再填写", "Check that both addresses belong to registered users."],
+  invite_invalid: ["您输入的买家/商家邮箱不存在，请输入正确的邮箱。", "The buyer or merchant email was not found. Enter the correct email address."],
   chain_unavailable: ["测试网暂不可用或金额已被占用，请稍后重试。", "Network or amount unavailable. Try again later."],
   invalid: ["请检查输入。", "Check your input."],
   invalid_email: ["请输入有效邮箱。", "Enter a valid email address."],

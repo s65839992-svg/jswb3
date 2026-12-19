@@ -1,4 +1,4 @@
-import { escape, words, form, submit } from "./markup.js";
+import { escape, words } from "./markup.js";
 import { kinds } from "../listings/schema.js";
 import { logo } from "./logo.js";
 
@@ -11,7 +11,7 @@ export function shell(path, signedIn, english, partners=[]) {
   const link = ([href, zh, en], style = "") =>
     `<a class="${style}" href="${href}"${path === href ? ' aria-current="page"' : ""}>${words(zh,en)}</a>`;
   const links = items => items.map(item => link(item)).join("");
-  const session = signedIn ? form("/api/user/logout",submit("退出登录","Sign out")) : link(["/login","登录","Sign in"],"btn");
+  const session = signedIn ? "" : link(["/login","登录","Sign in"],"btn");
   const menu = `<details id="personal"><summary>${words("我的","My")}</summary><div>${links(account)}</div></details>`;
   const header = `<div class="top"><header>
     <a class="brand" href="/"><span class="mark"><img src="${logo}" alt=""></span>JSwb3</a>

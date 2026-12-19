@@ -215,9 +215,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const app = { regions: ["US","CN"], category: "tools", package: "white", features: ["h5"], tracking: "ad", days: "2" };
   const cases = [
     { kind: "sell-app", ...app, price: "100" },
-    { kind: "service", mode: "white", regions: ["US"], custom: [], tracking: "none", days: "2", price: "23.50" },
+    { kind: "service", mode: "white", regions: ["CN","US","GB","JP","DE","FR","AU","KR"], custom: [], tracking: "none", days: "2", price: "23.50" },
     { kind: "sell-account", platform:"other", account: "new", hours: "4", price: "80" },
-    { kind: "buy-app", ...app, min: "10", max: "12" },
+    { kind: "buy-app", ...app, regions:["CN","US","GB","JP","DE","FR","AU","KR","CA"], min: "10", max: "12" },
     { kind: "buy-account", platform:"other", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
   ];
   const first = { ...common, ...cases[0], note: "Details <demo>", submission: randomToken(16) };
@@ -238,7 +238,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(publish, /Sell an app/);
   const homepage = await (await user("/")).text();
   assert.match(homepage, /Staging &lt;listing&gt;/);
-  assert.match(homepage, /Sign out/);
+  assert.doesNotMatch(homepage, /Sign out/);
+  assert.match(await (await user("/my")).text(),/Sign out/);
   assert.equal(homepage.match(/class="tile"/g).length, 5);
   for (const path of ["/market", "/?q=Staging"]) {
     const market = await (await user(path)).text();
@@ -277,6 +278,17 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(detail, /<dl class="offer-specs">/);
   assert.doesNotMatch(detail, /<details class="offer-specs"/);
   assert.match(detail, /class="countries".*<b>CN<.*<b>US</);
+  assert.doesNotMatch(detail, /<details class="more-regions"/);
+  const byKind=async kind=>{
+    const {id}=await db.prepare("SELECT id FROM listings WHERE kind=?").bind(kind).first();
+    return (await user("/listings/"+id)).text();
+  };
+  const eight=await byKind("service");
+  const nine=await byKind("buy-app");
+  assert.doesNotMatch(eight, /<details class="more-regions"/);
+  const [visible,extra]=nine.split('<details class="more-regions">');
+  assert.equal(visible.split('class="countries"')[1].match(/<b>[A-Z]{2}<[/]b>/g).length,8);
+  assert.equal(extra.split("</details>")[0].match(/<b>[A-Z]{2}<[/]b>/g).length,1);
   for (const {kind} of cases) {
     const html=await (await user("/publish?kind="+kind)).text();
     assert.match(html,/aria-controls="trade-rules"/);
@@ -381,6 +393,12 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     amount:"500", kind:"app", platform:"apple", payer:"buyer", delivery:"3 days",
     conditions:"test <terms>", warranty:"no", submission:randomToken(16),
   };
+  for(const role of ["buyer","seller"]) {
+    const missing={...invitation,role,buyer:email,seller:"missing@example.test"};
+    if(role==="seller") [missing.buyer,missing.seller]=[missing.seller,missing.buyer];
+    const response=await user("/api/orders/invite",{body:missing,status:409});
+    assert.equal((await response.json()).error,"invite_invalid");
+  }
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/accept",{body:{id:"1"},status:409});
@@ -592,7 +610,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await viewer("/admin/disputes",{status:403});
   await viewer("/admin/evidence/1/0",{status:403});
   assert.equal((await counters(user)).cases,"1/1");
-  assert.match(await (await oauth("/my/cases")).text(),/missing item/);
+  const casePage=await (await oauth("/my/cases")).text();
+  assert.match(casePage,/missing item/);
+  assert.match(casePage,/data-tone="review"/);
   assert.match(await (await owner("/admin/disputes?q="+escrow.id)).text(),/missing item/);
   const dashboard=await (await owner("/admin/")).text();
   assert.match(dashboard,/class="task" href="\/admin\/disputes\?id=1"/);

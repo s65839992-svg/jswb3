@@ -171,13 +171,20 @@ function supportRows(value) {
     .map(item => contactRow(item.channel,item.value)).join("");
 }
 
-function listingFields(kind,details,names=fields(kind)) {
+function listingFields(kind,details,names=fields(kind),limit=Infinity) {
   return names.filter(name => Object.hasOwn(details,name)).map(name => {
     const value = details[name];
     const options = choices(kind,name);
     const entries = Array.isArray(value) ? value : [value];
-    if(name==="regions") return '<dt class="region-heading">'+words(...labels.regions)+' · '+entries.length+'</dt><dd class="countries">'+
-      entries.map(code=>'<span><b>'+escape(code)+'</b>'+words(...options[code])+'</span>').join("")+'</dd>';
+    if(name==="regions") {
+      const grid = codes => '<div class="country-set">'+codes.map(code=>
+        '<span><b>'+escape(code)+'</b>'+words(...options[code])+'</span>').join("")+'</div>';
+      const more = entries.length>limit ? '<details class="more-regions"><summary><span>'+
+        words("查看更多","Show more")+' (+'+(entries.length-limit)+')</span><span>'+words("收起","Show less")+
+        '</span></summary>'+grid(entries.slice(limit))+'</details>' : "";
+      return '<dt class="region-heading">'+words(...labels.regions)+' · '+entries.length+'</dt><dd class="countries">'+
+        grid(entries.slice(0,limit))+more+'</dd>';
+    }
     return `<dt>${words(...labels[name])}</dt><dd>${entries.map(entry => options ? words(...options[entry]) : escape(entry)).join(" · ") || "—"}</dd>`;
   }).join("");
 }
@@ -201,7 +208,7 @@ export function detailPage(item, support, control, owner) {
     [labels.payer,choices(kind,"payer")[data.payer]],
   ].map(([label,value])=>'<div><dt>'+words(...label)+'</dt><dd>'+words(...value)+'</dd></div>').join("");
   const extra=fields(kind).filter(name=>!["platform","days","hours","warranty","warrantyDays","payer","price","min","max"].includes(name));
-  const specs=listingFields(kind,data,extra);
+  const specs=listingFields(kind,data,extra,8);
   return {
     title: [item.title,item.title], heading: [item.title,item.title], customHeading:true,
     content: `<a class="offer-back" href="${routeFor(scope)}">← ${words(...titles[scope])}</a>
