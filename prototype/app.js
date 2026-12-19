@@ -68,9 +68,14 @@ function orderMail(order,uid,message){
 const listingIsMine=item=>Boolean(demoActor()&&item.userId===demoActor().id);
 const activeListing=item=>!item.hidden&&!item.cancelledAt&&!statusById(item);
 const DEMO_TIME = '2026-12-10T09:30:00+08:00';
-const permissionModules = ['账号安全','订单改价','用户与商家','发布管理','交易订单','退款与仲裁','异常入账','入账记录','提现处理','敏感词','客服与链接','管理员管理','角色管理','操作记录'];
+const permissionModules = ['账号安全','订单改价','用户与商家','发布管理','交易订单','退款与仲裁','异常入账','入账记录','提现处理','敏感词','客服与链接','管理员管理','人工补单','操作记录'];
 state.admins ??= [{id:'A-001',name:'运营管理员',email:'ops@example.test',roleId:'R-001',status:'启用'}];
-state.roles ??= [{id:'R-001',name:'平台管理员',permissions:permissionModules},{id:'R-002',name:'客服',permissions:['退款与仲裁','异常入账','提现处理']}];
+state.roles ??= [{id:'R-001',name:'超级管理员',permissions:permissionModules},{id:'R-002',name:'客服',permissions:['退款与仲裁','异常入账','提现处理']}];
+const rootRole=state.roles.find(x=>x.id==='R-001');
+if(rootRole?.permissions.includes('角色管理')){
+ rootRole.name='超级管理员';
+ rootRole.permissions=[...new Set([...rootRole.permissions.filter(x=>x!=='角色管理'),'人工补单'])];
+}
 state.deposits ??= [{id:'D-015',userId:'U-109',chain:'TRC20',amount:549.50,hash:'DEMO-TX-015',status:'已核销',createdAt:DEMO_TIME},{id:'D-016',userId:'U-221',chain:'BEP20',amount:395.50,hash:'DEMO-TX-016',status:'待核销',createdAt:DEMO_TIME}];
 for (const [index,user] of state.users.entries()){
   user.email ??= ['lin@example.test','north@example.test','salt@example.test'][index] || '';
@@ -158,7 +163,7 @@ function positionAccountMenu(){
  menu.style.top=(bounds.bottom+6)+'px';
 }
 function shell(path,body){
-  if(path.startsWith('/admin'))return `<div class="wrap admin"><aside class="rail">${brand('/admin', true)}<span class="eyebrow">管理后台</span>${currentAdmin()?nav(adminNav,path):''}</aside><main class="adminmain"><div class="adminbar"><div>${brand('/admin')} <small>管理后台 · 演示</small></div><div class="actions">${currentAdmin()?btn('退出后台','admin-logout'):''}${languageButton()}${link('/','返回前台','btn')}</div></div><nav class="adminnav" aria-label="后台导航">${currentAdmin()?nav(adminNav,path):''}</nav>${body}</main></div>`;
+  if(path.startsWith('/admin'))return `<div class="wrap admin"><aside class="rail">${brand('/admin', true)}<span class="eyebrow">管理后台</span>${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</aside><main class="adminmain"><div class="adminbar"><div>${brand('/admin')} <small>管理后台 · 演示</small></div><div class="actions">${currentAdmin()?btn('退出后台','admin-logout'):''}${languageButton()}${link('/','返回前台','btn')}</div></div><nav class="adminnav" aria-label="后台导航">${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</nav>${body}</main></div>`;
   return `<header class="top"><div class="top-inner">${brand()}<nav class="nav" aria-label="前台导航">${nav(mainNav.slice(0,-1),path)}${accountNav(path)}</nav><div class="actions">${languageButton()}${demoActor()?'':link('/login','登录','btn subtle')}${link('/publish','发布','btn primary')}</div></div></header><main class="wrap">${body}</main><footer class="foot"><div class="top-inner"><nav class="nav">${link('/sitemap','网站地图')}${link('/admin','管理后台')}</nav><div class="nav">${state.links.filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a href="${safe(x.url)}" target="_blank" rel="noopener">${safe(x.name)} ↗</a>`).join('')}</div><small>交互原型 · 请勿转账</small></div></footer>`;
 }
 const statusById = item => getOrders().find(o=>o.source===item.id && o.status!=='已关闭');
@@ -531,26 +536,39 @@ function adminRows(key,query,status='全部状态',type='全部类型'){
   return work(x.id,...def.display(x),'/admin/'+key+'/'+x.id)+(data.length?`<dl class="record-summary">${data.map(([label,value])=>`<div><dt>${label}</dt><dd>${safe(value||'—')}</dd></div>`).join('')}</dl>`:'');
  });
 }
+function roleAccess(name){
+ if(name==='工作台')return true;
+ if(name==='角色管理')return currentAdmin()?.roleId==='R-001';
+ return mayEdit(name);
+}
 function adminAccessForm(key,id){
  const isAdmin=key==='admins';
+ if(isAdmin && id==='A-001')return back('/admin/admins','管理员管理')+title('超级管理员')+
+   panel('角色权限',rows([['编号',id],['角色','超级管理员'],['状态','启用']])+
+    '<div class="actions divider">'+link('/admin/roles/R-001','编辑超级管理员权限','btn primary')+'</div>');
  const entry=adminLists[key].source().find(x=>x.id===id);
  if(id!=='new'&&!entry)return title('记录不存在');
  let fields=field(isAdmin?'管理员用户名':'角色名称','name','required value="'+safe(entry?.name||'')+'"');
  if(isAdmin){
   fields+=field('邮箱号','email','required value="'+safe(entry?.email||'')+'"','email')+
-   `<label>角色<select name="roleId" required>${state.roles.map(x=>`<option value="${x.id}" ${x.id===entry?.roleId?'selected':''}>${safe(x.name)}</option>`).join('')}</select></label>`+
+   `<label>角色<select name="roleId" required>${state.roles.filter(x=>x.id!=='R-001').map(x=>`<option value="${x.id}" ${x.id===entry?.roleId?'selected':''}>${safe(x.name)}</option>`).join('')}</select></label>`+
    select('状态','status',['启用','停用'],entry?.status)+
    field('设置密码','newPassword',`minlength="8" autocomplete="new-password" ${entry?'placeholder="留空保留现有密码"':'required'}`,'password')+
    field('设置 Google 验证器','setupCode',`inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="演示绑定码 654321" ${entry?'':'required'}`)+
    `<p class="muted full">原型使用演示动态码，不会绑定真实验证器。${entry?.otpConfigured?' 已完成演示绑定。':''}</p>`;
  }else{
-  fields+=`<div class="full"><strong>模块权限</strong><div class="checks permissions">${permissionModules.map(name=>`<label class="checkrow"><input type="checkbox" name="permissions" value="${name}" ${entry?.permissions.includes(name)?'checked':''}><span>${name}</span></label>`).join('')}</div></div>`;
+  if(id==='R-001'){
+   fields=fields.replace('required value=', 'readonly required value=');
+   fields+='<p class="full notice">超级管理员可编辑自身权限。角色管理始终保留，管理员管理与人工补单不可授予普通角色。</p>';
+  }
+  fields+=`<div class="full"><strong>模块权限</strong><div class="checks permissions">${permissionModules.filter(name=>id==="R-001"||!["管理员管理","人工补单"].includes(name)).map(name=>`<label class="checkrow"><input type="checkbox" name="permissions" value="${name}" ${entry?.permissions.includes(name)?'checked':''}><span>${name}</span></label>`).join('')}</div></div>`;
  }
  return back('/admin/'+key,adminLists[key].label)+title(entry?'编辑资料':isAdmin?'新增管理员':'新增角色')+panel('',form(isAdmin?'admin-member':'admin-role',fields,'保存',id));
 }
 function mayEdit(name){
  const role=currentAdmin()?.roleId;
- return role==='R-001'||state.roles.some(x=>x.id===role&&x.permissions.includes(name));
+ if(['人工补单','管理员管理'].includes(name)&&role!=='R-001')return false;
+ return state.roles.some(x=>x.id===role&&x.permissions.includes(name));
 }
 const adjustable=o=>o&&o.status==='待付款'&&!o.paidAt&&!o.paymentEvidence&&(!o.deadline||o.deadline>Date.now());
 function adminDetail(key,id){
@@ -667,6 +685,10 @@ function render(){
   adminReturn=path;
   route('/admin/login');
   return;
+ }
+ if(first==='admin'&&second&&second!=='login'){
+  const target=adminNav.find(([url])=>url==='/admin/'+second);
+  if(target&&!roleAccess(target[1])){route('/admin');return;}
  }
  let html='';
  if(path==='/')html=home();
@@ -1134,7 +1156,8 @@ app.addEventListener('submit',async e=>{
   const old=collection.find(x=>x.id===id);
   let updated={id:updatedId,name:v.name.trim(),permissions:data.getAll('permissions')};
   if(!isAdmin && currentAdmin()?.roleId!=='R-001'){flash('仅超级管理员可分配权限');return;}
-  if(!isAdmin && [['账号安全','用户与商家'],['订单改价','交易订单']].some(([right,view])=>updated.permissions.includes(right)&&!updated.permissions.includes(view))){flash('请同时勾选相应查看权限');return;}
+  if(!isAdmin&&id==='R-001'&&!confirm('确认修改超级管理员权限？角色管理始终保留。'))return;
+  if(!isAdmin && [['人工补单','入账记录'],['账号安全','用户与商家'],['订单改价','交易订单']].some(([right,view])=>updated.permissions.includes(right)&&!updated.permissions.includes(view))){flash('请同时勾选相应查看权限');return;}
   if(isAdmin){
    const name=v.name.trim();
    if(!name||state.admins.some(a=>a.id!==id&&a.name===name)){flash('管理员用户名必须唯一');return;}

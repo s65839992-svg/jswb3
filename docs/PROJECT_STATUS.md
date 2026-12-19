@@ -1,6 +1,6 @@
 # JSwb3 项目进度
 
-> 2026-12-19 第 14 批追加更新（PRD v0.17）。[最新验收范围](batch-14-staging.md#匹配联系方式与后台授权)取代下文旧版折叠方案和挂起安排。地区默认展示前 8 个，其余可展开，其他参数始终展示，订单 #8 已自然放款并完成两次只读对账。新匹配须填写联系方式，账号安全、订单改价分别授权，改价后原付款金额停用。
+> 2026-12-19 第 14 批追加更新（PRD v0.18）。[最新验收范围](batch-14-staging.md#超级管理员权限编辑)取代下文旧版折叠方案和挂起安排。地区默认展示前 8 个，其余可展开，其他参数始终展示，订单 #8 已自然放款并完成两次只读对账。新匹配须填写联系方式，账号安全、订单改价分别授权，改价后原付款金额停用。超级管理员可编辑自身权限，角色管理始终保留。
 
 第 1～13 批已合并。[PR #14](https://github.com/s65839992-svg/jswb3/pull/14) 合并于 df3c734。当前为[第 14 批截图、权限和页面验收](batch-14-staging.md)，截图修复 b4f13bc，初次页面调整 39ed135，挂单 16 与操作记录修订 9985aae，[草稿 PR #15](https://github.com/s65839992-svg/jswb3/pull/15) 待评审。只读身份本轮按用户选择保留本地证据。
 
@@ -37,7 +37,7 @@
 | [apps/ui](../apps/ui)、apps/web、apps/admin | 公共 HTML 布局与样式、浏览器脚本、用户与后台界面。核对实际路由后再定位页面 |
 | [apps/listings](../apps/listings)、[apps/matching](../apps/matching) | 字段、发布、查询、撮合、报价、通知 |
 | [apps/orders](../apps/orders)、[apps/finance](../apps/finance) | 订单、扫链、履约、仲裁、资金和提现核验 |
-| [migrations](../migrations)、[test](../test) | 第 14 批分支 D1 0001～0012，含状态触发器、唯一约束和视图。Node 测试通过 Miniflare 运行 Worker |
+| [migrations](../migrations)、[test](../test) | 第 14 批分支 D1 0001～0013，含状态触发器、唯一约束和视图。Node 测试通过 Miniflare 运行 Worker |
 
 [配置](../cloudflare.config.ts) 中每 5 分钟执行一次预发任务，覆盖报价过期、到期结算、未选链过期、支付扫描、提现核对和通知。邮件走 Resend。定时执行时间与付款截止时间可能不同。
 
