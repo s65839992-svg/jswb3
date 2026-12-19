@@ -396,6 +396,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   for(const role of ["buyer","seller"]) {
     const missing={...invitation,role,buyer:email,seller:"missing@example.test"};
     if(role==="seller") [missing.buyer,missing.seller]=[missing.seller,missing.buyer];
+    const counterparty=role==="buyer"?"seller":"buyer";
+    const invalid=await user("/api/orders/invite",{body:{...missing,[counterparty]:"absent@example"},status:400});
+    assert.equal((await invalid.json()).error,"invalid_email");
     const response=await user("/api/orders/invite",{body:missing,status:409});
     assert.equal((await response.json()).error,"invite_invalid");
   }
@@ -613,6 +616,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const casePage=await (await oauth("/my/cases")).text();
   assert.match(casePage,/missing item/);
   assert.match(casePage,/data-tone="review"/);
+  assert.match(casePage,/class="record-field narrative"/);
+  assert.match(await (await user("/orders/"+escrow.id)).text(),/class="case-summary"/);
   assert.match(await (await owner("/admin/disputes?q="+escrow.id)).text(),/missing item/);
   const dashboard=await (await owner("/admin/")).text();
   assert.match(dashboard,/class="task" href="\/admin\/disputes\?id=1"/);

@@ -26,6 +26,9 @@ function money(value) {
   return digits.slice(0,-6)+"."+digits.slice(-6).replace(/0+$/,"").padEnd(2,"0");
 }
 const page = (title,content) => ({title,heading:title,content});
+const fieldRow = (zh,en,html,style="") =>
+  '<div class="record-field '+style+'">'+words(zh,en)+'<div>'+html+'</div></div>';
+const fact = (zh,en,value,style) => fieldRow(zh,en,escape(value),style);
 const line = (zh,en,value) => "<p>"+words(zh,en)+" · "+escape(value)+"</p>";
 
 export function invitationPage(user) {
@@ -51,14 +54,14 @@ export function invitationPage(user) {
 }
 
 function invitationDetails(terms, buyer) {
-  return "<p>"+words(...services[terms.kind])+" · "+words(...platforms[terms.platform])+"</p>"+
-    (buyer===undefined ? line("买家","Buyer",terms.buyer+" · "+terms.buyerContact)+
-    line("商家","Seller",terms.seller+" · "+terms.sellerContact) :
-      line("对方联系方式","Counterparty contact",buyer?terms.sellerContact:terms.buyerContact))+
-    line("担保本金","Principal",terms.amount+" USDT")+
-    "<p>"+words(...labels.payer)+" · "+words(...roles[terms.payer])+"</p>"+
-    line("交付期限","Delivery deadline",terms.delivery)+line("担保条款","Terms",terms.conditions)+
-    line("质保天数","Warranty days",terms.warrantyDays);
+  return fieldRow("交易类型","Type",words(...services[terms.kind])+" · "+words(...platforms[terms.platform]))+
+    (buyer===undefined ? fact("买家","Buyer",terms.buyer+" · "+terms.buyerContact)+
+    fact("商家","Seller",terms.seller+" · "+terms.sellerContact) :
+      fact("对方联系方式","Counterparty contact",buyer?terms.sellerContact:terms.buyerContact))+
+    fact("担保本金","Principal",terms.amount+" USDT","principal")+
+    fieldRow(...labels.payer,words(...roles[terms.payer]))+
+    fact("交付期限","Delivery deadline",terms.delivery)+fact("担保条款","Terms",terms.conditions,"narrative")+
+    fact("质保天数","Warranty days",terms.warrantyDays);
 }
 
 export async function invitations(db,user,before,{role,status,q,query},route="/my/orders") {
@@ -80,10 +83,11 @@ export async function invitations(db,user,before,{role,status,q,query},route="/m
       (item.order_id?orderTone(item):until<=now()?"closed":"ready")+'">'+
       (item.order_id?words(...(item.state==="paid"?progress(item):states[item.state])):
         until<=now()?words("已过期","Expired"):words("待确认","Pending"))+'</strong></div>'+
-      '<div class="invite-body"><div>'+line("发起时间","Published",stamp(item.created_at))+
-      (item.order_id ? line("订单创建","Order created",stamp(item.ordered_at))+
-        (item.paid_at ? line("付款时间","Paid at",stamp(item.paid_at)) : words(...(item.state==="pending"?states.pending:["未支付","Unpaid"]))) : countdown(until,"邀请剩余","Invitation time left"))+
-      (item.order_id ? line("对方邮箱","Counterparty",email) : "")+'</div><div>'+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined)+line("邀请截止","Expires",stamp(until))+'</div></div><div class="invite-action">'+action+"</div></article>";
+      '<div class="invite-body"><div><h3>'+words("时间信息","Timeline")+'</h3>'+fact("发起时间","Published",stamp(item.created_at))+
+      (item.order_id ? fact("订单创建","Order created",stamp(item.ordered_at))+
+        (item.paid_at ? fact("付款时间","Paid at",stamp(item.paid_at)) : words(...(item.state==="pending"?states.pending:["未支付","Unpaid"]))) : countdown(until,"邀请剩余","Invitation time left"))+
+      fact("邀请截止","Expires",stamp(until))+
+      (item.order_id ? fact("对方邮箱","Counterparty",email) : "")+'</div><div><h3>'+words("担保条款","Escrow terms")+'</h3>'+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined)+'</div></div><div class="invite-action">'+action+"</div></article>";
   });
   if (results.length>20) items.push('<a href="'+route+'?invites='+results[19].id+(query?'&amp;'+escape(query):"")+'#invites">'+words("更早邀请","Older invitations")+"</a>");
   return items.join("");
@@ -129,19 +133,19 @@ export async function orderPage(context,id) {
   const due = timed && now()>=order.deadline;
   let content = '<a href="/my/orders">← '+words("我的订单","My orders")+'</a>'+steps(order)+
     '<div class="listing-detail"><section><strong class="phase state-tag" data-tone="'+orderTone(order)+'">'+words(...roles[buyer?"buyer":"seller"])+" · "+words(...(order.state==="paid"?progress(order):due && order.state==="ready"?["付款超时，等待关闭","Expired, awaiting closure"]:due?["已到期，等待扫链核对","Expired, checking chain coverage"]:states[order.state]))+"</strong>"+
-    line("发布时间","Published",stamp(terms.published??order.invited_at??order.created_at))+
-    line("订单创建","Created",stamp(order.created_at))+line("对方邮箱","Counterparty",order.email);
+    fact("发布时间","Published",stamp(terms.published??order.invited_at??order.created_at))+
+    fact("订单创建","Created",stamp(order.created_at))+fact("对方邮箱","Counterparty",order.email);
   if (order.invitation_id) content += '<h2>'+words("担保条款","Escrow terms")+'</h2>'+invitationDetails(terms,buyer);
   else {
     content += "<h2>"+escape(terms.title)+"</h2>";
     content += detailFields(terms.kind,terms.details);
-    content += line("对方联系方式","Counterparty contact",order.matcher_id===user.id
+    content += fact("对方联系方式","Counterparty contact",order.matcher_id===user.id
       ? terms.channel+" · "+terms.contact : order.matcher_contact || order.email);
   }
-  content += "</section><aside><h2>"+words("金额明细","Amount breakdown")+"</h2>"+line("本金","Principal",money(order.principal))+
-    line("担保费","Escrow fee",money(order.fee)+" ("+order.rate_percent+"%)")+
-    "<p>"+words(...labels.payer)+" · "+words(...roles[order.payer])+"</p>"+
-    line("基准金额","Original amount",money(order.original_amount)+" USDT");
+  content += "</section><aside><h2>"+words("金额明细","Amount breakdown")+"</h2>"+fact("本金","Principal",money(order.principal))+
+    fact("担保费","Escrow fee",money(order.fee)+" ("+order.rate_percent+"%)")+
+    fieldRow(...labels.payer,words(...roles[order.payer]))+
+    fact("基准金额","Original amount",money(order.original_amount)+" USDT");
   if (timed && !due) content += countdown(order.deadline,"付款剩余","Time left");
   if (order.state==="ready" && buyer && !due) {
     const configs = configurations(context.env);
@@ -153,26 +157,26 @@ export async function orderPage(context,id) {
       content += form("/api/orders/reserve",hidden("id",id)+hidden("network",network)+submit(label,label));
     }
   }
-  if (order.deadline) content += line("付款截止","Payment deadline",stamp(order.deadline));
+  if (order.deadline) content += fact("付款截止","Payment deadline",stamp(order.deadline));
   if (order.network) {
-    content += line("网络","Network",order.network==="TRC20"?"TRC20 · Nile":"BEP20 · BSC Testnet")+
-      line("平台优惠","Platform discount",money(order.coupon_discount))+
-      '<div class="due-amount">'+line("应付测试 USDT","Test USDT due",money(order.payable_amount))+"</div>";
+    content += fact("网络","Network",order.network==="TRC20"?"TRC20 · Nile":"BEP20 · BSC Testnet")+
+      fact("平台优惠","Platform discount",money(order.coupon_discount))+
+      '<div class="due-amount">'+fact("应付测试 USDT","Test USDT due",money(order.payable_amount))+"</div>";
     if (buyer && order.state==="pay" && !due) {
       const address = await displayAddress(order.network,order.address);
-      content += line("测试代币合约","Test token contract",await displayAddress(order.network,order.token))+
-        line("测试收款地址","Test recipient",address)+
+      content += fact("测试代币合约","Test token contract",await displayAddress(order.network,order.token))+
+        fact("测试收款地址","Test recipient",address)+
         `<p><button type="button" data-copy="${escape(address)}">${words("复制地址","Copy address")}</button><output role="status"></output></p>`+
         '<strong class="payment-warning">'+words("请严格按应付金额转账，金额不符无法自动入账。","Send the exact amount for automatic credit.")+"</strong>";
     }
   }
-  content += order.paid_at?line("付款时间","Paid at",stamp(order.paid_at)):"<p>"+(order.state==="pending"?words("已检测到付款，等待链上确认，请勿重复支付。","Payment detected. Awaiting finality. Do not pay again."):words("未支付","Unpaid"))+"</p>";
+  content += order.paid_at?fact("付款时间","Paid at",stamp(order.paid_at)):"<p>"+(order.state==="pending"?words("已检测到付款，等待链上确认，请勿重复支付。","Payment detected. Awaiting finality. Do not pay again."):words("未支付","Unpaid"))+"</p>";
   if (buyer && timed && !due && order.quote_deadline && !order.payment_evidence_at) {
     content += form("/api/matches/cancel",hidden("id",order.match_id)+submit("取消求购并下架","Cancel and unlist request"));
   }
   content += "</aside></div>";
   if (order.state==="paid") content+="<section>"+await fulfillmentPanel(context.db,order,buyer)+"</section>";
-  if (order.invitation_id) content='<div class="escrow-order"><p class="notice">'+words("请在平台内下单并按订单付款，私下交易不享受平台售后保障。","Pay through the platform. Private deals have no platform after-sales protection.")+'</p>'+content+'</div>';
+  content='<div class="escrow-order">'+(order.invitation_id?'<p class="notice">'+words("请在平台内下单并按订单付款，私下交易不享受平台售后保障。","Pay through the platform. Private deals have no platform after-sales protection.")+'</p>':'')+content+'</div>';
   return page(["订单 #"+id,"Order #"+id],content);
 }
 
@@ -242,36 +246,37 @@ function orderTone(o) {
   if(o.submitted) return o.review_until>now()?"accept":"settling";
   return "paid";
 }
-function caseStatus(c) {
-  return words(...phases[c.phase])+" · "+words(...kindsOfCase[c.kind])+" · "+
-    '<strong class="state-tag" data-tone="'+(c.decision||"review")+'">'+words(...(decisions[c.decision]??["待裁决","Pending"]))+"</strong>"+
-    line("提交时间","Submitted",stamp(c.opened))+line("理由","Reason",c.reason)+
-    (c.decided?line("裁决时间","Decided",stamp(c.decided))+line("处理说明","Decision",c.note):"");
+function caseStatus(c, detail=false) {
+  const row=detail?fact:line;
+  return '<div class="case-summary"><span>'+words(...phases[c.phase])+" · "+words(...kindsOfCase[c.kind])+"</span>"+
+    '<strong class="state-tag" data-tone="'+(c.decision||"review")+'">'+words(...(decisions[c.decision]??["待裁决","Pending"]))+"</strong></div>"+
+    row("提交时间","Submitted",stamp(c.opened))+row("理由","Reason",c.reason,"narrative")+
+    (c.decided?row("裁决时间","Decided",stamp(c.decided))+row("处理说明","Decision",c.note,"narrative"):"");
 }
 async function fulfillmentPanel(db,o,buyer) {
   const {results}=await db.prepare("SELECT * FROM disputes WHERE order_id=? ORDER BY id DESC").bind(o.id).all();
   const id=hidden("id",o.id);
   let html="<h2>"+words("交付与验收","Delivery and acceptance")+"</h2>";
-  if(o.due) html+=line("约定交付截止","Deliver by",stamp(o.due));
-  if(o.submitted) html+=line("交付时间","Delivered",stamp(o.submitted))+line("完工说明与凭证","Proof of completion",o.proof)+
-    line("验收截止","Review by",stamp(o.review_until));
+  if(o.due) html+=fact("约定交付截止","Deliver by",stamp(o.due));
+  if(o.submitted) html+=fact("交付时间","Delivered",stamp(o.submitted))+fact("完工说明与凭证","Proof of completion",o.proof,"narrative")+
+    fact("验收截止","Review by",stamp(o.review_until));
   if(o.submitted && !o.result && !o.hold && o.review_until>now()) {
     html+=countdown(o.review_until,"24 小时验收 · 自动放款剩余","24-hour review · Auto release in")+
       words("验收期间如有争议，暂停放款。","An open case pauses release.");
     if(!buyer) html+="<p>"+words("等待买家验收，未发生争议时到期自动放款。","Awaiting buyer acceptance. Undisputed orders release automatically at expiry.")+"</p>";
   }
   if(o.result) {
-    html+=line("结算时间","Settled",stamp(o.posted))+line(o.result==="refund"?"买家退款":"商家净额",
+    html+=fact("结算时间","Settled",stamp(o.posted))+fact(o.result==="refund"?"买家退款":"商家净额",
       o.result==="refund"?"Refund":"Merchant net",money(o.credit)+" USDT")+
       '<a href="/my/balance">'+words("查看测试余额","Test balance")+'</a>';
     if(o.result!=="refund") {
       const end=o.posted+o.warranty_seconds;
       html+="<p>"+words(...(!o.warranty_seconds ? ["无质保","No warranty"] : end>now() ?
         ["质保中","Under warranty"] : ["质保已结束","Warranty ended"]))+"</p>";
-      if(o.warranty_seconds) html+=line("质保截止","Warranty ends",stamp(end));
+      if(o.warranty_seconds) html+=fact("质保截止","Warranty ends",stamp(end));
     }
   }
-  for(const c of results) html+="<article class=\"case-panel\"><h3>"+words("售后申请","Case")+" #"+c.id+"</h3>"+caseStatus(c)+"</article>";
+  for(const c of results) html+="<article class=\"case-panel\"><h3>"+words("售后申请","Case")+" #"+c.id+"</h3>"+caseStatus(c,true)+"</article>";
   if(o.hold) return html+words("等待平台处理，期间不发生资金划转。","Awaiting platform review. No funds will move.");
   if(!o.result&&!o.submitted&&!buyer) html+=form("/api/orders/deliver",id+
     input("proof",["完工说明与交付凭证（请勿填写密码）","Completion and proof of delivery (no passwords)"])+
@@ -409,6 +414,6 @@ export async function personalCases({db,url},user) {
   return page(["售后记录","My cases"],'<a href="/my">← '+words("个人中心","My account")+'</a><div class="case-list">'+
     (results.map(c=>'<article class="trade"><div class="between"><h2>'+words("申请","Case")+' #'+c.id+'</h2>'+
        '<strong class="state-tag" data-tone="'+orderTone(c)+'">'+words(...(c.state==="paid"?progress(c):states[c.state]))+
-      '</strong></div>'+caseStatus(c)+orderLink(c.order_id)+'</article>').join("")||'<p>'+words("暂无售后记录","No cases yet")+'</p>')+
+      '</strong></div>'+caseStatus(c,true)+orderLink(c.order_id)+'</article>').join("")||'<p>'+words("暂无售后记录","No cases yet")+'</p>')+
     pager(url,n,total)+'</div>');
 }

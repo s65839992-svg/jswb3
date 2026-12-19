@@ -154,7 +154,7 @@ function validateListing(form) {
     let message=localize("请填写或选择"+label,"Please complete "+label+".");
     if (field.name==="regions") message=localize(...messages.listing_regions);
     else if(!blank && field.validity.customError) message=field.validationMessage;
-    else if(field.validity.typeMismatch) message=localize(...messages.invalid_email);
+    else if(field.validity.typeMismatch) message=localize(...(form.hasAttribute("data-invite")?messages.invite_invalid:messages.invalid_email));
     else if(field.validity.patternMismatch) message=localize("请检查"+label+"的格式。","Check the format of "+label+".");
     showProblem(form,field,message);
     return false;
@@ -220,9 +220,10 @@ document.addEventListener("submit", async event => {
     feedback(output, form.dataset.copyEmail ? "sent" : "done");
     if (form.dataset.reloadList) await lists.get(form.dataset.reloadList)?.load();
   } catch (error) {
-    const name={invite_invalid:form.elements.role?.value==="buyer"?"seller":"buyer",delivery_period:"delivery",listing_budget:"max",listing_regions:"regions"}[error.message];
+    const code=form.hasAttribute("data-invite") && error.message==="invalid_email" ? "invite_invalid" : error.message;
+    const name={invite_invalid:form.elements.role?.value==="buyer"?"seller":"buyer",delivery_period:"delivery",listing_budget:"max",listing_regions:"regions"}[code];
     if(form.matches("[data-listing-form]") && name) {
-      showProblem(form,form.querySelector('[name="'+name+'"]'),localize(...messages[error.message]));
+      showProblem(form,form.querySelector('[name="'+name+'"]'),localize(...messages[code]));
     } else {
       feedback(output,error.message,true);
       if(form.matches("[data-listing-form]")) output.scrollIntoView({block:"center"});
@@ -430,6 +431,7 @@ for (const form of document.querySelectorAll("[data-invite]")) {
   function selectRole() {
     const self = role.value === "seller" ? seller : buyer;
     const other = self === seller ? buyer : seller;
+    clearProblem(form);
     other.readOnly = false;
     other.value = self.value === email ? "" : self.value;
     self.value = email;
