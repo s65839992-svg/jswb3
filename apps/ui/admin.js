@@ -60,6 +60,7 @@ export function adminPage(admin,key) {
         permissionCheckbox("orders.reprice",["订单改价（需查看交易）","Reprice orders (requires view)"]) +
         permissionCheckbox("users.security",["账号安全（需查看用户）","Account security (requires view)"]) +
         permissionCheckbox("payments.review",["异常复核","Review exceptions"]) +
+        permissionCheckbox("parameters.manage",["系统参数","System parameters"]) +
         permissionCheckbox("settings.manage",["运营配置","Manage settings"]) +
         permissionCheckbox("users.read", ["查看用户", "View users"]) +
         permissionCheckbox("users.write", ["编辑和冻结用户", "Edit and freeze users"]) +

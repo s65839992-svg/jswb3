@@ -1,5 +1,6 @@
 // Stable event keys stay in the audit trail. Labels are for display and search only.
 export const auditLabels = {
+  "parameters.update":["修改系统参数","Update system parameters"],
   "user.email": ["修改用户邮箱", "Change user email"],
   "user.password": ["重置用户密码", "Reset user password"],
   "user.security": ["修改邮箱并重置密码", "Change email and reset password"],
@@ -24,7 +25,7 @@ export const auditLabels = {
   "correction.request": ["申请人工补单", "Request payment correction"],
   "correction.approve": ["批准人工补单", "Approve payment correction"],
   "dispute.refund": ["裁决全额退款", "Approve full refund"],
-  "dispute.redeliver": ["裁决订单未交付", "Return for redelivery"],
+  "dispute.redeliver": ["裁决订单从新交付", "Return for redelivery"],
   "dispute.reject": ["驳回售后申请", "Reject dispute"],
   "dispute.handled": ["标记质保投诉已处理", "Resolve warranty complaint"],
   "withdraw.pending": ["提现待审核", "Withdrawal pending review"],

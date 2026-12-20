@@ -9,7 +9,7 @@ import { auditLabels } from "../../admin/audit-labels.js";
 import { userView } from "./users.js";
 
 const exclusive = ["admins.manage","payments.correct"];
-const permissions = [...exclusive,"users.security","orders.reprice","orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
+const permissions = [...exclusive,"parameters.manage","users.security","orders.reprice","orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();

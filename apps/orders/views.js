@@ -1,7 +1,8 @@
+import { parameters,units } from "../admin/parameters.js";
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
 import { listingId } from "../listings/service.js";
 import { orderWhere } from "./filters.js";
-import { select } from "../listings/views.js";
+import { listingFields, select } from "../listings/views.js";
 import { kinds, choices, labels } from "../listings/schema.js";
 import { randomToken } from "../worker/auth/crypto.js";
 import { now, requireCondition, uid } from "../worker/auth/http.js";
@@ -36,12 +37,15 @@ const fieldRow = (zh,en,html,style="") =>
 const fact = (zh,en,value,style) => fieldRow(zh,en,escape(value),style);
 const line = (zh,en,value) => "<p>"+words(zh,en)+" · "+escape(value)+"</p>";
 
-export function invitationPage(user) {
+export function invitationPage(user,config) {
+  const fee=units(config.escrow_fee);
   return page(["发起担保交易","Invite to escrow"],'<a href="/escrow">← '+words("担保交易","Escrow")+'</a>'+form("/api/orders/invite",
-    hidden("submission",randomToken(16)) +
+    hidden("revision",config.revision)+hidden("submission",randomToken(16)) +
     select("role",["我的角色","My role"],roles,"buyer") +
     select("kind",["服务类型","Service"],services) +
     select("platform",["平台","Platform"],platforms) +
+    (config.escrow_discount?words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero."):"")+
+    fact("担保交易发布最低金额","Minimum escrow principal",units(config.escrow_min)+" USDT")+
     input("amount",["担保本金（测试 USDT）","Principal (test USDT)"]) +
     select("payer",labels.payer,choices("","payer")) +
     input("buyer",["买家邮箱","Buyer email"],"email",{value:user.email}) +
@@ -52,10 +56,10 @@ export function invitationPage(user) {
     select("warranty",labels.warranty,choices("","warranty"),"no") +
     '<div data-warranty-days hidden>'+input("warrantyDays",labels.warrantyDays,"text",{optional:true})+'</div>'+
     '<label class="wide">'+words("担保条款","Escrow terms")+'<textarea name="conditions" required maxlength="1200" rows="4"></textarea></label>' +
-    "<p>"+words("担保费为本金的 3%，最低 30 测试 USDT。邀请发出后条款固定，60 分钟内有效。",
-    "Fee is 3%, minimum 30 test USDT. Terms are fixed for this 60-minute invitation.")+"</p>"+
+    "<p>"+words("担保费为本金的 "+config.escrow_rate/100+"%，最低 "+fee+" 测试 USDT。邀请发出后条款固定，60 分钟内有效。",
+    "Fee is "+config.escrow_rate/100+"%, minimum "+fee+" test USDT. Terms are fixed for this 60-minute invitation.")+"</p>"+
     '<p role="note">'+words("请在平台内完成交易，私下交易无法获得平台售后保障。","Complete the trade on the platform to keep after-sales protection.")+'</p>'+
-    submit("发送担保邀请","Send invitation"),"data-listing-form data-invite"));
+    submit("发送担保邀请","Send invitation"),'data-listing-form data-invite data-floor="'+units(config.escrow_min)+'" data-minimum="'+fee+'"'));
 }
 
 function invitationDetails(terms, buyer) {
@@ -64,6 +68,8 @@ function invitationDetails(terms, buyer) {
     fact("商家","Seller",terms.seller+" · "+terms.sellerContact) :
       fact("对方联系方式","Counterparty contact",buyer?terms.sellerContact:terms.buyerContact))+
     fact("担保本金","Principal",terms.amount+" USDT","principal")+
+    (buyer===undefined&&terms.sellerDiscount?words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero."):"")+
+    (buyer===undefined&&terms.agreedFee!=null?fact("担保费","Escrow fee",money(terms.agreedFee)+" USDT"):"")+
     fieldRow(...labels.payer,words(...roles[terms.payer]))+
     fact("交付期限","Delivery deadline",terms.delivery)+fact("担保条款","Terms",terms.conditions,"narrative")+
     fact("质保天数","Warranty days",terms.warrantyDays);
@@ -71,7 +77,7 @@ function invitationDetails(terms, buyer) {
 
 export async function invitations(db,user,before,{role,status,q,query},route="/my/orders") {
   const {results} = await db.prepare(`
-    SELECT i.*,o.id AS order_id,o.principal AS current_principal,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
+    SELECT i.*,o.id AS order_id,o.principal AS current_principal,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.cycle,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
     WHERE ?1 IN (creator,recipient) ${orderWhere(true)}
     ORDER BY max(i.created_at*1000,CASE WHEN i.accepted_at IS NULL AND i.created_at+3600<=unixepoch()
       THEN (i.created_at+3600)*1000 ELSE 0 END,
@@ -110,6 +116,10 @@ export function orderLink(id) {
 export function detailFields(kind,details) {
   let content = "";
   for (const [key,value] of Object.entries(details)) {
+    if(key==="regions"){
+      content+='<dl class="order-regions">'+listingFields(kind,details,["regions"],8)+'</dl>';
+      continue;
+    }
     const options = choices(kind,key);
     const values = Array.isArray(value)?value:[value];
     content += "<p>"+words(...labels[key])+" · "+values.map(v=>options?.[v]?words(...options[v]):escape(v)).join(", ")+"</p>";
@@ -158,7 +168,8 @@ export async function orderPage(context,id) {
     fact("本金","Principal",money(order.principal)+" USDT")+
     fact("担保费","Escrow fee",money(order.fee)+" USDT"+(order.price_version?"":" ("+order.rate_percent+"%)"))+
     fieldRow(...labels.payer,words(...roles[order.payer]))+
-    fact("基准金额","Original amount",money(order.original_amount)+" USDT");
+    fact("基准金额","Original amount",money(order.original_amount)+" USDT")+
+    fieldRow("平台优惠承担方","Discount payer",order.discount_payer==="seller"?words("商家","Merchant"):words("平台","Platform"));
   if (timed && !due) content += countdown(order.deadline,"付款剩余","Time left");
   if (order.state==="ready" && buyer && !due) {
     const configs = configurations(context.env);
@@ -245,7 +256,7 @@ export async function ledger({db,url,manager}) {
   return {...page(["链上入账","On-chain transfers"],filters+(rows.join("")||words("暂无记录","No records"))+pager(url,n,total)),admin:true};
 }
 
-const decisions={redeliver:["订单未交付","Not delivered"],refund:["全额退款","Full refund"],reject:["驳回","Rejected"],handled:["质保已处理","Warranty handled"]};
+const decisions={redeliver:["订单从新交付","Redelivery required"],refund:["全额退款","Full refund"],reject:["驳回","Rejected"],handled:["质保已处理","Warranty handled"]};
 const resolution={confirmed:["买家确认放款","Buyer confirmed"],timeout:["验收到期放款","Auto release"],refund:decisions.refund};
 const kindsOfCase={refund:["申请退款","Refund request"],complaint:["投诉","Complaint"]};
 const phases={overdue:["交付逾期","Overdue"],review:["验收期","Acceptance"],warranty:["质保期","Warranty"]};
@@ -253,7 +264,7 @@ function progress(o) {
   if(o.hold) return ["售后处理中","Under review"];
   if(o.result) return resolution[o.result];
   if(o.submitted) return o.review_until>now()?["待买家验收","Awaiting acceptance"]:["验收结束，等待结算","Awaiting settlement"];
-  return states.paid;
+  return o.cycle?decisions.redeliver:states.paid;
 }
 function orderTone(o) {
   if(o.state!=="paid") return o.state;
@@ -403,6 +414,7 @@ export async function adminOrders({db,url},manager) {
       line("创建","Created",stamp(o.created_at))+line("买家","Buyer",[uid(o.buyer),o.bn,o.be].join(" · "))+
       line("商家","Merchant",[uid(o.seller),o.sn,o.se].join(" · "))+line("本金 / 费用","Principal / fee",money(o.principal)+" / "+money(o.fee)+" USDT");
     if(id){
+      html+=fieldRow("平台优惠承担方","Discount payer",o.discount_payer==="seller"?words("商家","Merchant"):words("平台","Platform"));
       html+=line("交易","Transaction",JSON.parse(o.terms).title||"—")+line("应付","Due",money(o.payable_amount??o.original_amount)+" USDT")+
         line("付款","Payment",[o.network,o.hash].filter(Boolean).join(" · ")||"—");
       for(const [field,zh,en] of [["deadline","付款截止","Payment deadline"],["paid_at","核销","Credited"],["due","交付截止","Delivery due"],["submitted","交付","Delivered"],["review_until","验收截止","Review deadline"],["posted","结算","Settled"]])
@@ -443,8 +455,9 @@ export async function escrowPage({db,url},user,overview) {
     {role:"",status:"",q:"",query:""},url.pathname);
   const intro=overview?words("双方确认条款后付款，凭证验收后放款。","Agree on terms before payment. Release follows acceptance."):
     '<a href="/my">← '+words("个人中心","My account")+'</a>';
+  const config=await parameters(db);
   const rules='<aside><h2>'+words("费用规则","Fees and deadlines")+'</h2><dl>'+
-    [["担保费率","Escrow fee","3%"],["最低担保费","Minimum fee","30 USDT"],
+    [["担保费率","Escrow fee",config.escrow_rate/100+"%"],["最低担保费","Minimum fee",units(config.escrow_fee)+" USDT"],
       ["邀请确认","Invitation",words("60 分钟","60 min")],["付款时限","Payment",words("45 分钟","45 min")]]
       .map(([zh,en,value])=>'<dt>'+words(zh,en)+'</dt><dd>'+value+'</dd>').join("")+'</dl></aside>';
   return page(overview?["担保交易","Escrow"]:["担保邀请","Invitations"],

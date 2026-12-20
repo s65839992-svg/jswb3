@@ -2,14 +2,14 @@ import { orderWhere } from "../orders/filters.js";
 
 const quoteWindow = 45 * 60;
 
-export function matchListing(db, listingId, matcherId, now, contact) {
+export function matchListing(db, listingId, matcherId, now, contact,revision) {
   return db.prepare(`
     INSERT INTO listing_matches (listing_id, matcher_id, created_at, quote_deadline, matcher_contact)
     SELECT id, ?1, ?2, CASE WHEN kind IN ('buy-app', 'buy-account') THEN ?2 + ?3 END, ?5
-    FROM listings WHERE id = ?4 AND status = 'open' AND owner_id <> ?1
+    FROM listings WHERE id = ?4 AND status = 'open' AND owner_id <> ?1 AND EXISTS(SELECT 1 FROM system_parameters WHERE revision=?6)
       AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND frozen = 0 AND email IS NOT NULL)
     RETURNING id, quote_deadline
-  `).bind(matcherId, now, quoteWindow, listingId, contact).first();
+  `).bind(matcherId, now, quoteWindow, listingId, contact,revision).first();
 }
 
 export function submitQuote(db, matchId, buyerId, price, now) {
@@ -54,7 +54,7 @@ export function cancelMatch(db, matchId, buyerId, now) {
 
 export function participantMatches(db, userId, before, {role="",status="",q=""}={}, matchId=null) {
   return db.prepare(`
-    SELECT m.*, o.id AS order_id, o.created_at AS ordered_at, o.deadline, o.state AS order_state,o.result,o.hold,o.submitted, l.details, l.kind, l.title, l.owner_id, l.created_at AS published_at,
+    SELECT m.*, o.id AS order_id, o.created_at AS ordered_at, o.deadline, o.state AS order_state,o.result,o.hold,o.submitted,o.cycle, l.details, l.kind, l.title, l.owner_id, l.created_at AS published_at,
       CASE WHEN l.owner_id = ?1 THEN matcher.email ELSE l.owner_email END AS contact_email,
       CASE WHEN l.owner_id <> ?1 THEN l.channel WHEN m.matcher_contact IS NULL THEN 'Email' ELSE '' END AS contact_channel,
       CASE WHEN l.owner_id <> ?1 THEN l.contact ELSE coalesce(m.matcher_contact,matcher.email) END AS contact

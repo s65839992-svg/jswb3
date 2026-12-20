@@ -1,3 +1,4 @@
+import { parameters, units } from "../admin/parameters.js";
 import { escape,form,hidden,input,submit,words } from "../ui/layout.js";
 import { select } from "../listings/views.js";
 import { randomToken } from "../worker/auth/crypto.js";
@@ -70,10 +71,10 @@ async function history(context,admin,user) {
       (admin?item("申请人","Applicant",identity(r.applicant,r.username,r.email))+
         "<p>"+words("独立提现，关联买家与商家不适用","Standalone withdrawal. Linked buyer and seller not applicable.")+"</p>":"")+
       "<p>"+words(...networks[r.network])+"</p>"+
-      item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.status==="released"?0:r.fee))+
+      '<div class="payout-amount">'+item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.status==="released"?0:r.fee))+
       (r.status==="released" ? item("已释放","Released",amount(r.amount)) :
         r.status==="paid" ? item("链上确认到账","Confirmed payout",amount(r.amount-r.fee)) :
-        item("预计净到账","Estimated net",amount(r.amount-r.fee)))+item("收款地址","Recipient",await address(r.recipient))+
+        item("预计净到账","Estimated net",amount(r.amount-r.fee)))+"</div>"+item("收款地址","Recipient",await address(r.recipient))+
       item("测试代币合约","Test token contract",await address(r.token))+
       (admin?item("指定出款钱包","Source wallet",await address(r.sender)):"")+
       (r.tx?item("交易哈希","Transaction",r.tx):"")+
@@ -165,10 +166,13 @@ export async function financePage(context,user,admin) {
     .bind(user?.id??0).first();
   let html=summary(row,admin);
   if(user) {
+    const config=await parameters(db);
+    const fee=units(config.withdraw_fee);
     const options=Object.fromEntries(configurations(env).map(c=>[c.network,networks[c.network]]));
-    html+='<details class="payout"><summary>'+words("申请测试提现","Request test withdrawal")+"</summary>"+
-      "<p>"+words("金额须大于 2.5 USDT，整笔预留，内扣 2.5 USDT 手续费。仅限测试网。","Testnet only. Reserve more than 2.5 USDT. A 2.5 USDT fee is deducted.")+"</p>"+
-      form("/api/withdrawals",hidden("submission",randomToken(16))+select("network",["网络","Network"],options,"")+
+    if(!config.enabled) html+='<p class="notice">'+words("提现申请已暂停，已有申请可继续查询。","New withdrawals paused. Existing requests remain available.")+'</p>';
+    else html+='<details class="payout"><summary>'+words("申请测试提现","Request test withdrawal")+"</summary>"+
+      "<p>"+words(`金额须大于单笔手续费 ${fee} USDT，整笔预留，手续费内扣。仅限测试网。`,`Testnet only. Enter more than the ${fee} USDT fee, deducted from the amount reserved.`)+"</p>"+
+      form("/api/withdrawals",hidden("fee",config.withdraw_fee)+hidden("submission",randomToken(16))+select("network",["网络","Network"],options,"")+
         input("recipient",["测试收款地址","Test recipient"])+input("amount",["申请金额（USDT）","Amount (USDT)"])+
         "<p>"+words("预计净到账","Estimated net")+" <strong data-net>—</strong></p>"+submit("核对并申请","Review and submit"),"data-payout")+"</details>";
   } else if(admin.permissions.includes("payments.read")) {

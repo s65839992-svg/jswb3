@@ -4,12 +4,16 @@ const messages = {
   price_conflict:["订单或付款状态已变化，或暂时无法生成新付款金额。请刷新后核对。","Order changed or no new payment amount is available. Refresh and check."],
   price_invalid:["请修改本金或费用，金额最多 6 位小数。商家承担时费用不得超过本金。","Change principal or fee. Use up to 6 decimals. Seller fee cannot exceed principal."],
   match_contact:["请填写联系方式，最多 120 个字符。","Enter your contact details (up to 120 characters)."],
-  amount_invalid:["金额必须大于 2.5 USDT，最多 6 位小数。","Enter more than 2.5 USDT with up to six decimals."],
+  parameters_changed:["参数已更新，请刷新后重新核对。","Parameters changed. Refresh and review."],
+  withdraw_paused:["提现申请已暂停。","New withdrawals paused."],
+  amount_invalid:["金额必须大于单笔提现手续费，最多 6 位小数。","Enter more than the withdrawal fee with up to six decimals."],
   address_invalid:["请核对网络和收款地址。","Check the network and recipient address."],
   balance_low:["可提现余额不足或申请已变化，请刷新。","Insufficient available funds or request changed. Refresh."],
   withdraw_conflict:["状态已变化或交易哈希已使用，请核查原申请。","State changed or hash already used. Check the original request."],
   delivery_period:["交付期限请填写整数天或小时，如 3 天。","Use whole days or hours, e.g. 3 days."],
   images:["最多 10 张 PNG、JPEG 或 WebP 截图，每张不超过 5 MB。","Up to 10 PNG, JPEG or WebP images, 5 MB each."],
+  match_type:["请先选择联系方式类型","Choose a contact type first"],
+  invite_same:["请检查买家/商家邮箱是否正确，请输入正确的邮箱。","Check the buyer and merchant emails and enter the correct addresses."],
   invite_invalid: ["您输入的买家/商家邮箱不存在，请输入正确的邮箱。", "The buyer or merchant email was not found. Enter the correct email address."],
   chain_unavailable: ["测试网暂不可用或金额已被占用，请稍后重试。", "Network or amount unavailable. Try again later."],
   invalid: ["请检查输入。", "Check your input."],
@@ -109,15 +113,15 @@ function payload(form) {
   return values;
 }
 
-function netAmount(value) {
+function netAmount(value,fee) {
   if(!/^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(value)) return "";
   const [a,b=""]=value.split(".");
-  const n=Number(a+b.padEnd(6,"0"))-2500000;
+  const n=Number(a+b.padEnd(6,"0"))-Number(fee);
   return n>0?(n/1000000).toFixed(6):"";
 }
 document.addEventListener("input",event=>{
   const form=event.target.closest("form[data-payout]");
-  if(form) form.querySelector("[data-net]").textContent=netAmount(form.elements.amount.value)||"—";
+  if(form) form.querySelector("[data-net]").textContent=netAmount(form.elements.amount.value,form.elements.fee.value)||"—";
 });
 
 // Native tooltips can disappear behind the mobile keyboard. Keep an inline
@@ -170,6 +174,7 @@ document.addEventListener("submit", async event => {
   if (!form.dataset.api) return;
   if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
   event.preventDefault();
+  if(form.hasAttribute("data-parameters")&&!confirm(localize("确认保存系统参数？已有订单、邀请及提现申请保持原规则。","Save parameters? Existing orders, invitations and withdrawals retain their terms.")))return;
   if(form.dataset.api==="/api/admin/role" && form.elements.id.value==="1" &&
     !confirm(localize("确认修改超级管理员权限？将立即生效，角色管理始终保留。","Apply super administrator permissions now? Role management will remain available."))) return;
   if(form.hasAttribute("data-sensitive") && !confirm(form.dataset.api==="/api/admin/security"
@@ -178,6 +183,10 @@ document.addEventListener("submit", async event => {
   if (form.hasAttribute("data-match")) {
     clearProblem(form);
     const field=form.elements.contact;
+    if(!form.elements.contactType.value){
+      showProblem(form,form.elements.contactType,localize(...messages.match_type));
+      return;
+    }
     if(!field.value.trim() || field.value.trim().length>120) {
       showProblem(form,field,localize(...messages.match_contact));
       return;
@@ -192,10 +201,10 @@ document.addEventListener("submit", async event => {
     const body = payload(form);
     if (form.hasAttribute("data-payout")) {
       body.recipient=body.recipient.trim();
-      const net=netAmount(body.amount);
+      const net=netAmount(body.amount,body.fee);
       if(!net) throw new Error("amount_invalid");
       const lines=[form.elements.network.selectedOptions[0].textContent,body.recipient,
-        localize("申请金额","Amount")+" "+body.amount+" USDT",localize("手续费","Fee")+" 2.5 USDT",
+        localize("申请金额","Amount")+" "+body.amount+" USDT",localize("手续费","Fee")+" "+Number(body.fee)/1000000+" USDT",
         localize("净到账","Net")+" "+net+" USDT",localize("确认申请测试提现？","Submit test withdrawal?")];
       if (!confirm(lines.join("\n"))) return;
     }
@@ -214,7 +223,8 @@ document.addEventListener("submit", async event => {
       }
     }
     const result = await api(form.dataset.api, body);
-    if(form.dataset.api==="/api/admin/role" && body.id===1){
+    if(form.hasAttribute("data-parameters")&&!confirm(localize("确认保存系统参数？已有订单、邀请及提现申请保持原规则。","Save parameters? Existing orders, invitations and withdrawals retain their terms.")))return;
+  if(form.dataset.api==="/api/admin/role" && body.id===1){
       location.reload();
       return;
     }
@@ -241,7 +251,17 @@ document.addEventListener("submit", async event => {
     if (form.dataset.reloadList) await lists.get(form.dataset.reloadList)?.load();
   } catch (error) {
     const code=form.hasAttribute("data-invite") && error.message==="invalid_email" ? "invite_invalid" : error.message;
-    const name={invite_invalid:form.elements.role?.value==="buyer"?"seller":"buyer",delivery_period:"delivery",listing_budget:"max",listing_regions:"regions"}[code];
+    if(code==="market_min"||code==="escrow_min"){
+      const field=form.elements.amount||form.elements.price||form.elements.min;
+      showProblem(form,field,localize("发布金额不能低于 "+form.dataset.floor+" USDT，请刷新核对。","Minimum amount: "+form.dataset.floor+" USDT. Refresh to confirm."));
+      return;
+    }
+    if(code==="invite_minimum"&&form.hasAttribute("data-invite")){
+      const fee=form.dataset.minimum;
+      showProblem(form,form.elements.amount,localize("如果担保费承担方选择商家承担，担保本金不能<"+fee,"When the merchant pays the fee, the principal must be at least "+fee+" USDT."));
+      return;
+    }
+    const name={invite_same:form.elements.role?.value==="buyer"?"seller":"buyer",invite_invalid:form.elements.role?.value==="buyer"?"seller":"buyer",delivery_period:"delivery",listing_budget:"max",listing_regions:"regions"}[code];
     if(form.matches("[data-listing-form]") && name) {
       showProblem(form,form.querySelector('[name="'+name+'"]'),localize(...messages[code]));
     } else {
@@ -489,6 +509,10 @@ for (const group of document.querySelectorAll("[data-multiple]")) {
 }
 for(const form of document.querySelectorAll("[data-match]")) {
   form.noValidate=true;
+  const {contactType,contact}=form.elements;
+  const syncContact=()=>{ contact.disabled=!contactType.value;clearProblem(form); };
+  contactType.addEventListener("change",syncContact);
+  syncContact();
   form.elements.contact.addEventListener("input",()=>clearProblem(form));
 }
 for (const form of document.querySelectorAll("[data-invite]")) {

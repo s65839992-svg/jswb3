@@ -78,8 +78,8 @@ body:has(.rail){background:#f7f8f4;color:#172921;font:15px/1.55 Inter,"PingFang 
 }
 
 .trade-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;background:#edf3f1;border-radius:14px;margin-bottom:18px}
-.trade-tabs a{text-align:center;text-decoration:none;padding:12px 4px;border-radius:10px;font-weight:650}
-.trade-tabs a[aria-current=true]{background:#125947;color:white}
+.trade-tabs a{font-size:1.15rem;color:#516963;text-align:center;text-decoration:none;padding:12px 4px;border-radius:10px;font-weight:650}
+.trade-tabs a[aria-current=true]{background:#125947;color:white;box-shadow:0 3px 9px #123b292b;font-weight:750}
 .payout-record{border:1px solid #dfe9e5;border-radius:18px;padding:clamp(14px,3vw,26px);background:white;margin:16px 0}
 .payout-record h2{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:18px}
 .payout-record .money-line{display:grid;grid-template-columns:minmax(105px,30%) minmax(0,1fr);gap:12px;margin:0;padding:12px 0;border-bottom:1px solid #edf1ef;font-size:14px;color:#526961}
@@ -87,4 +87,14 @@ body:has(.rail){background:#f7f8f4;color:#172921;font:15px/1.55 Inter,"PingFang 
 .payout-record details{margin-top:16px;color:#405c52}
 [data-case-contact] label[hidden]{display:none}
 @media(max-width:520px){.payout-record .money-line{grid-template-columns:1fr;gap:4px}}
+
+.order-regions .countries{margin:10px 0}
+.order-regions .country-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr));gap:8px}
+.order-regions .country-set b{color:#186146;letter-spacing:.04em}
+.payout-record .payout-amount{background:#eff7f3;border-radius:14px;padding:14px 18px;margin:14px 0}
+.payout-record .payout-amount .money-line:last-child b{font-size:1.18rem;color:#135941}
+.payout-record .payout-amount .money-line:last-child{border:0}
+.payout-record details p{border-left:3px solid #aacdbe;padding:6px 12px}
+.payout-record summary{cursor:pointer;font-weight:650}
+@media(max-width:520px){.trade-tabs a{font-size:17px}.order-regions .country-set{grid-template-columns:repeat(2,minmax(0,1fr))}}
 `;

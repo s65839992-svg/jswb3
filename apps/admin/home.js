@@ -1,3 +1,4 @@
+import { parameters, units } from "./parameters.js";
 import { words, escape, form, submit } from "../ui/layout.js";
 import { logo } from "../ui/logo.js";
 import { stamp, pager, pageNumber } from "../orders/views.js";
@@ -11,6 +12,7 @@ export const modules = {
   payments:["payments.read","入账记录","Deposits"],
   withdrawals:["finance.read","资金与提现","Withdrawals"],
   words:["settings.manage","敏感词","Restricted words"],
+  parameters:["parameters.manage","系统参数","System parameters"],
   settings:["settings.manage","运营配置","Settings"],
   admins:["admins.manage","管理员","Administrators"],
   roles:["owner","角色管理","Roles"],
@@ -29,6 +31,7 @@ export function workspace(admin,path,page) {
 }
 
 export async function dashboard({db,url},admin) {
+  const config=await parameters(db);
   const queues=[
     ["disputes","disputes","opened","decision IS NULL","待仲裁","Open disputes","pending"],
     ["payments","chain_events","block_time","status NOT IN ('credited','pending') AND NOT EXISTS (SELECT 1 FROM payment_reviews r WHERE r.network=chain_events.network AND r.tx=chain_events.tx AND r.event_index=chain_events.event_index)","异常入账","Exceptions",""],
@@ -48,6 +51,6 @@ export async function dashboard({db,url},admin) {
     (items||words("暂无待办","No tasks"))+pager(url,n,total,6)+'</section><section><h2>'+words("资金概况","Funds overview")+'</h2><dl>'+
     '<dt>'+words("链上付款网络","Networks")+'</dt><dd>TRC20 / BEP20</dd>'+
     (allowed(admin,"payments")?'<dt>'+words("异常队列","Exceptions")+'</dt><dd>'+(counts.find(r=>r.kind==="payments")?.n||0)+'</dd>':"")+
-    '<dt>'+words("提现固定费","Withdrawal fee")+'</dt><dd>2.50 USDT</dd><dt>'+words("验收期","Acceptance")+'</dt><dd>24 h</dd></dl>'+
+    '<dt>'+words("提现固定费","Withdrawal fee")+'</dt><dd>'+units(config.withdraw_fee)+' USDT</dd><dt>'+words("验收期","Acceptance")+'</dt><dd>24 h</dd></dl>'+
     (allowed(admin,"audit")?'<a href="/admin/audit">'+words("操作记录","Audit log")+' →</a>':"")+'</section></div>'};
 }

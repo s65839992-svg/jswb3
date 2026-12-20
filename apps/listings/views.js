@@ -51,7 +51,8 @@ function publishField(kind, name) {
     <small>${hint}</small></label>`;
 }
 
-export function publishPage(kind) {
+export function publishPage(kind,config) {
+  const fee=config.escrow_fee/1000000;
   if (!kind) {
     const cards = [...Object.entries(kinds), ["escrow", ["担保交易","Escrow"]]].map(([id,label]) =>
       `<a class="tile" href="${id === "escrow" ? "/escrow?new=1" : "/publish?kind="+id}">
@@ -67,11 +68,13 @@ export function publishPage(kind) {
   const group = trade => names.filter(name => terms.includes(name) === trade).map(name => publishField(kind,name)).join("");
   const controls = `${hidden("kind",kind)}${hidden("submission",randomToken(16))}
     <div class="notice">${role} <a href="/publish?kind=${target}">${words(...kinds[target])} →</a></div>
+    <p>${words("挂单交易发布最低金额","Minimum listing price or budget")} · ${config.market_min/1000000} USDT</p>
+    ${config.market_discount?words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero."):""}
     <div class="pairs"><label>${words(...title)}<input name="title" maxlength="120" required pattern=".*\\S.*"></label>${group(false)}</div>
     <h2 class="rule-title">${words("交付与担保","Delivery and escrow")} <button type="button" class="rule-toggle" aria-expanded="false" aria-controls="trade-rules" aria-label="担保交易说明 / Escrow rules">!</button></h2>
     <section id="trade-rules" hidden>
       <h3>${words("挂单交易与独立担保","Marketplace and standalone escrow")}</h3>
-      <p>${words("商品与求购按成交价收取 10% 担保费，由所选一方承担。独立担保按本金的 3% 收取，最低 30 USDT。","Marketplace trades charge 10% to the selected party. Standalone escrow charges 3%, with a 30 USDT minimum.")}</p>
+      <p>${words("商品与求购按成交价收取 "+config.market_rate/100+"% 担保费，由所选一方承担。独立担保按本金的 "+config.escrow_rate/100+"% 收取，最低 "+fee+" USDT。","Marketplace trades charge "+config.market_rate/100+"% to the selected party. Standalone escrow charges "+config.escrow_rate/100+"%, with a "+fee+" USDT minimum.")}</p>
       <p>${words("求购报价和确认共用 45 分钟。独立担保邀请 60 分钟内有效。商品生成付款信息、求购确认或担保接受后，买家有 45 分钟付款。请按页面金额支付，切换网络不延时。","Requests share 45 minutes for quoting and confirmation. Escrow invitations expire after 60 minutes. Payment is due within 45 minutes of receiving payment instructions, confirming a quote or accepting escrow. Pay the exact amount. Network selection never extends the deadline.")}</p>
       <p>${words("核销后商家交付。提交完工凭证后，买家有 24 小时验收，可提前确认。无争议到期自动放款。未结争议暂停放款，交付逾期可申请退款。质保期投诉仅记录处理，不赔付。","Deliver after payment verification. Buyers can accept early during the 24-hour review after delivery. Funds release automatically unless a dispute is open. Late delivery allows a refund request. Warranty complaints do not trigger compensation.")}</p>
     </section><div class="pairs">${group(true)}</div>
@@ -82,7 +85,7 @@ export function publishPage(kind) {
     ${submit("提交发布","Publish")}`;
   const heading = [kinds[kind][0]+"发布", kinds[kind][1]];
   return { title: heading, heading, content: `<a href="/publish">← ${words(...titles.publish)}</a>
-    ${form("/api/listings",controls,"data-listing-form")}` };
+    ${form("/api/listings",controls,'data-listing-form data-floor="'+config.market_min/1000000+'"')}` };
 }
 
 function routeFor(scope) {
@@ -171,7 +174,7 @@ function supportRows(value) {
     .map(item => contactRow(item.channel,item.value)).join("");
 }
 
-function listingFields(kind,details,names=fields(kind),limit=Infinity) {
+export function listingFields(kind,details,names=fields(kind),limit=Infinity) {
   return names.filter(name => Object.hasOwn(details,name)).map(name => {
     const value = details[name];
     const options = choices(kind,name);
@@ -189,7 +192,7 @@ function listingFields(kind,details,names=fields(kind),limit=Infinity) {
   }).join("");
 }
 
-export function detailPage(item, support, control, owner) {
+export function detailPage(item, support, control, owner, rate) {
   const buying = isBuyer(item.kind);
   const scope = buying ? "demand" : "market";
   const amount = buying ? item.details.min + "–" + item.details.max : item.details.price;
@@ -204,7 +207,7 @@ export function detailPage(item, support, control, owner) {
     [["类型","Type"],kinds[kind]],
     [["交付周期","Delivery"],duration],
     [labels.warranty,warranty],
-    [["担保费","Escrow fee"],["成交价的 10%","10% of the agreed price"]],
+    [["担保费","Escrow fee"],["成交价的 "+rate+"%",rate+"% of the agreed price"]],
     [labels.payer,choices(kind,"payer")[data.payer]],
   ].map(([label,value])=>'<div><dt>'+words(...label)+'</dt><dd>'+words(...value)+'</dd></div>').join("");
   const extra=fields(kind).filter(name=>!["platform","days","hours","warranty","warrantyDays","payer","price","min","max"].includes(name));

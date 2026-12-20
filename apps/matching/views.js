@@ -1,13 +1,16 @@
+import { select } from "../listings/views.js";
 import { orderLink, detailFields, countdown } from "../orders/views.js";
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
 
-export function matchControl(item, user) {
+export function matchControl(item, user,policy) {
   if (item.status !== "open" || user?.id === item.owner_id) return "";
   if (!user) {
     return '<p><a href="/login?next=/listings/' + item.id + '">' + words("登录后匹配", "Sign in to match") + "</a></p>";
   }
   if (!user.email) return '<p><a href="/my">' + words("先绑定邮箱", "Bind your email first") + "</a></p>";
-  return form("/api/matches/start", hidden("id", item.id) + input("contact",["联系方式（必填）","Contact (required)"]) + (item.role === "buyer" ? submit("商家拍下需求","Accept request") : submit("买家拍下商品","Buy listing")),"data-match");
+  return (policy.market_discount?"<p>"+words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero.")+"</p>":"")+
+    form("/api/matches/start", hidden("id", item.id)+hidden("revision",policy.revision) +
+    select("contactType",["联系方式类型","Contact type"],Object.fromEntries(["Telegram","WhatsApp","Wechat","QQ"].map(v=>[v,[v,v]])),"")+input("contact",["联系方式（必填）","Contact (required)"]) + (item.role === "buyer" ? submit("商家拍下需求","Accept request") : submit("买家拍下商品","Buy listing")),"data-match");
 }
 
 export function matchPage(item,user) {
@@ -30,6 +33,7 @@ function matchCard(item, user, detail=false) {
   else if (item.hold) state=["售后处理中","Under review"];
   else if (item.result) state=item.result==="refund"?["已退款","Refunded"]:["已放款","Released"];
   else if (item.submitted) state=["等待验收","Awaiting acceptance"];
+  else if(item.cycle) state=["订单从新交付","Redelivery required"];
   else if (item.paid_at) state = ["待交付","Awaiting delivery"];
   else if (item.expired_at) state = ["报价已超时", "Quote expired"];
   else if (item.cancelled_at) state = ["已取消", "Cancelled"];

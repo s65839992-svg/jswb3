@@ -1,4 +1,5 @@
 import { security, reprice } from "../admin/edits.js";
+import { parameters, parameterPage, saveParameters } from "../admin/parameters.js";
 import { correct, settings, save, review, configured } from "../admin/operations.js";
 import { homePage } from "../web/home.js";
 import {apply,handle,reconcile} from "../finance/service.js";
@@ -48,6 +49,7 @@ const get = {
 
 const post = {
   "/api/withdrawals":apply,
+  "/api/admin/parameters":saveParameters,
   "/api/admin/settings":save,
   "/api/admin/review":review,
   "/api/admin/correction":correct,
@@ -87,12 +89,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version','parameters_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,parametersVersion:versions.parameters_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
@@ -140,7 +142,8 @@ async function page(context, pathname) {
     await expireQuotes(db, now());
     const item = await listingDetail(context, listingId(pathname.slice("/listings/".length)));
     const user = await currentUser(context);
-    return render(context, detailPage(item, await configured(db,"support",env.PLATFORM_SUPPORT), matchControl(item, user), user?.id === item.owner_id));
+    const policy=await parameters(db);
+    return render(context, detailPage(item, await configured(db,"support",env.PLATFORM_SUPPORT), matchControl(item, user,policy), user?.id === item.owner_id,policy.market_rate/100));
   }
   const key=pathname.match(/^\/admin\/([a-z]+)$/)?.[1];
   if (key && Object.hasOwn(modules,key)) {
@@ -149,6 +152,7 @@ async function page(context, pathname) {
     if(key==="disputes") return render(context,await casesPage(context));
     if(key==="withdrawals") return render(context,await financePage(context,null,manager));
     if(key==="payments") return render(context,await ledger(context));
+    if(key==="parameters") return render(context,await parameterPage(context));
     if(key==="settings"||key==="words") return render(context,await settings(context));
     if(key==="orders") return render(context,await adminOrders(context,manager));
     if (["admins","roles","users","audit"].includes(key))
@@ -169,7 +173,7 @@ async function page(context, pathname) {
     if (!user) return redirect("/login?next="+pathname);
     if (pathname==="/my/cases") return render(context,await personalCases(context,user));
     if (pathname==="/escrow" && !user.email) return redirect("/my?next=/escrow");
-    if (pathname==="/escrow" && url.searchParams.has("new")) return render(context,invitationPage(user));
+    if (pathname==="/escrow" && url.searchParams.has("new")) return render(context,invitationPage(user,await parameters(db)));
     return render(context,await escrowPage(context,user,pathname==="/escrow"));
   }
   if (pathname.startsWith("/orders/")) {
@@ -204,7 +208,7 @@ async function page(context, pathname) {
     const user = await currentUser(context, true);
     if (!user) return redirect("/login?next=" + encodeURIComponent(requestedPage));
     if (pathname === "/publish") {
-      return user.email ? render(context, publishPage(kind)) : redirect("/my?next=" + encodeURIComponent(requestedPage));
+      return user.email ? render(context, publishPage(kind,await parameters(db))) : redirect("/my?next=" + encodeURIComponent(requestedPage));
     }
     if (pathname === "/my/listings") return render(context, listingIndex("mine", await listListings(context,"mine",user)));
     return render(context, profilePage(user, await accountCounts(db,user.id), destination(url.searchParams.get("next"))));
