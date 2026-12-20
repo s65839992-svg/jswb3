@@ -87,7 +87,7 @@ async function history(context,admin,user) {
     const events=await db.prepare("SELECT *,count(*) OVER() total FROM withdrawal_events WHERE withdrawal=? ORDER BY occurred DESC,id DESC LIMIT ? OFFSET ?")
       .bind(r.id,admin?10:-1,(historyPage-1)*10).all();
     html+=(expanded?"<details open>":"<details>")+"<summary>"+words("处理记录","History")+"</summary>"+events.results.map(e=>
-      "<p>"+stamp(e.occurred)+" · "+words(...states[e.status])+
+      "<p><time>"+stamp(e.occurred)+"</time>"+words(...states[e.status])+
       (admin?" · "+(e.actor?escape(e.actor_name)+" "+uid(e.actor,"A"):e.actor_name==="系统"?words("系统","System"):escape(e.actor_name))+
         " · "+escape(e.note)+" · "+escape(e.tx):"")+"</p>").join("")+(admin?pager(historyURL,historyPage,events.results[0]?.total||0,10):"")+"</details>";
     if(admin) html+=controls(r,admin);

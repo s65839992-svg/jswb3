@@ -45,8 +45,8 @@ export function invitationPage(user,config) {
     select("kind",["服务类型","Service"],services) +
     select("platform",["平台","Platform"],platforms) +
     (config.escrow_discount?words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero."):"")+
-    fact("担保交易发布最低金额","Minimum escrow principal",units(config.escrow_min)+" USDT")+
-    input("amount",["担保本金（测试 USDT）","Principal (test USDT)"]) +
+    `<label>${words("担保本金（测试 USDT）","Principal (test USDT)")}<input name="amount" type="text" required>
+      <small class="escrow-floor">${words("担保交易发布最低金额","Minimum escrow principal")} ${units(config.escrow_min)} USDT</small></label>` +
     select("payer",labels.payer,choices("","payer")) +
     input("buyer",["买家邮箱","Buyer email"],"email",{value:user.email}) +
     input("seller",["商家邮箱","Seller email"],"email") +
