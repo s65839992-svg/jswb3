@@ -1271,6 +1271,31 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.deepEqual(await settlement(sale.id),saleCredit);
     assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3);
   }
+  await user("/api/listings",{body:{...common,...cases[1],title:"Paging sample",price:"75",submission:randomToken(16)},status:201});
+  const sample=await db.prepare("SELECT max(id) id FROM listings").first("id");
+  // Isolated participant lists with more than one page of closed records.
+  for (let i=0;i<11;i++) {
+    await db.prepare(`INSERT INTO invitations(creator,recipient,buyer,seller,submission,terms,principal,payer,created_at)
+      SELECT creator,recipient,buyer,seller,?,terms,principal,payer,unixepoch()-7200 FROM invitations WHERE id=1`).bind(randomToken(16)).run();
+    await db.prepare(`INSERT INTO listing_matches(listing_id,matcher_id,created_at,quote_deadline)
+      SELECT ?,recipient,unixepoch()-7200,unixepoch()-4500 FROM invitations WHERE id=1`).bind(sample).run();
+    await db.prepare("UPDATE listing_matches SET expired_at=unixepoch()-4500 WHERE listing_id=? AND expired_at IS NULL").bind(sample).run();
+  }
+  for (const [tab,key] of [["invites","invites"],["matches","before"]]) {
+    const base="/my/orders?tab="+tab+"&status=closed";
+    const first=await (await user(base)).text();
+    const next=first.match(/href="([^"]+)"[^>]*><span data-zh="下一页"/)[1].replaceAll("&amp;","&");
+    const params=new URL(next,origin).searchParams;
+    assert.equal(params.get(key),"10");
+    assert.equal(params.get("tab"),tab);
+    assert.equal(params.get("status"),"closed");
+    assert.equal(first.match(/<article class="trade/g).length,10);
+    const second=await (await user(next)).text();
+    assert.match(second,/class="trade-pager"><a href="[^"]+"><span data-zh="上一页"/);
+    assert.match(second,/<span>2 \/ /);
+    assert.match(await (await user(base+"&"+key+"=99990")).text(),/<span>1 \/ /);
+    assert.match(await (await user(base+"&q=nonexistent")).text(),/共 0 条/);
+  }
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });

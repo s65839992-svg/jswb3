@@ -193,12 +193,21 @@ async function page(context, pathname) {
     }
     const before = url.searchParams.get("before");
     const filters = orderFilters(url.searchParams);
-    const { results } = await participantMatches(db, user.id, before === null ? null : listingId(before),filters);
     const inviteCursor = url.searchParams.get("invites");
-    const list = await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters);
-    const tab=url.searchParams.get("tab");
-    filters.invites=tab==="invites"||(!tab&&(!!inviteCursor||(!results.length&&!!list)));
-    filters.offset=Number(before)||0;
+    const tab = url.searchParams.get("tab");
+    filters.invites = tab === "invites" || (!tab && !!inviteCursor);
+    filters.offset = before ? listingId(before) : 0;
+    let results = [];
+    if (!filters.invites) {
+      results = (await participantMatches(db,user.id,filters.offset,filters)).results;
+      if (!results.length && filters.offset) {
+        filters.offset = 0;
+        results = (await participantMatches(db,user.id,0,filters)).results;
+      }
+    }
+    const list = filters.invites || (!tab && !results.length)
+      ? await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters) : "";
+    if (list) filters.invites = true;
     return render(context, ordersPage(results, user, list, filters));
   }
   if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {

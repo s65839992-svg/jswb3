@@ -1,3 +1,4 @@
+import { tradePager } from "../orders/filters.js";
 import { select } from "../listings/views.js";
 import { orderLink, detailFields, countdown } from "../orders/views.js";
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
@@ -86,9 +87,7 @@ function timestamp(seconds) {
 }
 
 export function ordersPage(items, user, invitations, filters) {
-  const page = items.slice(0, 20);
-  const pagination = items.length > page.length
-    ? '<p><a href="/my/orders?tab=matches&amp;before=' + (filters.offset+20) + '&amp;' + escape(filters.query) + '">' + words("更早记录", "Older records") + "</a></p>" : "";
+  const pagination = tradePager("/my/orders","matches",filters.offset,items[0]?.filtered_total || 0,filters.query);
   return {
     title: ["我的订单", "My orders"],
     heading: ["我的订单", "My orders"],
@@ -96,8 +95,8 @@ export function ordersPage(items, user, invitations, filters) {
       <a aria-current="${filters.invites}" href="?tab=invites&amp;${escape(filters.query)}">${words("担保邀请","Invitations")}</a>
       <a aria-current="${!filters.invites}" href="?tab=matches&amp;${escape(filters.query)}">${words("挂单交易","Marketplace trades")}</a>
     </nav>`+filters.form.replace(">",">"+hidden("tab",filters.invites?"invites":"matches"))+
-      (filters.invites?'<section id="invites"><a href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a>'+
+      (filters.invites?'<section id="invites"><a class="btn primary" href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a>'+
         (invitations||words("暂无邀请","No invitations"))+'</section>':
-        '<section>'+(page.map(item=>matchCard(item,user)).join("")||words("暂无匹配记录。","No matches yet."))+pagination+'</section>'),
+        '<section>'+(items.map(item=>matchCard(item,user)).join("")||words("暂无匹配记录。","No matches yet."))+pagination+'</section>'),
   };
 }

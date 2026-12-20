@@ -1,7 +1,7 @@
 import { parameters,units } from "../admin/parameters.js";
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
 import { listingId } from "../listings/service.js";
-import { orderWhere } from "./filters.js";
+import { orderWhere, tradePageSize, tradePager } from "./filters.js";
 import { listingFields, select } from "../listings/views.js";
 import { kinds, choices, labels } from "../listings/schema.js";
 import { randomToken } from "../worker/auth/crypto.js";
@@ -62,12 +62,12 @@ export function invitationPage(user,config) {
     submit("发送担保邀请","Send invitation"),'data-listing-form data-invite data-floor="'+units(config.escrow_min)+'" data-minimum="'+fee+'"'));
 }
 
-function invitationDetails(terms, buyer) {
+function invitationDetails(terms, buyer, showPrincipal=true) {
   return fieldRow("交易类型","Type",words(...services[terms.kind])+" · "+words(...platforms[terms.platform]))+
     (buyer===undefined ? fact("买家","Buyer",terms.buyer+" · "+terms.buyerContact)+
     fact("商家","Seller",terms.seller+" · "+terms.sellerContact) :
       fact("对方联系方式","Counterparty contact",buyer?terms.sellerContact:terms.buyerContact))+
-    fact("担保本金","Principal",terms.amount+" USDT","principal")+
+    (showPrincipal ? fact("担保本金","Principal",terms.amount+" USDT","principal") : "")+
     (buyer===undefined&&terms.sellerDiscount?words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero."):"")+
     (buyer===undefined&&terms.agreedFee!=null?fact("担保费","Escrow fee",money(terms.agreedFee)+" USDT"):"")+
     fieldRow(...labels.payer,words(...roles[terms.payer]))+
@@ -75,16 +75,17 @@ function invitationDetails(terms, buyer) {
     fact("质保天数","Warranty days",terms.warrantyDays);
 }
 
-export async function invitations(db,user,before,{role,status,q,query},route="/my/orders") {
+export async function invitations(db,user,before,{role,status,q,query,invites},route="/my/orders") {
   const {results} = await db.prepare(`
-    SELECT i.*,o.id AS order_id,o.principal AS current_principal,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.cycle,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
+    SELECT count(*) OVER() AS filtered_total, i.*,o.id AS order_id,o.principal AS current_principal,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.cycle,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
     WHERE ?1 IN (creator,recipient) ${orderWhere(true)}
     ORDER BY max(i.created_at*1000,CASE WHEN i.accepted_at IS NULL AND i.created_at+3600<=unixepoch()
       THEN (i.created_at+3600)*1000 ELSE 0 END,
       coalesce((SELECT changed FROM trade_activity WHERE source='order' AND ref=o.id),0)) DESC,i.id DESC
-    LIMIT 21 OFFSET coalesce(?2,0)
+    LIMIT ${tradePageSize} OFFSET coalesce(?2,0)
   `).bind(user.id,before,role,status,q).all();
-  const items = results.slice(0,20).map(item=>{
+  if (!results.length && before) return invitations(db,user,null,{role,status,q,query,invites},route);
+  const items = results.map(item=>{
     const until = item.created_at+3600;
     let action = words("等待对方确认","Awaiting acceptance");
     if (item.order_id && ["ready","pay"].includes(item.state) && item.deadline && item.deadline<=now()) action = words("付款已到期，等待核对","Payment window ended, checking")+orderLink(item.order_id);
@@ -99,14 +100,16 @@ export async function invitations(db,user,before,{role,status,q,query},route="/m
       (item.order_id?orderTone(item):until<=now()?"closed":"ready")+'">'+
       (item.order_id?words(...(item.state==="paid"?progress(item):states[item.state])):
         until<=now()?words("已过期","Expired"):words("待确认","Pending"))+'</strong></div>'+
+      fact("担保本金","Principal",terms.amount+" USDT","principal")+
       '<div class="invite-body"><div><h3>'+words("时间信息","Timeline")+'</h3>'+fact("发起时间","Published",stamp(item.created_at))+
       (item.order_id ? fact("订单创建","Order created",stamp(item.ordered_at))+
         (item.paid_at ? fact("付款时间","Paid at",stamp(item.paid_at)) : words(...(item.state==="pending"?states.pending:["未支付","Unpaid"]))) : countdown(until,"邀请剩余","Invitation time left"))+
       fact("邀请截止","Expires",stamp(until))+
-      (item.order_id ? fact("对方邮箱","Counterparty",email) : "")+'</div><div><h3>'+words("担保条款","Escrow terms")+'</h3>'+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined)+'</div></div><div class="invite-action">'+action+"</div></article>";
+      (item.order_id ? fact("对方邮箱","Counterparty",email) : "")+'</div><div><h3>'+words("担保条款","Escrow terms")+'</h3>'+invitationDetails(terms,item.order_id ? item.buyer===user.id : undefined,false)+'</div></div><div class="invite-action">'+action+"</div></article>";
   });
-  if (results.length>20) items.push('<a href="'+route+'?tab=invites&amp;invites='+((before||0)+20)+(query?'&amp;'+escape(query):"")+'#invites">'+words("更早邀请","Older invitations")+"</a>");
-  return items.join("");
+  if (!items.length && route === "/my/orders" && !invites) return "";
+  return (items.join("") || words("暂无担保订单或邀请。","No escrow orders or invitations yet."))+
+    tradePager(route,"invites",before || 0,results[0]?.filtered_total || 0,query);
 }
 
 export function orderLink(id) {
@@ -462,7 +465,8 @@ export async function escrowPage({db,url},user,overview) {
       .map(([zh,en,value])=>'<dt>'+words(zh,en)+'</dt><dd>'+value+'</dd>').join("")+'</dl></aside>';
   return page(overview?["担保交易","Escrow"]:["担保邀请","Invitations"],
     '<div class="between detail-meta">'+intro+'<a class="btn primary" href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a></div>'+
-    '<div class="listing-detail escrow"><section id="invites"><h2>'+words("我的担保订单与邀请","My escrow orders and invitations")+'</h2>'+
+    '<div class="listing-detail escrow"><section id="invites">'+
+    (overview?'<h2>'+words("我的担保订单与邀请","My escrow orders and invitations")+'</h2>':"")+
     (list||words("暂无担保订单或邀请。","No escrow orders or invitations yet."))+'</section>'+rules+'</div>');
 }
 

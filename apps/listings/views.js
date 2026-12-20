@@ -152,16 +152,16 @@ export function listingIndex(scope, list) {
     ${filters}<section class="records">${records || "<p>" + words("暂无发布记录","No listings") + "</p>"}</section>${paging(scope,list)}`);
 }
 
-function contactRow(channel, contact) {
+function contactRow(channel, contact, official=false) {
   const label = choices("", "channel")[channel];
   const link = contactLink(channel,contact);
-  return `<p class="contact-line"><span>${words(...label)} · ${escape(contact)}</span> <button type="button" data-copy="${escape(contact)}">${words("复制","Copy")}</button>
+  return `<p class="contact-line"><span>${words(...label)}${official ? '<b>'+escape(contact)+'</b>' : ' · '+escape(contact)}</span> <button type="button" data-copy="${escape(contact)}">${words("复制","Copy")}</button>
     ${link ? '<a href="' + escape(link) + '" rel="noreferrer">' + words("联系","Contact") + "</a>" : ""}<output role="status"></output></p>`;
 }
 
 function supportRows(value) {
   if(Array.isArray(value)) return value.map((group,i)=>"<h3>"+words("平台客服","Support")+" "+(i+1)+"</h3>"+
-    Object.entries(group).filter(([,v])=>v).map(([key,v])=>contactRow(key,v)).join("")).join("");
+    Object.entries(group).filter(([,v])=>v).map(([key,v])=>contactRow(key,v,true)).join("")).join("");
   let contacts;
   try {
     contacts = JSON.parse(value ?? "[]");
@@ -171,7 +171,7 @@ function supportRows(value) {
   if (!Array.isArray(contacts)) return "";
   return contacts.slice(0,20).filter(item => item && Object.hasOwn(choices("", "channel"),item.channel) &&
     typeof item.value === "string" && item.value.trim() && item.value.length <= 200)
-    .map(item => contactRow(item.channel,item.value)).join("");
+    .map(item => contactRow(item.channel,item.value,true)).join("");
 }
 
 export function listingFields(kind,details,names=fields(kind),limit=Infinity) {

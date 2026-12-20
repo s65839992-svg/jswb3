@@ -1,4 +1,4 @@
-import { orderWhere } from "../orders/filters.js";
+import { orderWhere, tradePageSize } from "../orders/filters.js";
 
 const quoteWindow = 45 * 60;
 
@@ -54,7 +54,7 @@ export function cancelMatch(db, matchId, buyerId, now) {
 
 export function participantMatches(db, userId, before, {role="",status="",q=""}={}, matchId=null) {
   return db.prepare(`
-    SELECT m.*, o.id AS order_id, o.created_at AS ordered_at, o.deadline, o.state AS order_state,o.result,o.hold,o.submitted,o.cycle, l.details, l.kind, l.title, l.owner_id, l.created_at AS published_at,
+    SELECT count(*) OVER() AS filtered_total, m.*, o.id AS order_id, o.created_at AS ordered_at, o.deadline, o.state AS order_state,o.result,o.hold,o.submitted,o.cycle, l.details, l.kind, l.title, l.owner_id, l.created_at AS published_at,
       CASE WHEN l.owner_id = ?1 THEN matcher.email ELSE l.owner_email END AS contact_email,
       CASE WHEN l.owner_id <> ?1 THEN l.channel WHEN m.matcher_contact IS NULL THEN 'Email' ELSE '' END AS contact_channel,
       CASE WHEN l.owner_id <> ?1 THEN l.contact ELSE coalesce(m.matcher_contact,matcher.email) END AS contact
@@ -67,6 +67,6 @@ export function participantMatches(db, userId, before, {role="",status="",q=""}=
       coalesce(m.paid_at,0)*1000,coalesce(m.cancelled_at,0)*1000,
       coalesce((SELECT changed FROM trade_activity WHERE source='match' AND ref=m.id),0),
       coalesce((SELECT changed FROM trade_activity WHERE source='order' AND ref=o.id),0)) DESC,m.id DESC
-    LIMIT 21 OFFSET coalesce(?2,0)
+    LIMIT ${tradePageSize} OFFSET coalesce(?2,0)
   `).bind(userId, before,role,status,q,matchId).all();
 }

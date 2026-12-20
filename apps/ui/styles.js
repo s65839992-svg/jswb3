@@ -321,4 +321,50 @@ main:has(.filters) .between{gap:10px}
  .record-field.narrative>div{padding:10px 12px}
  .invite-card .invite-body{margin:10px 0}
 }
+
+/* Official support uses the available card width, including split views. */
+.offer .support{container-type:inline-size;background:#fff;border-color:#cadfd4}
+.offer .support h2{font-size:19px;flex-wrap:wrap}
+.offer .support h3{color:var(--green);border:0;border-radius:9px;padding:9px 12px;background:#edf5ef}
+.offer .support .contact-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 8px;padding:9px 0;margin:0;border-bottom:1px solid #e6ede8}
+.support .contact-line>span{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px;color:var(--muted);font-size:14px;align-items:center}
+.support .contact-line b{overflow-wrap:anywhere;font-size:15px;color:var(--ink);font-weight:600}
+.offer .support .contact-line button{grid-column:2;color:var(--green)}
+.offer .support .contact-line a{grid-column:3;background:var(--green);color:white}
+.offer .support .contact-line :is(a,button){min-height:44px;display:grid;place-items:center;padding:7px 12px;font-size:14px}
+.support output{grid-column:1/-1;margin-top:6px}
+@container (max-width:450px){
+ .support .contact-line>span{grid-template-columns:minmax(0,1fr);gap:1px;font-size:13px}
+ .offer .support .contact-line :is(a,button){padding:7px 9px}
+}
+@container (max-width:300px){
+ .offer .support .contact-line:has(a)>span{grid-column:1/-1;margin-bottom:6px}
+}
+
+.listing-detail.escrow #invites{padding:0;background:none;border:0;min-width:0}
+.escrow #invites>h2{font-size:19px;margin:0 0 12px}
+#invites .invite-card{container-type:inline-size;margin:0 0 16px;padding:clamp(13px,2vw,22px);overflow-wrap:anywhere}
+#invites>a.btn{margin-bottom:14px}
+#invites .invite-card .between{flex-wrap:wrap;gap:8px}
+.invite-card>.principal{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;background:#edf6ef;border:0;border-radius:10px;padding:12px 14px;margin-top:14px}
+.invite-card>.principal>div{font-size:21px}
+.invite-card .invite-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin:14px 0;padding:0;border:none}
+.invite-card .invite-body>div{border:0}
+.invite-card .invite-body h3{margin:0 0 6px}
+.invite-card .invite-body>div:first-child{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px;background:#f7f8f6;border-radius:10px;padding:12px}
+.invite-card .invite-body>div:first-child h3{grid-column:1/-1;margin:0}
+.invite-card .invite-body>div:first-child .record-field{grid-template-columns:1fr;gap:0;border:0;padding:2px 0;font-size:14px}
+.invite-card .invite-body>div:nth-child(2) .record-field{padding:7px 0}
+.invite-card .invite-action{border-top:1px solid var(--line);padding-top:12px;color:var(--muted)}
+.invite-card .invite-action a{padding:10px 16px;border-radius:9px;background:var(--green);color:white;text-align:center}
+@container (min-width:800px){
+ .invite-card .invite-body{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);align-items:start;gap:20px}
+}
+@container (max-width:450px){
+ .invite-card .invite-action :is(a,button){width:100%}
+}
+.trade-pager{display:flex;justify-content:center;align-items:center;gap:clamp(6px,3vw,24px);margin:18px 0;font-variant-numeric:tabular-nums;text-align:center;flex-wrap:wrap}
+.trade-pager :is(a,[aria-disabled]){padding:10px 12px;min-height:44px;border-radius:9px;border:1px solid var(--line);background:white;font-size:14px;font-weight:600;text-decoration:none}
+.trade-pager [aria-disabled]{color:#63726a;background:#eff1ef}
+.trade-pager small{display:block;color:var(--muted)}
 `;
