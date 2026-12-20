@@ -1,3 +1,4 @@
+import { parameters, units } from "../admin/parameters.js";
 import { escape,form,hidden,input,submit,words } from "../ui/layout.js";
 import { select } from "../listings/views.js";
 import { randomToken } from "../worker/auth/crypto.js";
@@ -17,12 +18,12 @@ const reasons={
   confirmed:["链上已确认","Confirmed on chain"],failed:["链上交易失败","Failed on chain"],
   timeout:["未登记交易，需核查","Missing transaction reference"]
 };
-const item=(zh,en,value)=>"<p>"+words(zh,en)+" · "+escape(value)+"</p>";
+const item=(zh,en,value)=>'<p class="money-line">'+words(zh,en)+"<b>"+escape(value)+"</b></p>";
 const amount=n=>money(n)+" USDT";
 const page=(title,content,admin=false)=>({title,heading:title,content,admin});
 const identity=(id,name,email)=>[uid(id),name,email].join(" · ");
-function summary(r){
-  return '<section class="balances">'+item("可提现余额（仅测试记账）","Available (test only)",amount(r.available))+
+function summary(r,admin){
+  return '<section class="balances">'+(admin?'<a href="?view=holders">':"")+item("可提现余额（仅测试记账）","Available (test only)",amount(r.available))+(admin?"</a>":"")+
     item("预留中","Reserved",amount(r.reserved))+item("累计提现（含手续费）","Settled including fees",amount(r.withdrawn))+
     item("累计手续费","Fees",amount(r.fees))+'</section>';
 }
@@ -53,27 +54,27 @@ async function history(context,admin,user) {
   const status=url.searchParams.get("status")||"";
   const filter=` FROM withdrawals w JOIN users u ON u.id=w.applicant
     WHERE (?1=0 OR w.applicant=?1) AND (?2='' OR w.status=?2 OR (?2='active' AND w.status NOT IN ('paid','released'))) AND (?4='' OR w.id=?4)
-    AND (?3='' OR instr(lower(u.email),lower(?3)) OR instr(lower(u.username),lower(?3))
+    AND (?3='' OR w.id=?3 OR instr(lower(u.email),lower(?3)) OR instr(lower(u.username),lower(?3))
       OR upper(?3)=printf('U%05d',u.id) OR ?3=cast(u.id as text))`;
   const args=[user?.id??0,status,search,admin?url.searchParams.get("id")||"":""];
   const {total}=await db.prepare("SELECT count(*) total"+filter).bind(...args).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/15)));
   const {results}=await db.prepare("SELECT w.*,u.username,u.email"+filter+
     " ORDER BY w.created DESC,w.id DESC LIMIT 15 OFFSET ?5").bind(...args,(n-1)*15).all();
-  let html='<form method="get">'+(admin?input("q",["申请人 UID、用户名或邮箱","Applicant UID, name or email"],"text",{optional:true,value:search}):"")+
+  let html='<form method="get">'+(admin?input("q",["申请号、UID、用户名或邮箱","Request, UID, name or email"],"text",{optional:true,value:search}):"")+
     select("status",["状态","Status"],admin?{active:["待处理","Active"],...states}:states,status,["全部","All"],false)+submit("筛选","Filter")+"</form>";
 
   for (const r of results) {
     const address=a=>displayAddress(r.network,a);
-    html+="<article><h2>"+(admin?'<a href="?id='+r.id+'">#'+r.id+'</a>':"#"+r.id)+" · "+words(...states[r.status])+"</h2>"+
+    html+='<article class="payout-record"><h2>'+(admin?'<a href="?id='+r.id+'">#'+r.id+'</a>':"#"+r.id)+' <span class="state-tag" data-tone="'+(r.status==="paid"?"confirmed":r.status==="released"?"closed":"review")+'">'+words(...states[r.status])+"</span></h2>"+
       item("申请时间","Requested",stamp(r.created))+
       (admin?item("申请人","Applicant",identity(r.applicant,r.username,r.email))+
         "<p>"+words("独立提现，关联买家与商家不适用","Standalone withdrawal. Linked buyer and seller not applicable.")+"</p>":"")+
       "<p>"+words(...networks[r.network])+"</p>"+
-      item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.status==="released"?0:r.fee))+
+      '<div class="payout-amount">'+item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.status==="released"?0:r.fee))+
       (r.status==="released" ? item("已释放","Released",amount(r.amount)) :
         r.status==="paid" ? item("链上确认到账","Confirmed payout",amount(r.amount-r.fee)) :
-        item("预计净到账","Estimated net",amount(r.amount-r.fee)))+item("收款地址","Recipient",await address(r.recipient))+
+        item("预计净到账","Estimated net",amount(r.amount-r.fee)))+"</div>"+item("收款地址","Recipient",await address(r.recipient))+
       item("测试代币合约","Test token contract",await address(r.token))+
       (admin?item("指定出款钱包","Source wallet",await address(r.sender)):"")+
       (r.tx?item("交易哈希","Transaction",r.tx):"")+
@@ -118,23 +119,70 @@ async function credits({db,url},user) {
         (r.order_id?"#"+r.order_id+item("买家","Buyer",identity(r.buyer,r.bn,r.be))+item("商家","Seller",identity(r.seller,r.sn,r.se)):""))+"</article>").join("")+pager(url,n,total);
 }
 
+async function holders({db,url}){
+  const from=" FROM funds f JOIN users u ON u.id=f.id WHERE f.available>0";
+  const total=await db.prepare("SELECT count(*)"+from).first("count(*)");
+  const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
+  const {results}=await db.prepare("SELECT f.id,u.username,u.email,f.available"+from+
+    " ORDER BY f.available DESC,f.id LIMIT 20 OFFSET ?").bind((n-1)*20).all();
+  return "<h2>"+words("可提现余额持有人","Available balance holders")+" · "+total+"</h2>"+
+    results.map(r=>'<article class="between"><strong>'+escape(identity(r.id,r.username,r.email))+
+      '</strong><b>'+amount(r.available)+'</b></article>').join("")+pager(url,n,total);
+}
+
+async function activity({db,url},user){
+  const actions={confirmed:["买家确认放款","Buyer release"],timeout:["到期放款","Auto release"],
+    refund:["全额退款","Refund"],fixture:["预发测试额度","Test credit"],pending:["提现预留","Withdrawal hold"],
+    released:["预留释放","Hold released"],paid:["提现结清（含手续费）","Withdrawal paid incl. fees"]};
+  const kind=url.searchParams.get("kind")||"",ref=(url.searchParams.get("ref")||"").trim().slice(0,30);
+  const from=` FROM (
+    SELECT posted ts,reason kind,order_id ref,credit delta,0 held,0 seq FROM settlements WHERE beneficiary=?1
+    UNION ALL SELECT created,'fixture',NULL,amount,0,0 FROM staging_credits WHERE user_id=?1
+    UNION ALL SELECT e.occurred,e.status,w.id,
+      CASE e.status WHEN 'pending' THEN -w.amount WHEN 'released' THEN w.amount ELSE 0 END,
+      CASE e.status WHEN 'pending' THEN w.amount ELSE -w.amount END,e.id
+      FROM withdrawals w JOIN withdrawal_events e ON e.withdrawal=w.id
+      WHERE w.applicant=?1 AND e.status IN ('pending','released','paid')
+    ) WHERE (?2='' OR kind=?2) AND (?3='' OR cast(ref AS TEXT)=?3)`;
+  const args=[user.id,kind,ref];
+  const {total}=await db.prepare("SELECT count(*) total"+from).bind(...args).first();
+  const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
+  const {results}=await db.prepare("SELECT *"+from+" ORDER BY ts DESC,seq DESC,ref DESC LIMIT 20 OFFSET ?4")
+    .bind(...args,(n-1)*20).all();
+  const signed=v=>(v<0?"−":v>0?"+":"")+amount(Math.abs(v));
+  return "<h2>"+words("资金明细","Balance activity")+'</h2><form method="get">'+hidden("view","activity")+
+    select("kind",["类型","Type"],actions,kind,["全部","All"],false)+
+    input("ref",["订单号或提现申请号","Order or withdrawal ID"],"search",{optional:true,value:ref})+submit("查询","Search")+"</form>"+
+    (total?"":words("暂无资金变动","No activity"))+results.map(r=>'<article class="payout-record"><h2>'+words(...actions[r.kind])+
+      (r.ref?" · "+(r.seq?words("提现","Withdrawal"):words("订单","Order"))+" #"+r.ref:"")+"</h2>"+
+      item("时间","Time",stamp(r.ts))+item("可提现变动","Available change",signed(r.delta))+
+      (r.held?item("预留变动","Reserved change",signed(r.held)):"")+"</article>").join("")+pager(url,n,total);
+}
+
 export async function financePage(context,user,admin) {
   const {db,url,env}=context;
   const row=await db.prepare(user?"SELECT * FROM funds WHERE id=?1":
     "SELECT coalesce(sum(available),0) available,coalesce(sum(reserved),0) reserved,coalesce(sum(withdrawn),0) withdrawn,coalesce(sum(fees),0) fees FROM funds WHERE ?1=0")
     .bind(user?.id??0).first();
-  let html=summary(row);
+  let html=summary(row,admin);
   if(user) {
+    const config=await parameters(db);
+    const fee=units(config.withdraw_fee);
     const options=Object.fromEntries(configurations(env).map(c=>[c.network,networks[c.network]]));
-    html+='<details class="payout"><summary>'+words("申请测试提现","Request test withdrawal")+"</summary>"+
-      "<p>"+words("金额须大于 2.5 USDT，整笔预留，内扣 2.5 USDT 手续费。仅限测试网。","Testnet only. Reserve more than 2.5 USDT. A 2.5 USDT fee is deducted.")+"</p>"+
-      form("/api/withdrawals",hidden("submission",randomToken(16))+select("network",["网络","Network"],options,"")+
+    if(!config.enabled) html+='<p class="notice">'+words("提现申请已暂停，已有申请可继续查询。","New withdrawals paused. Existing requests remain available.")+'</p>';
+    else html+='<details class="payout"><summary>'+words("申请测试提现","Request test withdrawal")+"</summary>"+
+      "<p>"+words(`金额须大于单笔手续费 ${fee} USDT，整笔预留，手续费内扣。仅限测试网。`,`Testnet only. Enter more than the ${fee} USDT fee, deducted from the amount reserved.`)+"</p>"+
+      form("/api/withdrawals",hidden("fee",config.withdraw_fee)+hidden("submission",randomToken(16))+select("network",["网络","Network"],options,"")+
         input("recipient",["测试收款地址","Test recipient"])+input("amount",["申请金额（USDT）","Amount (USDT)"])+
         "<p>"+words("预计净到账","Estimated net")+" <strong data-net>—</strong></p>"+submit("核对并申请","Review and submit"),"data-payout")+"</details>";
   } else if(admin.permissions.includes("payments.read")) {
     html+='<a href="/admin/payments">'+words("链上入账流水","Incoming transfers")+'</a>';
   }
   html+='<p><a href="?view=credits">'+words("收入与退款","Credits and refunds")+'</a> · <a href="?view=requests">'+words("提现记录","Withdrawals")+'</a></p>';
+  const view=url.searchParams.get("view");
+  if(user) html+='<a class="btn" href="?view=activity">'+words("资金明细","Balance activity")+'</a>';
+  if(admin&&view==="holders") return page(["资金与提现管理","Funds and withdrawals"],html+await holders(context),true);
+  if(user&&view==="activity") return page(["资金中心","Balance"],html+await activity(context,user));
   const showCredits=url.searchParams.get("view")==="credits"||(user&&!url.searchParams.has("view")&&!url.searchParams.has("status"));
   if(showCredits) html+="<h2>"+words("收入与退款","Credits and refunds")+"</h2>"+await credits(context,user);
   if(url.searchParams.get("view")!=="credits") html+="<h2>"+words("提现记录","Withdrawals")+"</h2>"+await history(context,admin,user);

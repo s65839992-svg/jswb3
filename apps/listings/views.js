@@ -29,6 +29,7 @@ function checkboxGroup(name, label, options) {
     `<label><input type="checkbox" name="${name}" value="${id}"> ${words(...label)}</label>`).join("");
   return `<fieldset data-multiple="${name}"><legend>${words(...label)} · <span data-selected-count aria-live="polite">0</span></legend>
     ${name === "custom" ? words("可不选。更换 H5 链接与原生包上架最多选择一项。","Optional. Choose either H5 URL changes or native publishing, or neither.") : ""}
+    ${name==="regions"?'<label class="region-search">'+words("搜索国家或地区（中文、英文或地区代码）","Find a country or region by name or code")+'<input type="search" data-country-search autocomplete="off"></label><small data-matches role="status"></small>':""}
     ${regionButtons}<div class="listing-options">${entries}</div></fieldset>`;
 }
 
@@ -50,10 +51,11 @@ function publishField(kind, name) {
     <small>${hint}</small></label>`;
 }
 
-export function publishPage(kind) {
+export function publishPage(kind,config) {
+  const fee=config.escrow_fee/1000000;
   if (!kind) {
     const cards = [...Object.entries(kinds), ["escrow", ["担保交易","Escrow"]]].map(([id,label]) =>
-      `<a class="tile" href="${id === "escrow" ? "/escrow" : "/publish?kind="+id}">
+      `<a class="tile" href="${id === "escrow" ? "/escrow?new=1" : "/publish?kind="+id}">
         <strong>${words(...label)}</strong><small>${id === "escrow" ? words("发起担保交易","Start escrow") : words("填写发布信息","Enter listing details")} →</small></a>`).join("");
     return page("publish", `<div class="between"><p>${words("选择发布类型或发起担保交易。","Choose a listing type or start escrow.")}</p>
       <a class="btn" href="/my/listings">${words("我的发布","My listings")}</a></div><div class="shelf">${cards}</div>`);
@@ -66,8 +68,16 @@ export function publishPage(kind) {
   const group = trade => names.filter(name => terms.includes(name) === trade).map(name => publishField(kind,name)).join("");
   const controls = `${hidden("kind",kind)}${hidden("submission",randomToken(16))}
     <div class="notice">${role} <a href="/publish?kind=${target}">${words(...kinds[target])} →</a></div>
+    <p>${words("挂单交易发布最低金额","Minimum listing price or budget")} · ${config.market_min/1000000} USDT</p>
+    ${config.market_discount?words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero."):""}
     <div class="pairs"><label>${words(...title)}<input name="title" maxlength="120" required pattern=".*\\S.*"></label>${group(false)}</div>
-    <h2>${words("交付与担保","Delivery and escrow")}</h2><div class="pairs">${group(true)}</div>
+    <h2 class="rule-title">${words("交付与担保","Delivery and escrow")} <button type="button" class="rule-toggle" aria-expanded="false" aria-controls="trade-rules" aria-label="担保交易说明 / Escrow rules">!</button></h2>
+    <section id="trade-rules" hidden>
+      <h3>${words("挂单交易与独立担保","Marketplace and standalone escrow")}</h3>
+      <p>${words("商品与求购按成交价收取 "+config.market_rate/100+"% 担保费，由所选一方承担。独立担保按本金的 "+config.escrow_rate/100+"% 收取，最低 "+fee+" USDT。","Marketplace trades charge "+config.market_rate/100+"% to the selected party. Standalone escrow charges "+config.escrow_rate/100+"%, with a "+fee+" USDT minimum.")}</p>
+      <p>${words("求购报价和确认共用 45 分钟。独立担保邀请 60 分钟内有效。商品生成付款信息、求购确认或担保接受后，买家有 45 分钟付款。请按页面金额支付，切换网络不延时。","Requests share 45 minutes for quoting and confirmation. Escrow invitations expire after 60 minutes. Payment is due within 45 minutes of receiving payment instructions, confirming a quote or accepting escrow. Pay the exact amount. Network selection never extends the deadline.")}</p>
+      <p>${words("核销后商家交付。提交完工凭证后，买家有 24 小时验收，可提前确认。无争议到期自动放款。未结争议暂停放款，交付逾期可申请退款。质保期投诉仅记录处理，不赔付。","Deliver after payment verification. Buyers can accept early during the 24-hour review after delivery. Funds release automatically unless a dispute is open. Late delivery allows a refund request. Warranty complaints do not trigger compensation.")}</p>
+    </section><div class="pairs">${group(true)}</div>
     <label>${words(...labels.note)}<textarea name="note" rows="4" required maxlength="600"></textarea></label>
     <div class="pairs">${select("channel",labels.channel,choices(kind,"channel"))}
     <label>${words(...labels.contact)}<input name="contact" required maxlength="200" pattern=".*\\S.*"></label></div>
@@ -75,7 +85,7 @@ export function publishPage(kind) {
     ${submit("提交发布","Publish")}`;
   const heading = [kinds[kind][0]+"发布", kinds[kind][1]];
   return { title: heading, heading, content: `<a href="/publish">← ${words(...titles.publish)}</a>
-    ${form("/api/listings",controls,"data-listing-form")}` };
+    ${form("/api/listings",controls,'data-listing-form data-floor="'+config.market_min/1000000+'"')}` };
 }
 
 function routeFor(scope) {
@@ -117,7 +127,7 @@ export function listingIndex(scope, list) {
       + ${buying ? words("发布需求","Post request") : words("发布商品","Sell an app")}</a></div>
       <form class="filters" action="${routeFor(scope)}" method="get">
         ${input("q",["搜索编号、标题或类型","Number, title or type"],"search",{optional:true,value:list.q})}
-        ${select("platform",labels.platform,choices(buying ? "buy-app" : "sell-app","platform"),list.platform,["全部平台","All platforms"],false)}
+        ${select("platform",labels.platform,choices("sell-account","platform"),list.platform,["全部平台","All platforms"],false)}
         ${select("kind",["发布类型","Listing type"],types,list.kind,["全部类型","All types"],false)}
         ${submit("查询","Search")}</form>
       <div id="results" aria-live="polite"><div class="shelf">${list.records.map(card).join("") ||
@@ -145,7 +155,7 @@ export function listingIndex(scope, list) {
 function contactRow(channel, contact) {
   const label = choices("", "channel")[channel];
   const link = contactLink(channel,contact);
-  return `<p>${words(...label)} · <span>${escape(contact)}</span> <button type="button" data-copy="${escape(contact)}">${words("复制","Copy")}</button>
+  return `<p class="contact-line"><span>${words(...label)} · ${escape(contact)}</span> <button type="button" data-copy="${escape(contact)}">${words("复制","Copy")}</button>
     ${link ? '<a href="' + escape(link) + '" rel="noreferrer">' + words("联系","Contact") + "</a>" : ""}<output role="status"></output></p>`;
 }
 
@@ -164,34 +174,59 @@ function supportRows(value) {
     .map(item => contactRow(item.channel,item.value)).join("");
 }
 
-function listingFields(kind,details) {
-  return fields(kind).filter(name => Object.hasOwn(details,name)).map(name => {
+export function listingFields(kind,details,names=fields(kind),limit=Infinity) {
+  return names.filter(name => Object.hasOwn(details,name)).map(name => {
     const value = details[name];
     const options = choices(kind,name);
     const entries = Array.isArray(value) ? value : [value];
+    if(name==="regions") {
+      const grid = codes => '<div class="country-set">'+codes.map(code=>
+        '<span><b>'+escape(code)+'</b>'+words(...options[code])+'</span>').join("")+'</div>';
+      const more = entries.length>limit ? '<details class="more-regions"><summary><span>'+
+        words("查看更多","Show more")+' (+'+(entries.length-limit)+')</span><span>'+words("收起","Show less")+
+        '</span></summary>'+grid(entries.slice(limit))+'</details>' : "";
+      return '<dt class="region-heading">'+words(...labels.regions)+' · '+entries.length+'</dt><dd class="countries">'+
+        grid(entries.slice(0,limit))+more+'</dd>';
+    }
     return `<dt>${words(...labels[name])}</dt><dd>${entries.map(entry => options ? words(...options[entry]) : escape(entry)).join(" · ") || "—"}</dd>`;
   }).join("");
 }
 
-export function detailPage(item, support, control, owner) {
+export function detailPage(item, support, control, owner, rate) {
   const buying = isBuyer(item.kind);
   const scope = buying ? "demand" : "market";
   const amount = buying ? item.details.min + "–" + item.details.max : item.details.price;
   const note = item.details.note ? '<p class="description">' + escape(item.details.note) + "</p>" : "";
   const { kind } = item;
   const role = item.role === "buyer" ? ["买家","Buyer"] : ["商家","Seller"];
-  const details=listingFields(kind,item.details);
+  const data=item.details;
+  const duration=data.hours ? [data.hours+" 小时",data.hours+" h"] : [data.days+" 天",data.days+" days"];
+  const warranty=data.warranty==="yes" ? [data.warrantyDays+" 天",data.warrantyDays+" days"] : ["无质保","No warranty"];
+  const rows=[
+    [labels.platform,choices(kind,"platform")[data.platform]],
+    [["类型","Type"],kinds[kind]],
+    [["交付周期","Delivery"],duration],
+    [labels.warranty,warranty],
+    [["担保费","Escrow fee"],["成交价的 "+rate+"%",rate+"% of the agreed price"]],
+    [labels.payer,choices(kind,"payer")[data.payer]],
+  ].map(([label,value])=>'<div><dt>'+words(...label)+'</dt><dd>'+words(...value)+'</dd></div>').join("");
+  const extra=fields(kind).filter(name=>!["platform","days","hours","warranty","warrantyDays","payer","price","min","max"].includes(name));
+  const specs=listingFields(kind,data,extra,8);
   return {
-    title: [item.title,item.title], heading: [item.title,item.title],
-    content: `<a href="${routeFor(scope)}">← ${words(...titles[scope])}</a>
-      <p>${escape(item.number)} · ${words(...kinds[kind])} · ${words(...role)} · ${words(...statuses[item.status])}</p>
-      <div class="listing-detail"><div><p class="notice" role="note"><strong>${words("如果未经平台下单完成交易，私底下交易将失去所有售后保障和合法权益，所有风险由用户本身承担。",
-        "If you trade privately without placing an order through the platform, you lose platform after-sales protections and legal safeguards and assume the risks.")}</strong></p>
-      <section><h2>${words("交易内容","Listing details")}</h2>${note}<dl>${details}
-      <dt>${words("平台担保费","Escrow fee")}</dt><dd>${words("成交价的 10%","10% of the agreed price")}</dd></dl></section><section><h2>${words("交易对方联系方式","Listing contact")}</h2>${contactRow(item.channel,item.contact)}</section>
-      <section class="support"><h2>${words("平台客服","Platform support")}</h2>${supportRows(support) || "<p>" + words("暂未配置客服联系方式。","Support contact information is currently unavailable.") + "</p>"}</section></div>
+    title: [item.title,item.title], heading: [item.title,item.title], customHeading:true,
+    content: `<a class="offer-back" href="${routeFor(scope)}">← ${words(...titles[scope])}</a>
+      <div class="offer-head"><div><h1>${escape(item.title)}</h1>
+      <p>${escape(item.number)} · ${words(...role)}</p></div>
+      <strong class="phase">${item.status==="open"?words("可交易","Available"):words(...statuses[item.status])}</strong></div>
+      <div class="listing-detail offer"><div class="offer-stack">
+      <div class="notice" role="note"><strong>${words("交易安全提示","Trade safely")}</strong><br>${words("如果未经平台下单完成交易，私底下交易将失去所有售后保障和合法权益，所有风险由用户本身承担。",
+        "If you trade privately without placing an order through the platform, you lose platform after-sales protections and legal safeguards and assume the risks.")}</div>
+      <section><h2>${words("交易内容","Listing details")}</h2>${note}<dl class="offer-rows">${rows}</dl>
+      ${specs?'<dl class="offer-specs">'+specs+'</dl>':""}</section>
+      <section><h2>${words("交易对方联系方式","Listing contact")}</h2>${contactRow(item.channel,item.contact)}</section>
+      <section class="support"><h2><small class="verified">${words("官方客服","Official")}</small> ${words("平台客服联系方式","Platform support")}</h2>${supportRows(support) || "<p>" + words("暂未配置客服联系方式。","Support contact information is currently unavailable.") + "</p>"}</section></div>
       <aside><h2>${buying ? words("参考预算","Indicative budget") : words("商品售价","Price")}</h2>
-      <strong>${escape(amount)}</strong> USDT
+      <div class="amount">${escape(amount)}</div><p class="unit">USDT</p>
       <p>${buying ? words("预算仅供参考，最终金额由双方协商。","Agree on the final price together.") :
         words("拍下后锁定商品，生成付款信息后请在 45 分钟内支付。","Matching locks the listing. Pay within 45 minutes of receiving payment instructions.")}</p>
       ${owner ? actions("mine",item) : control}</aside></div>`,

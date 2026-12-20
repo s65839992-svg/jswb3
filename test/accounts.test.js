@@ -1,3 +1,4 @@
+import { participantMatches } from "../apps/matching/store.js";
 import { settleDue } from "../apps/orders/fulfillment.js";
 import { configurations, scan, expireUnreserved } from "../apps/orders/chain.js";
 import assert from "node:assert/strict";
@@ -7,18 +8,21 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { randomToken, totp } from "../apps/worker/auth/crypto.js";
 
 const origin = "https://staging.example";
-const password = "a test password only";
+
 
 test("Worker accounts, D1, OAuth and admin permissions", async t => {
+  // Ephemeral values for the isolated Worker and its mocked outbound services.
+  const password = randomToken(), replacement = randomToken(), accessToken = randomToken();
   let sent;
   const notices = new Map();
+  const deliveriesByKey = new Map();
   let google = { sub: "google-test-subject", email: "google@example.test", email_verified: true };
   const fixture = {
     AUTH_CODE_KEY: randomToken(),
     AUTH_EMAIL_FROM: "staging@example.test",
-    RESEND_API_KEY: "test-resend-key",
-    GOOGLE_CLIENT_ID: "client-for-tests",
-    GOOGLE_CLIENT_SECRET: "test-google-secret",
+    RESEND_API_KEY: randomToken(),
+    GOOGLE_CLIENT_ID: randomToken(),
+    GOOGLE_CLIENT_SECRET: randomToken(),
     GOOGLE_REDIRECT_URI: origin + "/auth/google/callback",
     ADMIN_TOTP_KEY: randomToken(),
     ADMIN_BOOTSTRAP_TOKEN: randomToken(),
@@ -41,17 +45,21 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       if (url.hostname === "api.resend.com") {
         const mail = await request.json();
         if (mail.subject.includes("验证码") || mail.subject.includes("verification code")) sent = mail;
-        else notices.set(request.headers.get("Idempotency-Key"), mail);
+        else {
+          const key=request.headers.get("Idempotency-Key");
+          deliveriesByKey.set(key,(deliveriesByKey.get(key)??0)+1);
+          notices.set(key,mail);
+        }
         return Response.json({ id: "test-email" });
       }
       if (url.hostname === "oauth2.googleapis.com") {
         const fields = await request.formData();
         assert.ok(fields.get("code_verifier"));
         assert.equal(fields.get("redirect_uri"), fixture.GOOGLE_REDIRECT_URI);
-        return Response.json({ access_token: "local-access-token" });
+        return Response.json({ access_token: accessToken });
       }
       if (url.hostname === "openidconnect.googleapis.com") {
-        assert.equal(request.headers.get("Authorization"), "Bearer local-access-token");
+        assert.equal(request.headers.get("Authorization"), "Bearer " + accessToken);
         return Response.json(google);
       }
       throw new Error("Unexpected outbound request");
@@ -59,7 +67,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -82,7 +90,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
         const pair = value.split(";")[0];
         cookies.set(pair.split("=")[0], pair);
       }
-      assert.equal(response.status, status, path + ": " + (response.status === status ? "" : await response.text()));
+      const accepted=Array.isArray(status)?status:[status];
+      if (!accepted.includes(response.status)) assert.fail(path+": "+await response.text());
       return response;
     };
   }
@@ -114,13 +123,19 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/user/profile", { body: { username: "<account>", accountLabel: "market label" } });
   const profileHtml = await (await user("/my?lang=en")).text();
   assert.match(profileHtml, /My account/);
+  const counters=async client=>{
+    const html=await (await client("/my")).text();
+    return Object.fromEntries([...html.matchAll(/href="\/my\/(\w+)"><span[^>]*>[^<]*<\/span><b>(\d+\/\d+)<\/b>/g)].map(m=>[m[1],m[2]]));
+  };
+  assert.deepEqual(await counters(user),{listings:"0/0",balance:"0/0",orders:"0/0",invitations:"0/0",cases:"0/0"});
+  for(const path of ["/my/invitations","/my/cases","/escrow?new=1"]) await browser()(path,{status:303});
   assert.match(profileHtml, /&lt;account&gt;/);
   await user("/api/user/password", { body: { password } });
-  await user("/api/user/password", { body: { password: "some other password", current: "wrong long password" }, status: 401 });
-  await user("/api/user/password", { body: { password: "some other password", current: password } });
+  await user("/api/user/password", { body: { password: replacement, current: randomToken() }, status: 401 });
+  await user("/api/user/password", { body: { password: replacement, current: password } });
   await user("/api/user/logout", { body: {} });
   await user("/api/user/login", { body: { email, method: "password", password }, status: 401 });
-  await user("/api/user/login", { body: { email, method: "password", password: "some other password" } });
+  await user("/api/user/login", { body: { email, method: "password", password: replacement } });
 
   const oauth = browser();
   async function googleCallback(status) {
@@ -162,17 +177,22 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
 
   await owner("/api/admin/role", { body: { name: "Support", permissions: ["users.read"] } });
   const roles = await (await owner("/api/admin/access?kind=roles")).json();
-  const roleId = roles.records.find(role => role.name === "Support").id;
+  const roleId = roles.records.find(role => role.name === "Read only").id;
   const viewerData = { username: "viewer", password };
   const pending = await (await owner("/api/admin/enroll/start", { body: { ...viewerData, roleId } })).json();
   await owner("/api/admin/enroll/finish", { body: { code: await totp(pending.secret, currentStep) } });
   await viewer("/api/admin/login", { body: { ...viewerData, code: await totp(pending.secret, currentStep + 1) } });
-  for(const path of ["","users","admins","roles","audit","orders","settings","withdrawals","payments","listings","disputes"]) {
+  for(const path of ["","users","admins","roles","audit","orders","settings","words","withdrawals","payments","listings","disputes"]) {
     const html=await (await owner("/admin/"+path)).text();
     assert.match(html,/class="rail"/);
     if(path && path!=="users") await viewer("/admin/"+path,{status:403});
   }
-  assert.doesNotMatch(await (await viewer("/admin/")).text(),/href="\/admin\/orders"/);
+  for (const lang of ["zh","en"]) {
+    const home=await (await viewer("/admin/?lang="+lang)).text();
+    assert.match(home,/href="\/admin\/users/);
+    assert.doesNotMatch(home,/href="\/admin\/(orders|payments|disputes|settings|words|withdrawals|roles|admins|audit|listings)/);
+    await viewer("/admin/users?lang="+lang);
+  }
   const support={kind:"support",action:"save",id:"0",qq:"",wechat:"",telegram:"",whatsapp:"",email:"test@example.com"};
   await viewer("/api/admin/settings",{body:support,status:403});
   await owner("/api/admin/settings",{body:support});
@@ -180,6 +200,40 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner("/api/admin/settings",{body:{...support,id:"2",action:"delete"}});
   await owner("/api/admin/settings",{body:{...support,kind:"link",name:"test",url:"javascript:void(0)"},status:400});
   await viewer("/api/admin/review",{body:{},status:403});
+  for (const [key,label] of [["support.save","保存客服配置"],["support.delete","删除客服配置"]]) {
+    const {records}=await (await owner("/api/admin/audit?q="+encodeURIComponent(label))).json();
+    assert.equal(records.length,1);
+    assert.equal(records[0].action,key);
+    assert.equal(records[0].actionLabel[0],label);
+  }
+  await viewer("/api/admin/audit?q=support",{status:403});
+  {
+    const endpoint="/api/admin/role", list="/api/admin/access?kind=roles";
+    const root=roles.records.find(row=>row.id===1);
+    const rights=JSON.parse(root.permissions);
+    assert.ok(rights.includes("admins.manage")&&rights.includes("payments.correct"));
+    const edit={id:1,name:root.name,previousPermissions:root.permissions,permissions:[]};
+    await viewer(endpoint,{body:edit,status:403});
+    for(const key of ["admins.manage","payments.correct"])
+      await owner(endpoint,{body:{id:roleId,name:"Read only",permissions:["payments.read",key]},status:403});
+    await owner(endpoint,{body:{...edit,name:"Other"},status:409});
+    await owner(endpoint,{body:{...edit,permissions:["orders.reprice"]},status:400});
+    await owner(endpoint,{body:edit});
+    for(const url of ["/admin/users","/admin/admins","/api/admin/access?kind=admins","/admin/payments","/admin/orders","/api/admin/audit"])
+      await owner(url,{status:403});
+    for(const url of ["/api/admin/account","/api/admin/security","/api/admin/reprice","/api/admin/correction"])
+      await owner(url,{body:{},status:403});
+    await owner("/admin/roles");
+    const saved=(await (await owner(list)).json()).records.find(row=>row.id===1);
+    assert.deepEqual(JSON.parse(saved.permissions),[]);
+    await owner(endpoint,{body:{...edit,permissions:rights},status:409});
+    await owner(endpoint,{body:{...edit,previousPermissions:saved.permissions,permissions:rights}});
+    await owner("/admin/admins");
+    const changes=(await (await owner("/api/admin/audit?q=role.owner")).json()).records;
+    assert.equal(changes.length,2);
+    assert.match(changes[0].target,/[+]orders.reprice/);
+    assert.match(changes[1].target,/-users.security/);
+  }
   const query = await (await viewer("/api/admin/users?q=U00145")).json();
   assert.deepEqual(query.users.map(record => record.uid), ["U00145"]);
   const common = {
@@ -189,10 +243,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const app = { regions: ["US","CN"], category: "tools", package: "white", features: ["h5"], tracking: "ad", days: "2" };
   const cases = [
     { kind: "sell-app", ...app, price: "100" },
-    { kind: "service", mode: "white", regions: ["US"], custom: [], tracking: "none", days: "2", price: "23.50" },
-    { kind: "sell-account", account: "new", hours: "4", price: "80" },
-    { kind: "buy-app", ...app, min: "10", max: "12" },
-    { kind: "buy-account", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
+    { kind: "service", mode: "white", regions: ["CN","US","GB","JP","DE","FR","AU","KR"], custom: [], tracking: "none", days: "2", price: "23.50" },
+    { kind: "sell-account", platform:"other", account: "new", hours: "4", price: "80" },
+    { kind: "buy-app", ...app, regions:["CN","US","GB","JP","DE","FR","AU","KR","CA"], min: "10", max: "12" },
+    { kind: "buy-account", platform:"other", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
   ];
   const first = { ...common, ...cases[0], note: "Details <demo>", submission: randomToken(16) };
   await browser()("/api/listings", { body: first, status: 401 });
@@ -212,7 +266,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(publish, /Sell an app/);
   const homepage = await (await user("/")).text();
   assert.match(homepage, /Staging &lt;listing&gt;/);
-  assert.match(homepage, /Sign out/);
+  assert.doesNotMatch(homepage, /Sign out/);
+  assert.match(await (await user("/my")).text(),/Sign out/);
   assert.equal(homepage.match(/class="tile"/g).length, 5);
   for (const path of ["/market", "/?q=Staging"]) {
     const market = await (await user(path)).text();
@@ -232,6 +287,11 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner(settingsPath,{body:keyword});
   await owner(settingsPath,{body:{...keyword,id:5,word:"changedword"}});
   assert.match(await (await owner("/admin/settings?kind=word")).text(),/changedword/);
+  assert.match(await (await owner("/admin/words")).text(),/changedword/);
+  const configPage=await (await owner("/admin/settings")).text();
+  assert.match(configPage,/新增客服/);
+  assert.match(configPage,/新增链接/);
+  assert.doesNotMatch(configPage,/changedword/);
   await owner(settingsPath,{body:{...keyword,id:5,action:"delete"}});
   await owner(settingsPath,{body:{kind:"link",action:"save",id:1,name:"Test link",url:"https://example.org"}});
   assert.match(await (await anonymous("/")).text(),/Test link/);
@@ -241,6 +301,32 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const detail = await (await user("/listings/1")).text();
   assert.match(detail, /Details &lt;demo&gt;/);
   assert.match(detail, /data-confirm-listing/);
+  assert.match(detail, /offer-back[\s\S]+<h1>[\s\S]+交易安全提示/);
+  assert.equal(detail.match(/<div><dt>/g).length,6);
+  assert.match(detail, /<dl class="offer-specs">/);
+  assert.doesNotMatch(detail, /<details class="offer-specs"/);
+  assert.match(detail, /class="countries".*<b>CN<.*<b>US</);
+  assert.doesNotMatch(detail, /<details class="more-regions"/);
+  const byKind=async kind=>{
+    const {id}=await db.prepare("SELECT id FROM listings WHERE kind=?").bind(kind).first();
+    return (await user("/listings/"+id)).text();
+  };
+  const eight=await byKind("service");
+  const nine=await byKind("buy-app");
+  assert.doesNotMatch(eight, /<details class="more-regions"/);
+  const [visible,extra]=nine.split('<details class="more-regions">');
+  assert.equal(visible.split('class="countries"')[1].match(/<b>[A-Z]{2}<[/]b>/g).length,8);
+  assert.equal(extra.split("</details>")[0].match(/<b>[A-Z]{2}<[/]b>/g).length,1);
+  for (const {kind} of cases) {
+    const html=await (await user("/publish?kind="+kind)).text();
+    assert.match(html,/aria-controls="trade-rules"/);
+    assert.equal(html.includes("data-country-search"),!kind.endsWith("account"));
+  }
+  for(const path of ["/market","/demand"]) {
+    const html=await (await user(path+"?platform=other")).text();
+    assert.equal(html.match(/class="tile"/g)?.length,1);
+  }
+  assert.match(detail, /<div class="amount">/);
   assert.doesNotMatch(detail, /action="\/api\/matches\/start"/);
   const filtered = await (await user("/market?q=APP出售&platform=apple&kind=sell-app")).text();
   assert.equal(filtered.match(/class="tile"/g).length, 1);
@@ -276,12 +362,19 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/listings", { body: otherDemand, status: 201 });
   const { id: demandId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(demand.title).first();
   const { id: expiringId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(otherDemand.title).first();
+  assert.equal((await counters(user)).listings,"2/7");
+  assert.equal((await counters(oauth)).listings,"0/0");
   await anonymous("/my/orders", { status: 303 });
   await anonymous("/api/matches/start", { body: { id: demandId }, status: 401 });
-  await user("/api/matches/start", { body: { id: demandId }, status: 409 });
+  await user("/api/matches/start", { body:{contactType:"Telegram",contact:"test contact", id: demandId }, status: 409 });
   assert.match(await (await oauth("/listings/" + demandId)).text(), /商家拍下需求/);
-  await oauth("/api/matches/start", { body: { id: demandId, contact:"@testPartner" } });
-  await oauth("/api/matches/start", { body: { id: demandId }, status: 409 });
+  for(const contactType of [undefined,"Email",""]) await oauth("/api/matches/start",{body:{id:demandId,contact:"demo",contactType},status:400});
+  for(const contact of [undefined,"","  ",42,"x".repeat(121)]) {
+    const res=await oauth("/api/matches/start",{body:{id:demandId,contact},status:400});
+    assert.equal((await res.json()).error,"match_contact");
+  }
+  await oauth("/api/matches/start", { body: { id: demandId, contactType:"Telegram",contact:"  @testPartner  " } });
+  await oauth("/api/matches/start", { body:{contactType:"Telegram",contact:"test contact", id: demandId }, status: 409 });
   await anonymous("/listings/" + demandId, { status: 404 });
   await user("/api/listings/cancel", { body: { id: String(demandId) }, status: 409 });
   await oauth("/api/matches/quote", { body: { id: 1, price: 21 }, status: 409 });
@@ -295,6 +388,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/matches/confirm", { body: { id: 1, revision: 2 }, status: 409 });
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 2 } });
   assert.match(await (await oauth("/my/orders")).text(), /22 USDT/);
+  assert.match(await (await user("/my/orders?tab=matches")).text(),/去付款/);
+  assert.doesNotMatch(await (await oauth("/my/orders?tab=matches")).text(),/去付款/);
   await oauth("/api/matches/cancel", { body: { id: 1 }, status: 409 });
   for (const field of ["payment_evidence_at", "paid_at"]) {
     await db.prepare("UPDATE listing_matches SET " + field + " = 1 WHERE id = 1").run();
@@ -304,11 +399,11 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/matches/cancel", { body: { id: 1 } });
   assert.match(await (await user("/my/orders")).text(), /已取消/);
   await anonymous("/listings/" + demandId, { status: 404 });
-  await oauth("/api/matches/start", { body: { id: expiringId } });
+  await oauth("/api/matches/start", { body:{contactType:"Telegram",contact:"test contact", id: expiringId } });
   await db.prepare("UPDATE listing_matches SET quote_deadline = 1 WHERE id = 2").run();
   await user("/api/matches/quote", { body: { id: 2, price: 21 }, status: 409 });
   assert.match(await (await anonymous("/demand")).text(), /Expiring demand/);
-  await oauth("/api/matches/start", { body: { id: expiringId } });
+  await oauth("/api/matches/start", { body:{contactType:"Telegram",contact:"test contact", id: expiringId } });
   await t.waitFor(() => {
     assert.ok([...notices.values()].some(mail => mail.subject.includes("商家已确认报价") && mail.to[0] === email));
     assert.ok([...notices.values()].some(mail => mail.subject.includes("买家已取消求购") && mail.to[0] === "google@example.test"));
@@ -318,7 +413,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal(demandOrder.deadline,demandOrder.created_at+2700);
   assert.equal(demandOrder.state,"cancelled");
   const buyerOrder = await (await user("/orders/"+demandOrder.id)).text();
-  assert.match(buyerOrder,/@testPartner/);
+  assert.match(buyerOrder,/Telegram · @testPartner/);
+  assert.match(buyerOrder,/more-regions/);
   assert.match(buyerOrder,/Order &lt;snapshot&gt;/);
   assert.doesNotMatch(await (await oauth("/orders/"+demandOrder.id)).text(),/@testPartner/);
   assert.equal(demandOrder.principal,22000000);
@@ -327,15 +423,28 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await viewer("/admin/payments",{status:403});
   await owner("/admin/payments");
   assert.match(await (await user("/escrow")).text(),/担保交易/);
+  assert.match(await (await user("/escrow?new=1")).text(),/data-invite/);
   const invitation = {
     buyer:email, seller:google.email, role:"buyer", buyerContact:"buyer contact", sellerContact:"seller contact",
     amount:"500", kind:"app", platform:"apple", payer:"buyer", delivery:"3 days",
     conditions:"test <terms>", warranty:"no", submission:randomToken(16),
   };
+  for(const role of ["buyer","seller"]) {
+    const missing={...invitation,role,buyer:email,seller:"missing@example.test"};
+    if(role==="seller") [missing.buyer,missing.seller]=[missing.seller,missing.buyer];
+    const counterparty=role==="buyer"?"seller":"buyer";
+    const invalid=await user("/api/orders/invite",{body:{...missing,[counterparty]:"absent@example"},status:400});
+    assert.equal((await invalid.json()).error,"invalid_email");
+    const response=await user("/api/orders/invite",{body:missing,status:409});
+    assert.equal((await response.json()).error,"invite_invalid");
+  }
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/invite",{body:invitation});
   await user("/api/orders/accept",{body:{id:"1"},status:409});
-  assert.match(await (await oauth("/my/orders")).text(),/test &lt;terms&gt;/);
+  assert.match(await (await oauth("/my/orders?tab=invites")).text(),/test &lt;terms&gt;/);
+  assert.equal((await counters(user)).invitations,"1/1");
+  assert.match(await (await oauth("/my/invitations")).text(),/test &lt;terms&gt;/);
+  const beforeAccept=await counters(oauth);
   // Simulate an invitation near expiry. Acceptance starts a separate payment window.
   await db.prepare("UPDATE invitations SET created_at=unixepoch()-3540 WHERE id=1").run();
   await oauth("/api/orders/accept",{body:{id:"1"}});
@@ -345,6 +454,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const accepted=await db.prepare("SELECT created_at,accepted_at FROM invitations WHERE id=1").first();
   assert.equal(escrow.created_at,accepted.accepted_at);
   assert.ok(accepted.accepted_at-accepted.created_at>=3540 && accepted.accepted_at-accepted.created_at<3600);
+  const afterAccept=await counters(oauth);
+  assert.equal(afterAccept.invitations,"0/1");
+  assert.equal(afterAccept.orders,beforeAccept.orders.split("/").map(n=>Number(n)+1).join("/"));
   const escrowPage = await (await user("/orders/"+escrow.id)).text();
   assert.match(escrowPage,/seller contact/);
   assert.doesNotMatch(escrowPage,/buyer contact/);
@@ -358,7 +470,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal(await db.prepare("SELECT id FROM orders WHERE invitation_id=2").first(),null);
   await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16),payer:"seller"},status:201});
   const product = await db.prepare("SELECT max(id) AS id FROM listings").first();
-  await oauth("/api/matches/start",{body:{id:product.id}});
+  await oauth("/api/matches/start",{body:{contactType:"Telegram",contact:"test contact", id:product.id}});
   const sale = await db.prepare("SELECT * FROM orders WHERE seller=145 ORDER BY id DESC LIMIT 1").first();
   assert.equal(sale.principal,23500000);
   assert.equal(sale.fee,2350000);
@@ -443,10 +555,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   // Closing must wait for finalized coverage, even when the 45-minute clock has elapsed.
   const chain = chains.find(item=>item.network==="BEP20");
   logs=[];
-  const publishSale = async () => {
+  const publishSale = async (revision="0") => {
     await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16),payer:"seller"},status:201});
     const row = await db.prepare("SELECT max(id) AS id FROM listings").first();
-    await oauth("/api/matches/start",{body:{id:row.id}});
+    await oauth("/api/matches/start",{body:{contactType:"Telegram",contact:"test contact", revision,id:row.id}});
     const order = await db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT 1").first();
     await oauth("/api/orders/reserve",{body:{id:String(order.id),network:chain.network}});
     return db.prepare("SELECT * FROM orders WHERE id=?").bind(order.id).first();
@@ -476,7 +588,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
 
   // Use the two scanner-credited orders for the main fulfillment paths.
   const delivery = id=>({id:String(id),proof:"test <proof>"});
-  const requestCase = id=>({id:String(id),kind:"refund",reason:"missing item",buyerContact:"buyer",sellerContact:"seller"});
+  const requestCase = id=>({id:String(id),kind:"refund",reason:"missing item",buyerType:"Telegram",sellerType:"QQ",buyerContact:"buyer",sellerContact:"seller"});
   const decision = (id,decision)=>({id:String(id),decision,note:"reviewed evidence"});
   const settlement = id=>db.prepare("SELECT * FROM settlements WHERE order_id=?").bind(id).first();
   const delivered="/api/orders/deliver", confirm="/api/orders/confirm", dispute="/api/orders/dispute", decide="/api/admin/decide";
@@ -507,14 +619,45 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user(upload.replace("slot=0","slot=10"),{body:bytes.slice(0,16),status:400});
   await oauth(upload,{body:bytes.slice(0,16),status:409});
   await anonymous(upload,{body:bytes.slice(0,16),status:401});
+  // Abort the second part, then reuse the same key. A partial first write would block retry.
+  await db.prepare("CREATE TRIGGER fail_part BEFORE INSERT ON evidence WHEN NEW.part=1 BEGIN SELECT RAISE(ABORT,'fixture'); END").run();
+  await user(upload,{body:bytes.slice(0,524289),status:500});
+  await db.prepare("DROP TRIGGER fail_part").run();
+  assert.equal(await db.prepare("SELECT count(*) FROM evidence WHERE batch=?").bind(batch).first("count(*)"),0);
   await user(upload,{body:bytes});
   await user(upload,{body:bytes.slice(0,16),status:409});
-  await user(dispute,{body:{...requestCase(escrow.id),batch,count:1}});
+  const race=upload.replace("slot=0","slot=1");
+  const files=[bytes.slice(0,524287),bytes.slice(0,1048577)];
+  files.forEach((file,i)=>file.fill(i+1,12));
+  const replies=await Promise.all(files.map(body=>user(race,{body,status:[200,409]})));
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await replies.find(r=>r.status===409).json()).error,"conflict");
+  const winner=files[replies.findIndex(r=>r.status===200)];
+  const submission={...requestCase(escrow.id),batch,count:2};
+  await user(dispute,{body:{...submission,count:3},status:409});
+  const caseAttempts=await Promise.all([1,2].map(()=>user(dispute,{body:submission,status:[200,409]})));
+  assert.deepEqual(caseAttempts.map(r=>r.status).sort(),[200,409]);
+  assert.equal(await db.prepare("SELECT count(*) FROM disputes WHERE upload_batch=?").bind(batch).first("count(*)"),1);
+  for (const client of [anonymous,user,oauth]) await client("/admin/evidence/1/1",{status:303});
+  const original=await owner("/admin/evidence/1/1");
+  assert.equal(original.headers.get("X-Content-Type-Options"),"nosniff");
+  assert.deepEqual(new Uint8Array(await original.arrayBuffer()),winner);
+  await owner("/admin/evidence/1/2",{status:404});
   await user(confirm,{body:{id:String(escrow.id)},status:409});
   assert.doesNotMatch(await (await user("/orders/"+escrow.id)).text(),/data-payment-until="/);
-  assert.match(await (await user("/my/orders?status=cases")).text(),/test &lt;terms&gt;/);
+  assert.match(await (await user("/my/orders?tab=invites&status=cases")).text(),/test &lt;terms&gt;/);
   await viewer("/admin/disputes",{status:403});
   await viewer("/admin/evidence/1/0",{status:403});
+  assert.equal((await counters(user)).cases,"1/1");
+  const casePage=await (await oauth("/my/cases")).text();
+  assert.match(casePage,/missing item/);
+  assert.match(casePage,/data-tone="review"/);
+  assert.match(casePage,/class="record-field narrative"/);
+  assert.match(await (await user("/orders/"+escrow.id)).text(),/class="case-summary"/);
+  assert.match(await (await owner("/admin/disputes?q="+escrow.id)).text(),/missing item/);
+  const dashboard=await (await owner("/admin/")).text();
+  assert.match(dashboard,/class="task" href="\/admin\/disputes\?id=1"/);
+  assert.match(await (await owner("/admin/disputes?id=1")).text(),/missing item/);
   const image=await owner("/admin/evidence/1/0");
   assert.match(image.headers.get("Cache-Control"),/no-store/);
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()),bytes);
@@ -526,6 +669,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal(await settlement(escrow.id),null);
   await Promise.all([settleDue(db),owner(decide,{body:decision(1,"refund")})]);
   await owner(decide,{body:decision(1,"reject"),status:409});
+  assert.equal((await counters(user)).cases,"0/1");
   const refund=await settlement(escrow.id);
   assert.equal(refund.credit,(await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(escrow.id).first()).payable_amount);
   assert.equal(refund.beneficiary,escrow.buyer);
@@ -565,6 +709,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='balance' AND source_id=?").bind(timed).first()).n,1);
   await oauth(dispute,{body:requestCase(timed),status:409});
   await oauth(dispute,{body:{...requestCase(timed),kind:"complaint"}});
+  await owner(decide,{body:decision(3,"redeliver"),status:409});
   await owner(decide,{body:decision(3,"refund"),status:409});
   const warrantyFunds=await balances();
   await owner(decide,{body:decision(3,"reject"),status:409});
@@ -595,7 +740,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
 
   await user("/api/listings",{body:{...demand,submission:randomToken(16)},status:201});
   const newest=await db.prepare("SELECT max(id) id FROM listings").first();
-  await oauth("/api/matches/start",{body:{id:newest.id}});
+  await oauth("/api/matches/start",{body:{contactType:"Telegram",contact:"test contact", id:newest.id}});
   const m=await db.prepare("SELECT max(id) id FROM listing_matches").first();
   await user("/api/matches/quote",{body:{id:m.id,price:22}});
   await oauth("/api/matches/confirm",{body:{id:m.id,revision:1}});
@@ -631,6 +776,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   const reviewer=await financeActor("reviewer","withdrawals.review");
   const sender=await financeActor("sender","withdrawals.manage");
+  for (const client of [reviewer,sender]) await client("/admin/evidence/1/1",{status:403});
   const before7=await funds();
   await anonymous(apply,{body:request7(),status:401});
   await viewer("/admin/withdrawals",{status:403});
@@ -638,7 +784,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user(apply,{body:request7("999999"),status:409});
   await user(apply,{body:{...request7(),network:"TRC20"},status:400});
   const all=(before7.available/1e6).toFixed(6);
+  const priorBalanceCount=(await counters(user)).balance;
   const attempts=await Promise.allSettled([user(apply,{body:request7(all)}),user(apply,{body:request7(all)})]);
+  assert.equal((await counters(user)).balance,priorBalanceCount.split("/").map(n=>Number(n)+1).join("/"));
   assert.equal(attempts.filter(r=>r.status==="fulfilled").length,1);
   assert.match(attempts.find(r=>r.status==="rejected").reason.message,/balance_low/);
   assert.equal((await funds()).available,0);
@@ -768,7 +916,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner(correction,{body:request12,status:409});
   solid=101;
   await scan(db,chain);
-  await viewer(correction,{body:request12,status:403});
+  for (const client of [viewer,reviewer,sender]) {
+    await client(correction,{body:request12,status:403});
+    await client("/api/admin/review",{body:{...reviewBody,index:"9"},status:403});
+  }
   await owner(correction,{body:{...request12,target:sale.id},status:409});
   assert.match(await (await owner("/admin/payments?status=exception")).text(),/申请补单/);
   const rejectMismatch=async body=>{
@@ -788,6 +939,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await owner(correction,{body:{...body,network:"TRC20"},status:409});
     assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first()).state,"pay");
   };
+  assert.match(await (await owner("/admin/payments?status=exception&q="+tx)).text(),/申请补单/);
+  assert.doesNotMatch(await (await owner("/admin/payments?status=exception&q=not-a-test-transfer")).text(),/申请补单/);
   await rejectMismatch(request12);
   await owner(correction,{body:request12});
   await owner(correction,{body:request12,status:409});
@@ -828,6 +981,49 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await oauth(confirm,{body:{id:String(active)}});
   await oauth(confirm,{body:{id:String(active)},status:409});
   assert.equal((await settlement(active)).reason,"confirmed");
+  const repeat=await paidFixture();
+  await user(delivered,{body:delivery(repeat)});
+  const typed={...requestCase(repeat),kind:"complaint"};
+  await oauth(dispute,{body:{...typed,buyerType:""},status:400});
+  await oauth(dispute,{body:{...typed,sellerType:"Email"},status:400});
+  await oauth(dispute,{body:typed});
+  const lastCase=()=>db.prepare("SELECT max(id) id FROM disputes WHERE order_id=?").bind(repeat).first("id");
+  const previous=await lastCase();
+  const caseDetail=await (await owner("/admin/disputes?id="+previous)).text();
+  for(const label of ["买家联系方式","商家联系方式","Telegram · buyer","QQ · seller","订单从新交付"]) assert.ok(caseDetail.includes(label));
+  await ageReview(repeat);
+  const originalFunds=await balances();
+  await Promise.all([owner(decide,{body:decision(previous,"redeliver")}),settleDue(db)]);
+  await owner(decide,{body:decision(previous,"refund"),status:409});
+  await settleDue(db);
+  assert.equal(await settlement(repeat),null);
+  assert.deepEqual(await balances(),originalFunds);
+  assert.deepEqual(await db.prepare("SELECT submitted,review_until,state,cycle FROM fulfillment WHERE id=?").bind(repeat).first(),
+    {submitted:null,review_until:null,state:"paid",cycle:1});
+  await user(delivered,{body:delivery(repeat),status:409});
+  await user(delivered,{body:{...delivery(repeat),proof:"new proof",cycle:"1"}});
+  await oauth(confirm,{body:{id:String(repeat)},status:409});
+  assert.equal(await db.prepare("SELECT review_until-submitted span FROM deliveries WHERE order_id=?").bind(repeat).first("span"),86400);
+  assert.match(await (await owner("/admin/disputes?id="+previous)).text(),/test &lt;proof&gt;/);
+  await oauth(dispute,{body:{...typed,cycle:"1"}});
+  await owner(decide,{body:decision(await lastCase(),"refund")});
+  await settleDue(db);
+  assert.equal((await settlement(repeat)).reason,"refund");
+  assert.match(await (await owner("/admin/orders?id="+repeat)).text(),/关联发布订单号/);
+  assert.match(await buyerPage(repeat),/发布类型/);
+  await viewer("/admin/withdrawals?view=holders",{status:403});
+  assert.match(await (await owner("/admin/withdrawals?view=holders")).text(),/可提现余额持有人/);
+  assert.match(await (await oauth("/my/balance?view=activity&kind=refund&ref="+repeat)).text(),/可提现变动/);
+  assert.doesNotMatch(await (await user("/my/balance?view=activity&kind=refund&ref="+repeat)).text(),/可提现变动/);
+  assert.match(await (await user("/my/balance?view=activity&kind=paid")).text(),/预留变动/);
+  // Updating an older trade must outrank a more recent order ID.
+  const account=await db.prepare("SELECT buyer FROM orders WHERE id=?").bind(repeat).first("buyer");
+  const latest=async()=>(await participantMatches(db,account,null)).results[0].order_id;
+  assert.equal(await latest(),repeat);
+  await oauth(dispute,{body:{...requestCase(active),kind:"complaint"}});
+  assert.equal(await latest(),active);
+  const warrantyId=await db.prepare("SELECT id FROM disputes WHERE order_id=? AND decision IS NULL").bind(active).first("id");
+  await owner(decide,{body:decision(warrantyId,"handled")});
   const outsider=browser(), outsideEmail="outside@example.test";
   await outsider("/api/email/code",{body:{email:outsideEmail,purpose:"login"}});
   await outsider("/api/user/login",{body:{...payload,email:outsideEmail,code:sent.text.match(/\d{6}/)[0]}});
@@ -837,7 +1033,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     const buyer=demandKind?user:oauth, seller=demandKind?oauth:user;
     await user("/api/listings",{body:{...common,...item,submission:randomToken(16)},status:201});
     const listing=await db.prepare("SELECT max(id) id FROM listings").first();
-    await oauth("/api/matches/start",{body:listing});
+    await oauth("/api/matches/start",{body:{...listing,contactType:"Telegram",contact:"test contact"}});
     const match=await db.prepare("SELECT id,quote_deadline FROM listing_matches WHERE listing_id=?").bind(listing.id).first();
     if(demandKind){
       for(const price of [12,13]) await buyer("/api/matches/quote",{body:{id:match.id,price}});
@@ -903,6 +1099,178 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     }
     assert.deepEqual(ids,expectedIds.map(row=>row.id));
   }
+  // Keep the timestamp constant so the id tie-breaker is exercised on both pages.
+  await db.prepare(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<21)
+    INSERT INTO listings(owner_id,owner_email,owner_name,submission_key,kind,title,channel,contact,details,created_at,updated_at)
+    SELECT owner_id,owner_email,owner_name,'b14-'||n,kind,'B14Market '||n,channel,contact,details,unixepoch(),unixepoch()
+    FROM listings,seq WHERE listings.id=1`).run();
+  const marketIds=(await db.prepare("SELECT id FROM listings WHERE title LIKE 'B14Market %' ORDER BY id DESC").all()).results;
+  assert.equal(marketIds.length,21);
+  for(const lang of ["zh","en"]){
+    const ids=[];
+    for(const page of [1,2]){
+      const html=await (await anonymous("/market?q=B14Market&kind=sell-app&platform=apple&page="+page+"&lang="+lang)).text();
+      ids.push(...Array.from(html.matchAll(/class="tile" href="\/listings\/(\d+)">/g),m=>Number(m[1])));
+      if(page===1) assert.match(html,/page=2&amp;q=B14Market&amp;kind=sell-app&amp;platform=apple/);
+    }
+    assert.deepEqual(ids,marketIds.map(row=>row.id));
+  }
+  {
+    // Delegating one sensitive capability must not grant the other.
+    const setRights=permissions=>owner("/api/admin/role",{body:{id:roleId,name:"Read only",permissions}});
+    const securePath="/api/admin/security", pricePath="/api/admin/reprice";
+    for(const right of ["users.security","orders.reprice"]) {
+      await owner("/api/admin/role",{body:{name:"Invalid",permissions:[right]},status:400});
+    }
+    await viewer(securePath,{body:{},status:403});
+    await viewer(pricePath,{body:{},status:403});
+    await setRights(["users.read","users.security"]);
+    await viewer(pricePath,{body:{},status:403});
+    const account=(await db.prepare("SELECT id FROM users WHERE email=?").bind(outsideEmail).first()).id;
+    const changedEmail="new-owner@example.test";
+    const accountEdit={id:account,version:"0",previousEmail:outsideEmail,email:changedEmail,password:randomToken()};
+    await viewer(securePath,{body:{...accountEdit,email},status:409});
+    await viewer(securePath,{body:{...accountEdit,password:"short"},status:400});
+    await outsider("/my");
+    await viewer(securePath,{body:accountEdit});
+    await outsider("/my",{status:303});
+    await viewer(securePath,{body:accountEdit,status:409});
+    const relog={method:"password",email:changedEmail,password:accountEdit.password};
+    await outsider("/api/user/login",{body:relog});
+    const reset={...accountEdit,previousEmail:changedEmail,version:"1",password:randomToken()};
+    await owner(securePath,{body:reset});
+    await outsider("/my",{status:303});
+    await outsider("/api/user/login",{body:relog,status:401});
+    await outsider("/api/user/login",{body:{...relog,password:reset.password}});
+    const auditText=await (await owner("/api/admin/audit?q=user.")).text();
+    assert.ok(!auditText.includes(reset.password)&&!auditText.includes(changedEmail));
+    await setRights(["orders.read","orders.reprice"]);
+    await viewer(securePath,{body:reset,status:403});
+    await viewer("/api/admin/correction",{body:{},status:403});
+    await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16)},status:201});
+    const editableListing=await db.prepare("SELECT max(id) id FROM listings").first();
+    await oauth("/api/matches/start",{body:editableListing,status:400});
+    await oauth("/api/matches/start",{body:{...editableListing,contactType:"Telegram",contact:"  required contact  "}});
+    const priced=()=>db.prepare("SELECT o.*,m.matcher_contact FROM orders o JOIN listing_matches m ON m.id=o.match_id WHERE m.listing_id=?").bind(editableListing.id).first();
+    const original=await priced();
+    assert.equal(original.matcher_contact,"Telegram · required contact");
+    const editPrice={id:String(original.id),version:"0",state:"ready",principal:"90.05",fee:"1.000001",reason:"fixture edit"};
+    assert.match(await (await viewer("/admin/orders?id="+original.id)).text(),/data-sensitive/);
+    for(const bad of [{reason:"  "},{principal:"0"},{fee:"-1"},{fee:"1.0000001"}]) {
+      await viewer(pricePath,{body:{...editPrice,...bad},status:400});
+    }
+    await viewer(pricePath,{body:editPrice});
+    assert.equal((await priced()).original_amount,91050001);
+    assert.equal((await priced()).network,null);
+    const reserveNew={id:editPrice.id,network:chain.network};
+    await oauth("/api/orders/reserve",{body:reserveNew,status:409});
+    await oauth("/api/orders/reserve",{body:{...reserveNew,version:"1"}});
+    const beforePrice=await priced();
+    const versionPath="/api/orders/version?id="+editPrice.id;
+    await outsider(versionPath,{status:404});
+    assert.equal((await (await oauth(versionPath)).json()).price_version,1);
+    const adjust={...editPrice,state:"pay",fee:"2",version:"1"};
+    const changes=await Promise.all([viewer,owner].map(admin=>admin(pricePath,{body:adjust,status:[200,409]})));
+    assert.deepEqual(changes.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await (await user(versionPath)).json()).price_version,2);
+    await viewer(pricePath,{body:adjust,status:409});
+    const afterPrice=await priced();
+    assert.equal(afterPrice.deadline,beforePrice.deadline);
+    assert.equal(afterPrice.network,beforePrice.network);
+    assert.equal(afterPrice.payer,original.payer);
+    assert.notEqual(afterPrice.payable_amount,beforePrice.payable_amount);
+    assert.equal(afterPrice.original_amount,92050000);
+    assert.equal(afterPrice.original_amount-afterPrice.coupon_discount,afterPrice.payable_amount);
+    assert.match(await (await oauth("/orders/"+editPrice.id)).text(),/原付款信息已作废/);
+    assert.match(await (await viewer("/admin/orders?id="+original.id)).text(),/fixture edit/);
+    assert.equal((await db.prepare("SELECT count(*) n FROM order_price_changes WHERE order_id=?").bind(original.id).first()).n,2);
+    blockTime=afterPrice.starts_at;
+    solid=101;
+    logs=[{...transferTemplate,logIndex:"0x40",data:word(BigInt(beforePrice.payable_amount)*10n**12n)}];
+    await scan(db,chain);
+    assert.equal((await priced()).state,"pay");
+    assert.equal((await db.prepare("SELECT status FROM chain_events WHERE network=? AND event_index=64").bind(chain.network).first()).status,"unassigned");
+    logs=[{...transferTemplate,logIndex:"0x41",data:word(BigInt(afterPrice.payable_amount)*10n**12n)}];
+    solid=100;
+    await scan(db,chain);
+    assert.equal((await priced()).state,"pending");
+    await viewer(pricePath,{body:{...adjust,version:"2",fee:"3"},status:409});
+    solid=101;
+    await scan(db,chain);
+    assert.equal((await priced()).state,"paid");
+    await viewer(pricePath,{body:{...adjust,version:"2",fee:"3"},status:409});
+    await user("/api/listings",{body:{...common,...cases[1],payer:"seller",submission:randomToken(16)},status:201});
+    const more=await db.prepare("SELECT max(id) id FROM listings").first();
+    await oauth("/api/matches/start",{body:{...more,contactType:"Telegram",contact:"contact"}});
+    const merchant=await db.prepare("SELECT max(id) id FROM orders").first();
+    const sellerPrice={...editPrice,id:String(merchant.id),principal:"20",fee:"21"};
+    await viewer(pricePath,{body:sellerPrice,status:400});
+    await viewer(pricePath,{body:{...sellerPrice,fee:"1.25"}});
+    const withFee=await db.prepare("SELECT original_amount,net FROM fulfillment WHERE id=?").bind(merchant.id).first();
+    assert.deepEqual(withFee,{original_amount:20000000,net:18750000});
+    await setRights(["users.read"]);
+  }
+  {
+    const endpoint="/api/admin/parameters";
+    const defaults={market_rate:"10",escrow_rate:"3",market_min:"0.01",escrow_min:"0.01",escrow_fee:"30",withdraw_fee:"2.5",market_discount:"0",escrow_discount:"0",withdrawals:"1",revision:"0"};
+    await viewer("/admin/parameters",{status:403});
+    await viewer(endpoint,{body:defaults,status:403});
+    assert.match(await (await owner("/admin/parameters")).text(),/挂单交易结算商家金额是否扣除平台优惠/);
+    for(const invalid of [{market_rate:"100.01"},{escrow_rate:"0.001"},{market_min:"0"},{withdraw_fee:"-1"},{escrow_fee:"2.0000001"},{withdrawals:"true"}])
+      await owner(endpoint,{body:{...defaults,...invalid},status:400});
+    const policy={...defaults,market_rate:"8.25",escrow_rate:"4.75",market_min:"75",escrow_min:"35",escrow_fee:"41.25",withdraw_fee:"1.2",withdrawals:"0",escrow_discount:"1"};
+    const grant=permissions=>owner("/api/admin/role",{body:{id:roleId,name:"Read only",permissions}});
+    await grant(["parameters.manage"]);
+    await viewer("/admin/parameters");
+    await viewer("/admin/withdrawals",{status:403});
+    await viewer(endpoint,{body:policy});
+    await grant(["users.read"]);
+    await viewer(endpoint,{body:policy,status:403});
+    for(const item of [cases[1],cases[3]]) await user("/api/listings",{body:{...common,...item,submission:randomToken(16)},status:400});
+    await user("/api/listings",{body:{...common,...cases[1],price:"75",submission:randomToken(16)},status:201});
+    const listed=await db.prepare("SELECT max(id) id FROM listings").first();
+    await oauth("/api/matches/start",{body:{...listed,revision:"1",contactType:"Wechat",contact:"demo"}});
+    const rated=await db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT 1").first();
+    assert.equal(rated.fee,6187500);
+    assert.equal(rated.rate_percent,8.25);
+    assert.equal(rated.discount_payer,"platform");
+    await owner(endpoint,{body:defaults,status:409});
+    await user(apply,{body:request7(),status:409});
+    const inv={...invitation,payer:"seller",revision:"1",submission:randomToken(16)};
+    await user("/api/orders/invite",{body:{...inv,payer:"buyer",amount:"34.99"},status:400});
+    const same=await user("/api/orders/invite",{body:{...inv,seller:email.toUpperCase()},status:400});
+    assert.equal((await same.json()).error,"invite_same");
+    const low=await user("/api/orders/invite",{body:{...inv,amount:"41.24"},status:400});
+    assert.equal((await low.json()).error,"invite_minimum");
+    await user("/api/orders/invite",{body:{...inv,amount:"41.25"}});
+    const inviteId=await db.prepare("SELECT max(id) n FROM invitations").first("n");
+    await owner(endpoint,{body:{...defaults,revision:"1",withdraw_fee:"1.2",market_discount:"1"}});
+    await oauth("/api/orders/accept",{body:{id:String(inviteId)}});
+    const accepted=await db.prepare("SELECT * FROM orders WHERE invitation_id=?").bind(inviteId).first();
+    assert.equal(accepted.rate_percent,4.75);
+    assert.equal(accepted.fee,41250000);
+    assert.equal(accepted.discount_payer,"seller");
+    await user("/api/orders/reserve",{body:{id:String(accepted.id),network:chain.network}});
+    const zero=await db.prepare("SELECT * FROM fulfillment WHERE id=?").bind(accepted.id).first();
+    assert.equal(zero.net,0);
+    assert.equal(await db.prepare("SELECT fee FROM orders WHERE id=?").bind(rated.id).first("fee"),6187500);
+    const discounted=await publishSale("2");
+    assert.equal(discounted.discount_payer,"seller");
+    await user(apply,{body:request7("2"),status:409});
+    await user(apply,{body:{...request7("1.2"),fee:"1200000"},status:400});
+    await user(apply,{body:{...request7("2"),fee:"1200000"}});
+    await owner(endpoint,{body:{...defaults,revision:"2"}});
+    assert.equal((await last()).fee,1200000);
+    await process7("reject",{note:"fixture"});
+    await db.prepare("UPDATE orders SET state='paid',paid_at=unixepoch() WHERE id=?").bind(discounted.id).run();
+    await user(delivered,{body:delivery(discounted.id)});
+    await oauth(confirm,{body:{id:String(discounted.id)}});
+    const final=await settlement(discounted.id);
+    assert.equal(final.credit,discounted.principal-discounted.fee-discounted.coupon_discount);
+    assert.equal(final.credit+final.revenue,discounted.payable_amount);
+    assert.deepEqual(await settlement(sale.id),saleCredit);
+    assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3);
+  }
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });
   await viewer("/api/admin/access?kind=roles", { status: 403 });
@@ -914,8 +1282,14 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal(audit.records[0].admin_username, "owner");
   await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
   await viewer("/api/admin/users", { status: 401 });
+  assert.ok(deliveriesByKey.size>0);
+  for(const [key,count] of deliveriesByKey) {
+    assert.match(key,/^jswb3-staging-(order|match)-[0-9]+$/);
+    assert.equal(count,1,key);
+  }
+  t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",parametersVersion:"15" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

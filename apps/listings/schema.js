@@ -76,7 +76,7 @@ export const fields = kind => [...types[kind], "warranty", "warrantyDays", "paye
 export const multiples = new Set(["regions","features","custom"]);
 
 export function choices(kind, name) {
-  if (name === "platform" && (kind === "sell-app" || kind === "service")) {
+  if (name === "platform" && ["sell-app","service","sell-account","buy-account"].includes(kind)) {
     return { ...platform, other: ["其他","Other"] };
   }
   return options[name];

@@ -1,4 +1,8 @@
 const english = new Map(Object.entries({
+ "系统参数":"System parameters","保存系统参数":"Save parameters","挂单担保费率（%）":"Marketplace fee (%)","独立担保费用（%）":"Standalone escrow fee (%)","最低费用（独立担保，USDT）":"Minimum escrow fee (USDT)","单笔提现手续费（USDT）":"Withdrawal fee (USDT)","挂单交易发布最低金额（USDT）":"Minimum listing price (USDT)","担保交易发布最低金额（USDT）":"Minimum escrow principal (USDT)","挂单交易结算商家金额是否扣除平台优惠":"Deduct marketplace discounts from merchant proceeds","担保交易结算商家金额是否扣除平台优惠":"Deduct escrow discounts from merchant proceeds","提现开关":"Allow withdrawals","订单从新交付":"Redelivery required","联系方式类型":"Contact type","请先选择联系方式类型":"Select a contact type first",
+ "资金明细":"Balance activity","订单号或提现申请号":"Order or withdrawal ID","订单放款":"Order release","提现预留":"Withdrawal hold","预留释放":"Released hold","提现结清":"Paid withdrawal","可提现变动":"Available change","预留变动":"Reserved change","订单未交付":"Not delivered","关联发布订单号":"Listing ID","买家联系方式":"Buyer contact","本人联系方式类型":"Your contact type","商家联系方式类型":"Merchant contact type","挂单交易":"Marketplace trades","去付款":"Pay now","取消求购并下架":"Cancel and unlist request","暂无资金变动":"No activity",
+ '超级管理员':'Super administrator','人工补单':'Manual corrections','超级管理员可编辑自身权限。角色管理始终保留，管理员管理与人工补单不可授予普通角色。':'Super administrators can edit their own permissions. Role management remains available. Administrator management and manual corrections cannot be delegated.',
+ '联系方式（必填）':'Contact (required)','请填写联系方式':'Enter contact details','账号安全':'Account security','订单改价':'Reprice orders','本金（USDT）':'Principal (USDT)','费用（USDT）':'Fee (USDT)','改价原因':'Reason for change','改价记录':'Price history','确认改价':'Confirm change','保存账号安全设置':'Save security settings','新密码（留空不修改）':'New password (blank to keep)','保存后将撤销登录和验证码。请勿输入真实密码。':'Saving revokes sessions and codes. Do not enter real passwords.',
  '首页':'Home','APP应用市场':'App Marketplace','需求大厅':'Requests','担保交易':'Escrow','我的订单':'My Orders','资金中心':'Wallet','登录':'Sign in','发布':'Publish','管理后台':'Admin','管理后台 · 演示':'Admin · Demo','返回前台':'Back to marketplace','网站地图':'Sitemap','认领发布':'Claim a listing','交互原型 · 请勿转账':'Interactive prototype · Do not transfer funds',
  'AppStore&Google play应用上架需求发布与交易担保平台':'App Store & Google Play marketplace and escrow','AppStore&Google play':'App Store & Google Play','应用上架需求发布':'App listing requests','与交易担保平台':'and escrow','应用上架需求发布与交易担保平台':'App listing requests and escrow','发布上架需求，求购苹果&谷歌应用商店APP/开发者账户，在这里一应俱全':'Post listing requests and find apps and developer accounts for the App Store and Google Play','拒绝欺骗，让每一笔交易都有保障':'Protect every transaction with escrow.',
  '浏览商品':'Browse apps','查看需求':'Browse requests','查看全部':'View all','最新求购需求':'Latest requests','进入需求大厅':'View all requests','查看详情':'View details','查看':'View','返回':'Back','继续':'Continue','保存':'Save','清空':'Clear','反选':'Invert','全选':'Select all','新增':'Add','删除':'Remove','编辑':'Edit','联系':'Contact','复制':'Copy','已复制':'Copied','已保存':'Saved',
@@ -97,7 +101,7 @@ for(const [zh,en] of Object.entries({
  '如果你是商家，请发布出售开发者账户申请。':'If you are selling, post a developer account listing.',
  '取消未匹配挂单':'Cancel unmatched listing','仅发布者可取消未匹配挂单':'Only the publisher can cancel an unmatched listing.','已取消':'Cancelled','挂单已取消':'Listing cancelled',
  '原型演示账号':'Prototype demo account','当前登录账号':'Current account','切换演示账号可体验另一方的操作。':'Switch demo accounts to try the other party’s actions.',
- '确认发起角色':'Choose your role','发起角色':'Initiator role','暂无担保订单。':'No escrow orders yet.','此邮箱号不属于本平台担保用户，请核对后再填写':'No registered escrow account uses this email. Please check it and try again.',
+ '确认发起角色':'Choose your role','发起角色':'Initiator role','暂无担保订单。':'No escrow orders yet.','您输入的买家/商家邮箱不存在，请输入正确的邮箱。':'No registered escrow account uses this email. Please check it and try again.',
  '已找到平台账号':'Platform account found','买家和商家须为不同账号':'Buyer and seller must be different accounts.',
  '所选角色的邮箱必须是当前登录账号的绑定邮箱':'The selected role must use the email linked to your current account.',
  '邀请已发送，等待被邀请方确认。':'Invitation sent. Waiting for the invited party to confirm.',
@@ -107,3 +111,9 @@ for(const [zh,en] of Object.entries({
  '等待商家交付':'Awaiting seller delivery','商家提交完工及交付凭证后，开始 24 小时验收。':'The 24-hour acceptance period starts after the seller submits delivery evidence.',
  '仅商家可提交完工及交付凭证':'Only the seller can submit delivery evidence.','仅买家可提交退款或投诉':'Only the buyer can request a refund or file a complaint.'
 })) english.set(zh,en);
+for(const [zh,en] of Object.entries({
+ '交付与担保':'Delivery and escrow','担保交易说明':'Escrow rules','搜索国家或地区':'Find a country or region',
+ '中文、英文或地区代码':'Chinese, English or region code','担保邀请':'Invitations','售后记录':'My cases',
+ '待处理 / 总条数':'Pending / Total','保存客服配置':'Save support settings','删除客服配置':'Delete support settings',
+ '暂无邀请':'No invitations','包类型或上架方式':'Package or method'
+}))english.set(zh,en);

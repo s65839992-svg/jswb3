@@ -1,13 +1,20 @@
 "use strict";
 
 const messages = {
-  amount_invalid:["金额必须大于 2.5 USDT，最多 6 位小数。","Enter more than 2.5 USDT with up to six decimals."],
+  price_conflict:["订单或付款状态已变化，或暂时无法生成新付款金额。请刷新后核对。","Order changed or no new payment amount is available. Refresh and check."],
+  price_invalid:["请修改本金或费用，金额最多 6 位小数。商家承担时费用不得超过本金。","Change principal or fee. Use up to 6 decimals. Seller fee cannot exceed principal."],
+  match_contact:["请填写联系方式，最多 120 个字符。","Enter your contact details (up to 120 characters)."],
+  parameters_changed:["参数已更新，请刷新后重新核对。","Parameters changed. Refresh and review."],
+  withdraw_paused:["提现申请已暂停。","New withdrawals paused."],
+  amount_invalid:["金额必须大于单笔提现手续费，最多 6 位小数。","Enter more than the withdrawal fee with up to six decimals."],
   address_invalid:["请核对网络和收款地址。","Check the network and recipient address."],
   balance_low:["可提现余额不足或申请已变化，请刷新。","Insufficient available funds or request changed. Refresh."],
   withdraw_conflict:["状态已变化或交易哈希已使用，请核查原申请。","State changed or hash already used. Check the original request."],
   delivery_period:["交付期限请填写整数天或小时，如 3 天。","Use whole days or hours, e.g. 3 days."],
   images:["最多 10 张 PNG、JPEG 或 WebP 截图，每张不超过 5 MB。","Up to 10 PNG, JPEG or WebP images, 5 MB each."],
-  invite_invalid: ["此邮箱号不属于本平台担保用户，请核对后再填写", "Check that both addresses belong to registered users."],
+  match_type:["请先选择联系方式类型","Choose a contact type first"],
+  invite_same:["请检查买家/商家邮箱是否正确，请输入正确的邮箱。","Check the buyer and merchant emails and enter the correct addresses."],
+  invite_invalid: ["您输入的买家/商家邮箱不存在，请输入正确的邮箱。", "The buyer or merchant email was not found. Enter the correct email address."],
   chain_unavailable: ["测试网暂不可用或金额已被占用，请稍后重试。", "Network or amount unavailable. Try again later."],
   invalid: ["请检查输入。", "Check your input."],
   invalid_email: ["请输入有效邮箱。", "Enter a valid email address."],
@@ -20,6 +27,7 @@ const messages = {
   email_already_bound: ["该账号已有验证邮箱。", "This account already has a verified email."],
   rate: ["操作过于频繁，请稍后再试。", "Too many attempts. Try again later."],
   forbidden: ["当前账号没有这项权限。", "Your account does not have permission."],
+  evidence_conflict: ["该位置已有截图，原图已保留。本次未提交申请，请核对截图后重新提交。", "A screenshot already occupies this slot. The original was kept. This attempt stopped before submission. Check your files and retry."],
   conflict: ["资料已变化或编号已占用，请刷新重试。", "The record changed or is already in use. Refresh and retry."],
   login_required: ["请先登录。", "Sign in to continue."],
   admin_login: ["请重新登录后台。", "Sign in to the admin area again."],
@@ -105,22 +113,86 @@ function payload(form) {
   return values;
 }
 
-function netAmount(value) {
+function netAmount(value,fee) {
   if(!/^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(value)) return "";
   const [a,b=""]=value.split(".");
-  const n=Number(a+b.padEnd(6,"0"))-2500000;
+  const n=Number(a+b.padEnd(6,"0"))-Number(fee);
   return n>0?(n/1000000).toFixed(6):"";
 }
 document.addEventListener("input",event=>{
   const form=event.target.closest("form[data-payout]");
-  if(form) form.querySelector("[data-net]").textContent=netAmount(form.elements.amount.value)||"—";
+  if(form) form.querySelector("[data-net]").textContent=netAmount(form.elements.amount.value,form.elements.fee.value)||"—";
 });
+
+// Native tooltips can disappear behind the mobile keyboard. Keep an inline
+// message next to the first failing control until that field is edited.
+function clearProblem(form) {
+  const target=form.querySelector('[aria-invalid="true"]');
+  if(target) {
+    target.removeAttribute("aria-invalid");
+    target.removeAttribute("aria-describedby");
+  }
+  form.querySelector(".field-error")?.remove();
+}
+function showProblem(form,field,message) {
+  clearProblem(form);
+  const group=field.closest('[data-multiple="regions"]');
+  const target=group?.querySelector("[data-country-search]")||field;
+  const error=document.createElement("span");
+  error.className="field-error";
+  error.id="listing-problem";
+  error.setAttribute("role","alert");
+  error.textContent=message;
+  (group?.querySelector(".region-search")||field.closest("label")).append(error);
+  target.setAttribute("aria-invalid","true");
+  target.setAttribute("aria-describedby",error.id);
+  target.focus({preventScroll:true});
+  const reveal=()=>{if(error.isConnected) target.scrollIntoView({block:"center",behavior:"instant"});};
+  reveal();
+  setTimeout(reveal,320);
+}
+function validateListing(form) {
+  clearProblem(form);
+  for (const field of form.elements) {
+    if (!field.willValidate || field.type==="submit" || !field.name) continue;
+    const blank=field.required && !field.value.trim();
+    if (!blank && field.validity.valid) continue;
+    const label=field.closest("label")?.querySelector("span")?.textContent||"";
+    let message=localize("请填写或选择"+label,"Please complete "+label+".");
+    if (field.name==="regions") message=localize(...messages.listing_regions);
+    else if(!blank && field.validity.customError) message=field.validationMessage;
+    else if(field.validity.typeMismatch) message=localize(...(form.hasAttribute("data-invite")?messages.invite_invalid:messages.invalid_email));
+    else if(field.validity.patternMismatch) message=localize("请检查"+label+"的格式。","Check the format of "+label+".");
+    showProblem(form,field,message);
+    return false;
+  }
+  return true;
+}
 
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
   if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
   event.preventDefault();
+  if(form.hasAttribute("data-parameters")&&!confirm(localize("确认保存系统参数？已有订单、邀请及提现申请保持原规则。","Save parameters? Existing orders, invitations and withdrawals retain their terms.")))return;
+  if(form.dataset.api==="/api/admin/role" && form.elements.id.value==="1" &&
+    !confirm(localize("确认修改超级管理员权限？将立即生效，角色管理始终保留。","Apply super administrator permissions now? Role management will remain available."))) return;
+  if(form.hasAttribute("data-sensitive") && !confirm(form.dataset.api==="/api/admin/security"
+    ? localize("确认修改账号安全信息？该用户需要重新登录。","Change account security and sign this user out?")
+    : localize("确认改价？原付款信息将作废，截止时间不变。","Reprice and invalidate previous payment instructions? The deadline stays unchanged."))) return;
+  if (form.hasAttribute("data-match")) {
+    clearProblem(form);
+    const field=form.elements.contact;
+    if(!form.elements.contactType.value){
+      showProblem(form,form.elements.contactType,localize(...messages.match_type));
+      return;
+    }
+    if(!field.value.trim() || field.value.trim().length>120) {
+      showProblem(form,field,localize(...messages.match_contact));
+      return;
+    }
+  }
+  if (form.matches("[data-listing-form]") && !validateListing(form)) return;
   if (Object.hasOwn(form.dataset, "confirmListing") && !confirm(localize("确认取消此发布？", "Cancel this listing?"))) return;
   const button = event.submitter ?? form.querySelector("button");
   button.disabled = true;
@@ -129,10 +201,10 @@ document.addEventListener("submit", async event => {
     const body = payload(form);
     if (form.hasAttribute("data-payout")) {
       body.recipient=body.recipient.trim();
-      const net=netAmount(body.amount);
+      const net=netAmount(body.amount,body.fee);
       if(!net) throw new Error("amount_invalid");
       const lines=[form.elements.network.selectedOptions[0].textContent,body.recipient,
-        localize("申请金额","Amount")+" "+body.amount+" USDT",localize("手续费","Fee")+" 2.5 USDT",
+        localize("申请金额","Amount")+" "+body.amount+" USDT",localize("手续费","Fee")+" "+Number(body.fee)/1000000+" USDT",
         localize("净到账","Net")+" "+net+" USDT",localize("确认申请测试提现？","Submit test withdrawal?")];
       if (!confirm(lines.join("\n"))) return;
     }
@@ -144,10 +216,18 @@ document.addEventListener("submit", async event => {
       for (let slot=0;slot<pictures.length;slot++) {
         const query=new URLSearchParams({id:body.id,batch:body.batch,slot});
         const response=await fetch("/api/orders/evidence?"+query,{method:"POST",body:pictures[slot]});
-        if (!response.ok) throw new Error((await response.json()).error);
+        if (!response.ok) {
+          const {error}=await response.json();
+          throw new Error(response.status===409 && error==="conflict" ? "evidence_conflict" : error);
+        }
       }
     }
     const result = await api(form.dataset.api, body);
+    if(form.hasAttribute("data-parameters")&&!confirm(localize("确认保存系统参数？已有订单、邀请及提现申请保持原规则。","Save parameters? Existing orders, invitations and withdrawals retain their terms.")))return;
+  if(form.dataset.api==="/api/admin/role" && body.id===1){
+      location.reload();
+      return;
+    }
     for (const field of form.querySelectorAll('input[type="password"]')) field.value = "";
     if (Object.hasOwn(form.dataset, "refresh")) {
       location.reload();
@@ -170,7 +250,24 @@ document.addEventListener("submit", async event => {
     feedback(output, form.dataset.copyEmail ? "sent" : "done");
     if (form.dataset.reloadList) await lists.get(form.dataset.reloadList)?.load();
   } catch (error) {
-    feedback(output, error.message, true);
+    const code=form.hasAttribute("data-invite") && error.message==="invalid_email" ? "invite_invalid" : error.message;
+    if(code==="market_min"||code==="escrow_min"){
+      const field=form.elements.amount||form.elements.price||form.elements.min;
+      showProblem(form,field,localize("发布金额不能低于 "+form.dataset.floor+" USDT，请刷新核对。","Minimum amount: "+form.dataset.floor+" USDT. Refresh to confirm."));
+      return;
+    }
+    if(code==="invite_minimum"&&form.hasAttribute("data-invite")){
+      const fee=form.dataset.minimum;
+      showProblem(form,form.elements.amount,localize("如果担保费承担方选择商家承担，担保本金不能<"+fee,"When the merchant pays the fee, the principal must be at least "+fee+" USDT."));
+      return;
+    }
+    const name={invite_same:form.elements.role?.value==="buyer"?"seller":"buyer",invite_invalid:form.elements.role?.value==="buyer"?"seller":"buyer",delivery_period:"delivery",listing_budget:"max",listing_regions:"regions"}[code];
+    if(form.matches("[data-listing-form]") && name) {
+      showProblem(form,form.querySelector('[name="'+name+'"]'),localize(...messages[code]));
+    } else {
+      feedback(output,error.message,true);
+      if(form.matches("[data-listing-form]")) output.scrollIntoView({block:"center"});
+    }
   } finally {
     button.disabled = false;
   }
@@ -233,6 +330,21 @@ function makeRecord(kind, item) {
         field("frozen", "冻结", "Freeze", item.frozen, "checkbox"),
       ], item, kind));
     }
+    if(document.querySelector("#admin-permissions").dataset.security==="true"){
+      const password=field("password","新密码（留空不修改，12–128 字符）","New password (12–128, blank to keep)","","password");
+      Object.assign(password.querySelector("input"),{minLength:12,maxLength:128,autocomplete:"new-password"});
+      const security=editable("/api/admin/security",[
+        copyFor(make("strong"),"账号安全","Account security"),
+        field("email","邮箱号","Email",item.email,"email"),password,
+        copyFor(make("small"),"保存会撤销现有登录和验证码。","Saving revokes existing sessions and codes."),
+      ],item,kind);
+      security.dataset.sensitive="";
+      security.elements.email.required=Boolean(item.email);
+      for(const [name,value] of [["previousEmail",item.email??""],["version",item.security_version]]) {
+        security.append(Object.assign(make("input"),{type:"hidden",name,value}));
+      }
+      article.append(security);
+    }
   } else if (kind === "admins") {
     article.append(make("strong", "A" + String(item.id).padStart(5, "0") + " · " + item.username),
       copyFor(make("p"), "角色 " + item.role_id, "Role " + item.role_id),
@@ -244,38 +356,77 @@ function makeRecord(kind, item) {
       ], item, kind));
     }
   } else if (kind === "roles") {
-    article.append(make("strong", String(item.id) + " · " + item.name), make("p", JSON.parse(item.permissions).join(" · ") || "—"));
-    if (item.id > 1) {
-      const edit = copyFor(make("button"), "编辑角色", "Edit role");
-      edit.type = "button";
-      edit.addEventListener("click", () => {
-        const form = document.querySelector('[data-api="/api/admin/role"]');
-        form.elements.id.value = item.id;
-        form.elements.name.value = item.name;
-        const permissions = JSON.parse(item.permissions);
-        for (const checkbox of form.querySelectorAll('[name="permissions"]')) checkbox.checked = permissions.includes(checkbox.value);
-        form.elements.name.focus();
-      });
-      article.append(edit);
-    }
+    const title=item.id===1 ? copyFor(make("strong"),"1 · 超级管理员","1 · Super administrator") :
+      make("strong",String(item.id)+" · "+item.name);
+    const permissions=JSON.parse(item.permissions);
+    const labels=[...document.querySelectorAll('[data-api="/api/admin/role"] [name="permissions"]')]
+      .filter(box=>permissions.includes(box.value)).map(box=>box.parentElement.querySelector("span"));
+    article.append(title,copyFor(make("p"),labels.map(el=>el.dataset.zh).join(" · ")||"—",
+      labels.map(el=>el.dataset.en).join(" · ")||"—"));
+    const edit = item.id===1 ? copyFor(make("button"),"编辑超级管理员权限","Edit super administrator permissions") :
+      copyFor(make("button"), "编辑角色", "Edit role");
+    edit.type = "button";
+    edit.addEventListener("click", () => {
+      const form = document.querySelector('[data-api="/api/admin/role"]');
+      roleMode(form,item);
+      form.elements.id.value = item.id;
+      form.elements.name.value = item.name;
+      for (const checkbox of form.querySelectorAll('[name="permissions"]')) checkbox.checked = permissions.includes(checkbox.value);
+      (item.id===1 ? form.querySelector('[name="permissions"]') : form.elements.name).focus();
+      form.scrollIntoView({block:"start"});
+    });
+    article.append(edit);
   } else {
-    const actions = {
-      "user.freeze": ["冻结用户", "Freeze user"], "user.update": ["更新用户", "Update user"],
-      "admin.create": ["新增管理员", "Create admin"], "admin.update": ["更新管理员", "Update admin"],
-      "admin.disable": ["停用管理员", "Disable admin"], "role.create": ["新增角色", "Create role"],
-      "role.update": ["更新角色", "Update role"],
-      "listing.hide": ["下架发布", "Hide listing"], "listing.restore": ["恢复发布", "Restore listing"],
-    };
-    article.append(copyFor(make("strong"), ...(actions[item.action] ?? [item.action, item.action])),
+    article.append(copyFor(make("strong"), ...(item.actionLabel ?? [item.action, item.action])),
       make("p", [formatTime(item.occurred_at), item.target, item.admin_username, item.adminUid].join(" · ")));
   }
   if(["admins","roles"].includes(kind)) article.append(copyFor(make("p"),"创建时间 · "+(item.created_at?formatTime(item.created_at):"—"),"Created · "+(item.created_at?formatTime(item.created_at):"—")));
   const detail=make("details"),summary=make("summary");
   summary.append(article.firstElementChild);
-  detail.append(summary,...article.childNodes);
-  article.append(detail);
+  const info=make("div");
+  info.className="record-summary";
+  for (const node of article.querySelectorAll(":scope > p")) info.append(node);
+  if (article.childElementCount) {
+    summary.append(copyFor(make("small")," 编辑"," Edit"));
+    detail.append(summary,...article.childNodes);
+    article.append(detail,info);
+  } else article.append(summary.firstElementChild,info);
   return article;
 }
+
+document.querySelector(".rail [aria-current]")?.scrollIntoView({block:"nearest",inline:"nearest"});
+function roleMode(form,item) {
+  const owner=item?.id===1;
+  const exclusive=form.querySelector("[data-owner-only]");
+  exclusive.disabled=exclusive.hidden=!owner;
+  form.elements.id.readOnly=form.elements.name.readOnly=owner;
+  form.querySelector('[name="previousPermissions"]')?.remove();
+  if(owner) form.append(Object.assign(make("input"),{name:"previousPermissions",type:"hidden",value:item.permissions}));
+}
+
+const roleEditor=document.querySelector('[data-api="/api/admin/role"]');
+roleEditor?.addEventListener("change",event=>{
+  const box=event.target;
+  if(box.name!=="permissions") return;
+  const needs={"users.security":"users.read","users.write":"users.read","orders.reprice":"orders.read",
+    "payments.review":"payments.read","payments.correct":"payments.read","withdrawals.review":"finance.read","withdrawals.manage":"finance.read"};
+  for(const control of roleEditor.querySelectorAll('[name="permissions"]')){
+    if(box.checked && needs[box.value]===control.value) control.checked=true;
+    if(!box.checked && needs[control.value]===box.value) control.checked=false;
+  }
+});
+document.querySelector(".add")?.addEventListener("click",()=>{
+  const role=document.querySelector('[data-api="/api/admin/role"]');
+  if(role) {
+    role.reset();
+    roleMode(role);
+    const output=role.querySelector("output");
+    output.replaceChildren();
+    delete output.dataset.zh;
+    delete output.dataset.en;
+    role.elements.name.focus();
+  }
+});
 
 const lists = new Map();
 for (const section of document.querySelectorAll("[data-list]")) {
@@ -317,6 +468,24 @@ for (const section of document.querySelectorAll("[data-list]")) {
 
 for (const group of document.querySelectorAll("[data-multiple]")) {
   const boxes = [...group.querySelectorAll('input[type="checkbox"]')];
+  const search=group.querySelector("[data-country-search]");
+  if(search) {
+    const filter=()=>{
+      const q=search.value.trim().toLowerCase();
+      let count=0;
+      for(const box of boxes) {
+        const label=box.closest("label");
+        const {zh,en}=label.querySelector("span").dataset;
+        label.hidden=!(zh.includes(q)||en.toLowerCase().includes(q)||box.value.toLowerCase()===q);
+        if(!label.hidden) count++;
+      }
+      group.querySelector("[data-matches]").textContent=q?localize("匹配 "+count+" 项，批量操作仅影响匹配项","Matches: "+count+". Bulk changes apply only to results."):"";
+      for(const button of group.querySelectorAll("[data-selection]")) button.disabled=!count;
+    };
+    search.addEventListener("input",filter);
+    search.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.isComposing) event.preventDefault();});
+    document.querySelector("#language").addEventListener("translated",filter);
+  }
   const update = () => {
     const count = boxes.filter(box => box.checked).length;
     group.querySelector("[data-selected-count]").textContent = count;
@@ -331,11 +500,20 @@ for (const group of document.querySelectorAll("[data-multiple]")) {
   group.addEventListener("change", update);
   for (const button of group.querySelectorAll("[data-selection]")) {
     button.addEventListener("click", () => {
-      for (const box of boxes) box.checked = button.dataset.selection === "invert" ? !box.checked : button.dataset.selection === "all";
+      for (const box of boxes) if(!box.closest("label").hidden) box.checked = button.dataset.selection === "invert" ? !box.checked : button.dataset.selection === "all";
       update();
+      if(boxes.some(box=>box.checked) && search?.hasAttribute("aria-invalid")) clearProblem(group.closest("form"));
     });
   }
   update();
+}
+for(const form of document.querySelectorAll("[data-match]")) {
+  form.noValidate=true;
+  const {contactType,contact}=form.elements;
+  const syncContact=()=>{ contact.disabled=!contactType.value;clearProblem(form); };
+  contactType.addEventListener("change",syncContact);
+  syncContact();
+  form.elements.contact.addEventListener("input",()=>clearProblem(form));
 }
 for (const form of document.querySelectorAll("[data-invite]")) {
   const { buyer, seller, role } = form.elements;
@@ -343,6 +521,7 @@ for (const form of document.querySelectorAll("[data-invite]")) {
   function selectRole() {
     const self = role.value === "seller" ? seller : buyer;
     const other = self === seller ? buyer : seller;
+    clearProblem(form);
     other.readOnly = false;
     other.value = self.value === email ? "" : self.value;
     self.value = email;
@@ -352,6 +531,13 @@ for (const form of document.querySelectorAll("[data-invite]")) {
   selectRole();
 }
 for (const form of document.querySelectorAll("[data-listing-form]")) {
+  form.noValidate=true;
+  const help=form.querySelector(".rule-toggle");
+  help?.addEventListener("click",()=>{
+    const panel=document.getElementById("trade-rules");
+    panel.hidden=!panel.hidden;
+    help.setAttribute("aria-expanded",String(!panel.hidden));
+  });
   const days = form.querySelector("[data-warranty-days]");
   const warranty = form.elements.warranty;
   const update = () => {
@@ -366,16 +552,43 @@ for (const form of document.querySelectorAll("[data-listing-form]")) {
     if (max) max.setCustomValidity(Number(min.value) > Number(max.value) && max.value ? localize(...messages.listing_budget) : "");
     if (note) note.setCustomValidity(note.value.trim() ? "" : localize("请填写说明","Enter a description"));
   };
-  form.addEventListener("input", validate);
+  form.addEventListener("input",event=>{
+    validate();
+    const field=form.querySelector('[aria-invalid="true"]');
+    if(field && (field===event.target || (event.target.name==="regions" && field.hasAttribute("data-country-search")) ||
+      (field.name==="warrantyDays" && event.target===warranty))) clearProblem(form);
+  });
   document.querySelector("#language").addEventListener("translated", validate);
   validate();
   warranty.addEventListener("change", update);
   update();
 }
+const watch=document.querySelector("[data-watch-order]");
+async function paymentCurrent() {
+  if(!watch) return true;
+  try {
+    const row=await api("/api/orders/version?id="+watch.dataset.watchOrder);
+    if(String(row.price_version)!==watch.dataset.version || row.state!==watch.dataset.state){
+      location.reload();
+      return false;
+    }
+    watch.textContent="";
+    return true;
+  } catch {
+    watch.textContent=localize("无法核对最新金额，请暂停付款并刷新。","Cannot verify the amount. Do not pay until refreshed.");
+    return false;
+  }
+}
+if(watch){
+  window.addEventListener("pageshow",paymentCurrent);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden) paymentCurrent();});
+  setInterval(()=>{if(!document.hidden) paymentCurrent();},15000);
+}
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const output = button.parentElement.querySelector("output");
     try {
+      if(watch && !await paymentCurrent()) return;
       await navigator.clipboard.writeText(button.dataset.copy);
       feedback(output,"copied");
     } catch {
@@ -433,7 +646,7 @@ if (personal) {
 }
 
 const filters = document.querySelector(".filters");
-if (filters) {
+if (filters && document.querySelector("#results")) {
   let timer, pending;
   function refresh(event) {
     if (event.isComposing) return;
@@ -460,4 +673,18 @@ if (filters) {
   filters.addEventListener("input", refresh);
   filters.addEventListener("compositionend", refresh);
   document.querySelector("#language").addEventListener("translated", refresh);
+}
+
+for(const group of document.querySelectorAll("[data-case-contact]")){
+  const {kind}=group.closest("form").elements;
+  const type=group.querySelector("select"), value=group.querySelector("input");
+  function syncContact(){
+    const complaint=kind.value==="complaint";
+    type.closest("label").hidden=!complaint;
+    type.required=complaint;
+    value.disabled=complaint&&!type.value;
+  }
+  kind.addEventListener("change",syncContact);
+  type.addEventListener("change",syncContact);
+  syncContact();
 }

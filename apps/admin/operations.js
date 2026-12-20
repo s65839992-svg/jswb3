@@ -1,6 +1,6 @@
 import { requireAdmin } from "../worker/auth/admin.js";
 import { json, requireCondition, now } from "../worker/auth/http.js";
-import { words, form, input, hidden, submit } from "../ui/layout.js";
+import { escape, words, form, input, hidden, submit } from "../ui/layout.js";
 import { stamp, pageNumber, pager } from "../orders/views.js";
 import { choices } from "../listings/schema.js";
 
@@ -60,10 +60,21 @@ export async function save(context,body) {
 }
 
 export async function settings({db,url}) {
-  const key=url.searchParams.get("kind");
-  const kind=Object.hasOwn(titles,key)?key:"support";
+  if(url.pathname==="/admin/words" || url.searchParams.get("kind")==="word") {
+    const title=["敏感词管理","Restricted words"];
+    return {title,heading:title,content:await configPanel(db,url,"word")};
+  }
+  const title=["客服与站点链接","Support and partner links"];
+  const panels=await Promise.all(["support","link"].map(kind=>configPanel(db,url,kind)));
+  return {title,heading:title,content:'<div class="desk">'+panels.join("")+'</div>'};
+}
+
+async function configPanel(db,url,kind) {
+  const paging=new URL(url);
+  if(kind!=="word" && paging.searchParams.get("kind")!==kind) paging.searchParams.delete("page");
+  paging.searchParams.set("kind",kind);
   const {total}=await db.prepare("SELECT count(*) total FROM operations WHERE kind=?").bind(kind).first();
-  const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/10)));
+  const n=Math.min(pageNumber(paging),Math.max(1,Math.ceil(total/10)));
   const {results}=await db.prepare("SELECT * FROM operations WHERE kind=? ORDER BY updated DESC,id DESC LIMIT 10 OFFSET ?").bind(kind,(n-1)*10).all();
   const editor=(id,data={})=>{
     const base=hidden("kind",kind)+hidden("id",id);
@@ -72,11 +83,15 @@ export async function settings({db,url}) {
       (kind==="support"?submit("保存客服配置","Save support"):submit("保存","Save")),"data-refresh")+
       (id?form("/api/admin/settings",base+hidden("action","delete")+submit("删除","Delete"),"data-refresh"):"");
   };
-  const nav=Object.entries(titles).map(([k,title])=>'<a href="?kind='+k+'">'+words(...title)+'</a>').join(" · ");
-  const title=titles[kind];
-  return {title,heading:title,content:nav+'<section><details '+(total?"":"open")+'><summary>'+
-    (kind==="support"?words("新增客服","Add support"):words("新增","Add"))+'</summary>'+editor(0)+'</details></section>'+
-    (results.map((row,i)=>'<section><h2>'+words(...title)+" "+((n-1)*10+i+1)+'</h2>'+stamp(row.updated)+editor(row.id,JSON.parse(row.payload))+'</section>').join("")||words("暂无配置","No entries"))+pager(url,n,total,10)};
+  const list=results.map((row,i)=>{
+    const data=JSON.parse(row.payload);
+    const label=kind==="word"?escape(data.word):kind==="link"?escape(data.name):words(...titles.support)+" "+((n-1)*10+i+1);
+    return '<details class="entry"><summary>'+label+'</summary><small>'+stamp(row.updated)+'</small>'+editor(row.id,data)+'</details>';
+  }).join("");
+  const records='<section><h2>'+words(...(kind==="word"?["词条","Entries"]:titles[kind]))+'</h2>'+
+    (list||words("暂无配置","No entries"))+pager(paging,n,total,10)+'</section>';
+  if(kind==="word") return '<div class="desk">'+records+'<section><h2>'+words("维护词条","Add a word")+'</h2>'+editor(0)+'</section></div>';
+  return '<div>'+records+'<section><details open><summary>'+words(...(kind==="support"?["新增客服","Add support"]:["新增链接","Add link"]))+'</summary>'+editor(0)+'</details></section></div>';
 }
 
 export async function configured(db,kind,legacy) {
@@ -86,7 +101,7 @@ export async function configured(db,kind,legacy) {
 }
 
 export async function correct(context,body) {
-  const admin=await requireAdmin(context,"owner");
+  const admin=await requireAdmin(context,"payments.correct");
   const {network,tx,index,target,action,proof}=body;
   requireCondition([network,tx,index].every(v=>typeof v==="string"&&v.length>0&&v.length<=100)&&
     Number.isSafeInteger(Number(target))&&Number(target)>0&&["request","approve"].includes(action),400,"invalid");

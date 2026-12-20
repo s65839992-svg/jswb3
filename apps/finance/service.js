@@ -1,14 +1,15 @@
+import { parameters } from "../admin/parameters.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
 import { requireAdmin } from "../worker/auth/admin.js";
 import { listingId } from "../listings/service.js";
 import { configurations,displayAddress,payoutReceipt } from "../orders/chain.js";
 
-export function micros(input) {
+export function micros(input,fee) {
   requireCondition(typeof input==="string" && /^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(input),400,"amount_invalid");
   const [whole,fraction=""]=input.split(".");
   const amount=Number(whole+fraction.padEnd(6,"0"));
-  requireCondition(amount>2500000,400,"amount_invalid");
+  requireCondition(amount>fee,400,"amount_invalid");
   return amount;
 }
 
@@ -36,15 +37,18 @@ export async function apply(context,body) {
   const {network,address,token}=config;
   const recipient=await destination(network,body.recipient);
   requireCondition(![address,token,"0x"+"0".repeat(40)].includes(recipient),400,"address_invalid");
-  const amount=micros(body.amount);
+  const policy=await parameters(context.db);
+  requireCondition(policy.enabled,409,"withdraw_paused");
+  requireCondition(String(policy.withdraw_fee)===(body.fee??"2500000"),409,"parameters_changed");
+  const amount=micros(body.amount,policy.withdraw_fee);
   const key=clean(body.submission,22);
   requireCondition(/^[\w-]{22}$/.test(key),400,"invalid");
   const db=context.db;
-  const row=await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount)
-    SELECT ?1,?2,?3,?4,?5,?6,?7 FROM funds f JOIN users u ON f.id=u.id
-    WHERE u.id=?1 AND u.frozen=0 AND f.available>=?7
+  const row=await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8 FROM funds f JOIN users u ON f.id=u.id
+    WHERE u.id=?1 AND u.frozen=0 AND f.available>=?7 AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
     ON CONFLICT(applicant,submission) DO NOTHING RETURNING id`)
-    .bind(user.id,key,network,token,address,recipient,amount).first();
+    .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee).first();
   if (!row) {
     const prior=await db.prepare("SELECT id FROM withdrawals WHERE applicant=? AND submission=? AND network=? AND recipient=? AND amount=?")
       .bind(user.id,key,network,recipient,amount).first();

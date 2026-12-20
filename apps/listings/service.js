@@ -53,20 +53,23 @@ export async function createListing(context, body) {
   const title = clean(body.title, 120);
   const contact = clean(body.contact, 200);
   requireCondition(title && contact, 400, "listing_invalid");
-  const details = JSON.stringify(validateDetails(kind, body));
+  const data=validateDetails(kind, body);
+  const details=JSON.stringify(data);
+  const amount=Math.round(Number(data.price??data.min)*1000000);
   const time = now();
   const result = await db.prepare(`
     INSERT INTO listings(owner_id,owner_email,owner_name,submission_key,kind,title,channel,contact,details,created_at,updated_at)
     SELECT id,email,username,?,?,?,?,?,?,?,? FROM users
-    WHERE id=? AND email=? AND frozen=0
+    WHERE id=? AND email=? AND frozen=0 AND (SELECT market_min FROM system_parameters)<=?
     ON CONFLICT(owner_id,submission_key) DO NOTHING
     RETURNING id
-  `).bind(submission, kind, title, channel, contact, details, time, time, user.id, publisher.email).first();
+  `).bind(submission, kind, title, channel, contact, details, time, time, user.id, publisher.email, amount).first();
   const row = result ?? await db.prepare(`
     SELECT l.id,l.kind,l.title,l.channel,l.contact,l.details
     FROM listings l JOIN users u ON u.id=l.owner_id
     WHERE l.owner_id=? AND l.submission_key=? AND u.email=? AND u.frozen=0
   `).bind(user.id, submission, publisher.email).first();
+  if(!row) requireCondition(amount>=await db.prepare("SELECT market_min FROM system_parameters").first("market_min"),400,"market_min");
   requireCondition(row, 403, "verify_email");
   if (!result) {
     requireCondition(row.kind === kind && row.title === title && row.channel === channel &&
