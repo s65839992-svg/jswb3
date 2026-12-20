@@ -326,7 +326,7 @@ function escrowEmailField(label,name,value=''){
 function escrowNew(){
  return back('/escrow','担保交易')+title('发起担保交易','对方须在 60 分钟内确认同一份条款。')+`<div class="stack">${scenarioActor()}${panel('',form('escrow',
   select('确认发起角色','initiatorRole',['我是买家','我是商家'])+select('服务类型','service',escrowTypes)+select('平台','platform',allPlatforms)+
-  field('担保本金（USDT）','price','required min="0.01" step="0.01"','number')+select('费用承担方','side',['买家','商家'])+
+  `<label>担保本金（USDT）<input name="price" type="number" required min="0.01" step="0.01"><small class="escrow-floor">${language==='en'?'Minimum escrow principal':'担保交易发布最低金额'} ${safe(cfg.escrowMin)} USDT</small></label>`+select('费用承担方','side',['买家','商家'])+
   escrowEmailField('买家邮箱号','buyerEmail',demoActor()?.email)+escrowEmailField('商家邮箱号','sellerEmail')+
   field('买家联系方式','buyer','required')+field('商家联系方式','seller','required')+field('交付期限','term','required placeholder="例如 7 天"')+
   warrantyFields()+area('担保条款','terms','required')+notice(),'发送担保邀请'))}</div>`;
@@ -659,7 +659,13 @@ function adminDetail(key,id){
 }
 function transferDetail(x,admin=false){
  if(!x)return title('提现记录不存在');
- const details=panel('提现明细',rows([['申请额',money(x.amount)+' USDT'],['手续费',money(x.fee??2.5)+' USDT'],['净到账',money(x.amount-(x.fee??2.5))+' USDT'],['网络',safe(x.chain)],['收款地址',safe(x.address)],['预留状态',pill(x.status)],['客服处理记录',safe(x.note||'等待客服处理')]]));
+ const released=x.status==='已释放',fee=released?0:(x.fee??2.5);
+ const netLabel=released?'已释放':x.status==='已确认'?'链上确认到账':'预计净到账';
+ const details=panel('提现明细',rows([
+  ['申请额',money(x.amount)+' USDT'],['手续费',money(fee)+' USDT'],
+  [netLabel,money(x.amount-fee)+' USDT'],['网络',safe(x.chain)],['收款地址',safe(x.address)],
+  ...(x.tx?[['交易哈希',safe(x.tx)]]:[]),['预留状态',pill(x.status)],['客服处理记录',safe(x.note||'等待客服处理')]
+ ]));
  const transitions={
   '待客服处理':['进入待广播','确认未转出且原交易无法执行'],
   '待广播':['记录已广播','记录广播结果待核查','确认未转出且原交易无法执行'],
