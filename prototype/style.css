@@ -109,3 +109,19 @@
  .payout-detail .rows>div{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
  .payout-detail .rows>div b{text-align:left}
 }
+
+.panel.support-panel{background:white;container-type:inline-size}
+.support-group>strong,.invite-price{display:flex;background:#edf6ef;color:var(--green);padding:10px 12px;border-radius:10px}
+.support-group .contact-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;border-bottom:1px solid var(--line);padding:8px 0;margin:0}
+.support-group .contact-line>span{display:grid;grid-template-columns:94px minmax(0,1fr);align-items:center}
+.support-group .contact-line :is(button,a){min-height:44px;padding:7px 10px}
+.support-group .contact-line a{background:var(--green);color:white}
+@container(max-width:450px){.support-group .contact-line>span{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:330px){.support-group .contact-line:has(a)>span{grid-column:1/-1}.support-group button{grid-column:2}}
+.invite-price{margin:14px 0;align-items:center;justify-content:space-between}
+.invite-price strong{font-size:21px}
+.invitation h3{font-size:15px;color:var(--green)}
+.invitation .rows:first-of-type,.invitation .invite-price+h3+.rows{background:#f7f8f6;border-radius:10px;padding:10px}
+.invitation>a.btn{background:var(--green);color:white}
+main [data-paged]:has(.record-card) .pager{justify-content:center}
+@media(max-width:540px){.invitation .rows>div{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}.invitation .rows b{text-align:left}.invitation>a.btn{width:100%}.pager{gap:6px;flex-wrap:wrap}}
