@@ -317,7 +317,9 @@ function makeRecord(kind, item) {
   if (kind === "users") {
     article.append(make("strong", item.uid + " · " + (item.username || "—")),
       make("p", [item.email || "—", item.account_label || "—", formatTime(item.created_at)].join(" · ")));
-    const method = item.registration_method === "google" ? ["Google", "Google"] : ["邮箱验证码", "Email code"];
+    const provider = { google: "Google", github: "GitHub", apple: "Apple ID", qq: "QQ", telegram: "Telegram", x: "X" }[item.registration_method];
+    const method = item.registration_method === "wechat" ? ["微信", "WeChat"]
+      : provider ? [provider, provider] : ["邮箱验证码", "Email code"];
     article.append(copyFor(make("p"), ...method));
     const password = item.has_password ? ["已设密码", "Password set"] : ["未设密码", "Password unset"];
     article.append(copyFor(make("p"), ...password));

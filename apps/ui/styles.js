@@ -377,4 +377,10 @@ main:has(.filters) .between{gap:10px}
 .trade-pager :is(a,[aria-disabled]){padding:10px 12px;min-height:44px;border-radius:9px;border:1px solid var(--line);background:white;font-size:14px;font-weight:600;text-decoration:none}
 .trade-pager [aria-disabled]{color:#63726a;background:#eff1ef}
 .trade-pager small{display:block;color:var(--muted)}
+
+.social-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.social-options :is(.btn,button){display:grid;align-content:center;min-height:54px;gap:3px;text-align:center;text-decoration:none}
+.social-options button:disabled{color:#53635e;background:#f4f6f5;cursor:default;opacity:1}
+.social-options small{font-size:12px;font-weight:400}
+@media(max-width:550px){.social-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
 `;

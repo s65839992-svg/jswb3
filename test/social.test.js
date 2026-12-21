@@ -1,0 +1,89 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { digest, randomToken } from "../apps/worker/auth/crypto.js";
+
+test("Six social providers use separate identities and one-use browser-bound callbacks", async t => {
+  const origin = "https://staging.example", bindings = {};
+  const names = ["apple", "github", "wechat", "qq", "telegram", "x"];
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const keys = [{ ...await exportJWK(publicKey), kid: "test" }];
+  for (const name of names) {
+    const prefix = name.toUpperCase();
+    bindings[prefix + "_CLIENT_ID"] = name;
+    bindings[prefix + "_CLIENT_SECRET"] = randomToken();
+    bindings[prefix + "_REDIRECT_URI"] = origin + "/auth/" + name + "/callback";
+  }
+  let params, invalid = false;
+  const runtime = new Miniflare(convertV4MiniflareOptions({
+    modules: true, scriptPath: ".cloudflare/output/v1/workers/default/bundle/index.js",
+    compatibilityDate: "2026-12-10", compatibilityFlags: ["nodejs_compat"], d1Databases: ["DB"], bindings,
+    outboundService: async request => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith("/keys") || url.pathname.endsWith("/jwks.json")) return Response.json({ keys });
+      if (url.hostname === "api.weixin.qq.com") {
+        assert.equal(url.searchParams.get("appid"), "wechat");
+        return Response.json({ access_token: randomToken(), openid: "123" });
+      }
+      if (url.pathname === "/oauth2.0/me") return Response.json({ client_id: "qq", openid: "123" });
+      if (url.pathname === "/user") return Response.json({ id: 123 });
+      if (url.pathname === "/2/users/me") return Response.json({ data: { id: "123" } });
+      const form = new URLSearchParams(await request.text()), id = form.get("client_id");
+      assert.equal(form.get("redirect_uri"), bindings[id.toUpperCase() + "_REDIRECT_URI"]);
+      if (["github", "x", "telegram"].includes(id)) {
+        assert.equal(await digest(form.get("code_verifier")), params.get("code_challenge"));
+      }
+      if (id === "apple" || id === "telegram") {
+        const id_token = await new SignJWT({ nonce: params.get("nonce") }).setProtectedHeader({ alg: "RS256", kid: "test" })
+          .setIssuedAt().setExpirationTime("5m").setAudience(invalid ? "other" : id)
+          .setIssuer(url.origin).setSubject("123").sign(privateKey);
+        return Response.json({ id_token });
+      }
+      return Response.json({ access_token: randomToken() });
+    },
+  }));
+  t.after(() => runtime.dispose());
+  const db = await runtime.getD1Database("DB");
+  for (const file of (await readdir("migrations")).filter(f => f.endsWith(".sql")).sort()) {
+    const sql = await readFile("migrations/" + file, "utf8");
+    const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
+      block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
+    await db.batch(statements.map(statement => db.prepare(statement)));
+  }
+  const get = (path, cookie = "") => runtime.dispatchFetch(origin + path, { headers: { Cookie: cookie }, redirect: "manual" });
+  const login = await (await get("/login")).text();
+  assert.doesNotMatch(login, /auth\/google\/start/);
+  for (const name of names) {
+    assert.ok(login.includes("/auth/" + name + "/start"));
+    async function run(expected) {
+      const path = "/auth/" + name;
+      const start = await get(path + "/start?next=%2Fpublish");
+      assert.equal(start.status, 303);
+      params = new URL(start.headers.get("Location")).searchParams;
+      const cookie = start.headers.get("Set-Cookie").split(";")[0];
+      const callback = path + "/callback?code=demo&state=" + params.get("state");
+      assert.equal((await get(callback)).status, 400);
+      const response = await get(callback, cookie);
+      assert.equal(response.status, expected, name);
+      assert.equal((await get(callback, cookie)).status, 400);
+      if (expected === 303) {
+        assert.equal(response.headers.get("Location"), "/publish");
+        const session = response.headers.getSetCookie()[0].split(";")[0];
+        assert.equal((await get("/api/user/publish-eligibility", session)).status, 403);
+      }
+    }
+    if (["apple", "telegram"].includes(name)) {
+      invalid = true;
+      await run(502);
+      invalid = false;
+    }
+    await run(303);
+    await run(303);
+    await db.prepare("UPDATE users SET frozen=1 WHERE registration_method=?").bind(name).run();
+    await run(403);
+  }
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, 6);
+  assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, 6);
+});
