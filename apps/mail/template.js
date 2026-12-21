@@ -9,6 +9,7 @@ const address = from => (from.match(/<([^<>]+)>\s*$/)?.[1] || from).trim();
 
 function render(from, { subject, title, intro, translation, reference, action, url, code, english }) {
   const t = (zh,en) => english ? en : zh;
+  const language = `lang="${t("zh-CN","en")}" dir="ltr"`;
   const greeting = t("你好，","Hello,");
   const signature = t("JSwb3 团队","The JSwb3 team");
   const note = code
@@ -17,12 +18,12 @@ function render(from, { subject, title, intro, translation, reference, action, u
   const footer = t("此邮件由系统自动发送，请勿直接回复。","This is an automated message. Please do not reply.");
   const text = [brand,title,greeting,intro,code,translation,reference,url && action+"\n"+url,note,signature,footer].filter(Boolean).join("\n\n");
   const html = `<!doctype html>
-<html lang="${t("zh-CN","en")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html ${language}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(subject)}</title>
 <style>@media only screen and (max-width:480px){.outer{padding:12px 8px!important}.body{padding:24px 20px!important}.header{padding:24px 16px!important}.title{font-size:21px!important}.otp{font-size:29px!important;letter-spacing:5px!important}}</style></head>
 <body style="margin:0;background:#f2f4f8;color:#17233b;font-family:Arial,'PingFang SC','Microsoft YaHei',sans-serif">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">${escape(intro)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f2f4f8"><tr><td align="center" class="outer" style="padding:32px 12px">
+<div ${language} style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">${escape(intro)}${code ? "&#8204;&nbsp;".repeat(100) : ""}</div>
+<table ${language} role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f2f4f8"><tr><td align="center" class="outer" style="padding:32px 12px">
 <!--[if mso]><table role="presentation" width="560"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:560px;border-radius:20px;overflow:hidden">
 <tr><td class="header" align="center" bgcolor="#424acb" style="background-image:linear-gradient(120deg,#215fe2,#7134d9);color:#fff;padding:28px 24px 30px;border-radius:20px 20px 0 0">
@@ -68,10 +69,10 @@ function destination(event,id) {
 
 export function noticeMail(from,event,id) {
   const subject = messages[event];
-  const [title,subtitle] = subject.split(" / ");
+  const [title] = subject.split(" / ");
   const [intro,details] = descriptions[event];
   const [label,action,path] = destination(event,id);
   const valid = Number.isSafeInteger(id) && id>0;
-  return render(from,{subject,title,intro,translation:subtitle+". "+details,
+  return render(from,{subject,title,intro,translation:details,
     reference:valid?label+" #"+id:"JSwb3",action:valid?action:"我的订单 · My orders",url:site+(valid?path:"/my/orders")});
 }
