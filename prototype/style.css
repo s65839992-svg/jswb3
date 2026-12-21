@@ -110,14 +110,24 @@
  .payout-detail .rows>div b{text-align:left}
 }
 
-.panel.support-panel{background:white;container-type:inline-size}
+.panel.support-panel{background:#e8f2e8;container-type:inline-size}
 .support-group>strong,.invite-price{display:flex;background:#edf6ef;color:var(--green);padding:10px 12px;border-radius:10px}
-.support-group .contact-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;border-bottom:1px solid var(--line);padding:8px 0;margin:0}
-.support-group .contact-line>span{display:grid;grid-template-columns:94px minmax(0,1fr);align-items:center}
-.support-group .contact-line :is(button,a){min-height:44px;padding:7px 10px}
-.support-group .contact-line a{background:var(--green);color:white}
-@container(max-width:450px){.support-group .contact-line>span{grid-template-columns:minmax(0,1fr)}}
-@container(max-width:330px){.support-group .contact-line:has(a)>span{grid-column:1/-1}.support-group button{grid-column:2}}
+.support-group>strong{background:none;padding-left:0}
+.support-panel .badge{background:#e8f2e8}
+.support-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.support-group .contact-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;background:#ffffffb8;border-radius:10px;padding:8px;margin:0}
+.support-group .contact-line>span{display:grid;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.support-group .contact-line :is(button,a){min-height:44px;padding:6px 10px;font-size:14px}
+@container(max-width:600px){
+ .support-group .contact-line{grid-template-columns:repeat(2,minmax(0,1fr));align-content:space-between;gap:4px;padding:6px}
+ .support-group .contact-line>span{grid-column:1/-1}
+ .support-group .contact-line :is(button,a){padding:4px 0;font-size:13px;display:grid;place-items:center;min-width:0}
+}
+@container(max-width:320px){:lang(en) .support-group .contact-line :is(button,a){grid-column:1/-1}}
+.wallet-totals>.panel:first-child{background:#154d39}
+.wallet-totals>.panel:first-child :is(.metric,small){color:white}
+.balance-holders{border:1px solid #96b6a4;background:white}
+main .actions:has(button+button){gap:12px}
 .invite-price{margin:14px 0;align-items:center;justify-content:space-between}
 .invite-price strong{font-size:21px}
 .invitation h3{font-size:15px;color:var(--green)}
@@ -125,3 +135,9 @@
 .invitation>a.btn{background:var(--green);color:white}
 main [data-paged]:has(.record-card) .pager{justify-content:center}
 @media(max-width:540px){.invitation .rows>div{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}.invitation .rows b{text-align:left}.invitation>a.btn{width:100%}.pager{gap:6px;flex-wrap:wrap}}
+body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){
+ appearance:none;-webkit-appearance:none;padding-inline:14px 40px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23364d41' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 14px center
+}
+@media(forced-colors:active){body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){appearance:auto;background-image:none;padding-inline:14px}}

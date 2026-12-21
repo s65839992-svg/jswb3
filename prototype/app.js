@@ -491,7 +491,7 @@ function wallet(){
  const transfers=state.transfers.filter(x=>(x.userId||'U-109')===demoActor()?.id);
  const held=transfers.filter(x=>!['已确认','已释放'].includes(x.status)).reduce((sum,x)=>sum+x.amount,0);
  return title('资金中心','查看余额、预留与提现处理进度。',cfg.withdraw==='是'?link('/wallet/withdraw','申请提现','btn primary'):'提现申请已暂停')+
- `<div class="grid metrics">${[['可提现余额',accountBalance()],['提现预留',held],['资金托管中',getOrders().filter(x=>(x.type!=='担保订单'||escrowIsParticipant(x))&&['履约中','待验收','仲裁中'].includes(x.status)).reduce((s,x)=>s+figures(x).pay,0)]].map(([k,v])=>panel('',`<small>${k}</small><div class="metric">${money(v)}</div><small>USDT</small>`)).join('')}</div><section class="section">${activityPanel(transfers)}${panel('提现记录',transfers.map(x=>work(x.id,money(x.amount)+' USDT',x.chain,x.status,'/wallet/transfer/'+x.id)).join(''))}</section>`;
+ `<div class="grid metrics wallet-totals">${[['可提现余额',accountBalance()],['提现预留',held],['资金托管中',getOrders().filter(x=>(x.type!=='担保订单'||escrowIsParticipant(x))&&['履约中','待验收','仲裁中'].includes(x.status)).reduce((s,x)=>s+figures(x).pay,0)]].map(([k,v])=>panel('',`<small>${k}</small><div class="metric">${money(v)}</div><small>USDT</small>`)).join('')}</div><section class="section">${activityPanel(transfers)}${panel('提现记录',transfers.map(x=>work(x.id,money(x.amount)+' USDT',x.chain,x.status,'/wallet/transfer/'+x.id)).join(''))}</section>`;
 }
 function withdraw(){
  if(cfg.withdraw!=='是')return title('提现申请已暂停');
@@ -692,7 +692,12 @@ function contactLine(channel,value,official=false){
  if(channel==='Telegram'&&/^@?[a-z0-9_]+$/i.test(text))url='https://t.me/'+text.replace(/^@/,'');
  if(channel==='WhatsApp'&&/^\+?[0-9 ()-]{7,20}$/.test(text))url='https://wa.me/'+text.replace(/\D/g,'');
  if(channel==='QQ'&&/^\d{5,12}$/.test(text))url='https://wpa.qq.com/msgrd?v=3&uin='+text+'&site=qq&menu=yes';
- return `<div class="contact-line actions"><span>${official?`<small>${safe(channel)}</small><b>${safe(text)}</b>`:safe(channel)+' · '+safe(text)}</span><button type="button" data-act="copy-contact" data-copy="${safe(text)}">复制</button>${url?`<a class="btn" href="${safe(url)}" target="_blank" rel="noopener">一键联系</a>`:''}</div>`;
+ if(official){
+  if(channel==='微信'&&/^https:\/\/(?:work\.weixin\.qq\.com\/kf|weixin\.qq\.com\/r)\/[a-zA-Z0-9_-]+$/.test(text))url=text;
+  if(channel==='WhatsApp'&&!/^\+?[1-9]\d{6,14}$/.test(text))url='';
+  if(channel==='Telegram'&&!/^@?[a-z0-9_]{5,32}$/i.test(text))url='';
+ }
+ return `<div class="contact-line actions"><span>${official?`<small>${safe(channel)}</small><b>${safe(text)}</b>`:safe(channel)+' · '+safe(text)}</span><button type="button" data-act="copy-contact" data-copy="${safe(text)}">复制</button>${url?`<a class="btn" href="${safe(url)}" target="_blank" rel="noopener">${official?'联系':'一键联系'}</a>`:official?btn('联系','support-help|'+channel):''}</div>`;
 }
 function contactGroups(){
  if(state.supportContacts)return state.supportContacts;
@@ -702,7 +707,7 @@ function contactGroups(){
 function supportLinks(){
  return contactGroups().map((group,i)=>{
   const links=contactChannels.map(channel=>contactLine(channel,group[channel],true)).join('');
-  return links?`<div class="support-group"><strong>平台客服 ${i+1}</strong>${links}</div>`:'';
+  return links?`<div class="support-group"><strong>平台客服 ${i+1}</strong><div class="support-grid">${links}</div></div>`:'';
  }).join('')||'<p class="muted">暂无平台客服配置。</p>';
 }
 function contactGroupFields(group={},i=0){
@@ -883,6 +888,8 @@ app.addEventListener('click',async e=>{
   language=language==='en'?'zh-CN':'en';
   try{localStorage.setItem('jswb3-language',language);}catch{}
   render();
+ }else if(action==='support-help'){
+  flash(id==='微信'?(language==='en'?'Copy the ID and search in WeChat.':'请复制微信号，在微信中搜索添加。'):(language==='en'?'Verify the account or use another channel.':'此账号无法直接跳转，请核对账号或使用其他客服渠道。'));
  }else if(action==='copy'||action==='copy-contact'){
   const valueToCopy=button.dataset.copy||id;
   try{await navigator.clipboard.writeText(valueToCopy);flash('已复制');}
