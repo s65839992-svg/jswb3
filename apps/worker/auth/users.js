@@ -1,3 +1,4 @@
+import { codeMail } from "../../mail/template.js";
 import { digest, hashPassword, numericCode, randomToken, sign, validPassword, verifyPassword } from "./crypto.js";
 import {
   clean, cookie, cookieValue, destination, emailAddress, json, limit, now,
@@ -52,9 +53,7 @@ export async function sendCode(context, body) {
       headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json", "Idempotency-Key": value },
       signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
-        from: env.AUTH_EMAIL_FROM, to: [email],
-        subject: english ? "JSwb3 verification code" : "JSwb3 邮箱验证码",
-        text: english ? `Your code is ${code}. It expires in 10 minutes.` : `验证码为 ${code}，10 分钟内有效。`,
+        ...codeMail(env.AUTH_EMAIL_FROM,code,body.purpose,english), to: [email],
       }),
     })).ok;
   } catch {

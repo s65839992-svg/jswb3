@@ -44,6 +44,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       const url = new URL(request.url);
       if (url.hostname === "api.resend.com") {
         const mail = await request.json();
+        assert.equal(mail.from,"JSwb3 <staging@example.test>");
+        assert.ok(mail.html.includes("cid:jswb3-logo") && mail.text.length>0);
+        assert.equal(mail.attachments[0].content_id,"jswb3-logo");
         if (mail.subject.includes("验证码") || mail.subject.includes("verification code")) sent = mail;
         else {
           const key=request.headers.get("Idempotency-Key");
