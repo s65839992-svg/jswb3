@@ -277,10 +277,15 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(await (await user("/demand?q=" + encodeURIComponent("buy-account" + " 1234567890".repeat(6)))).text(), /buy-account/);
   assert.doesNotMatch(await (await user("/demand")).text(), /Staging &lt;listing&gt;/);
   const settingsPath="/api/admin/settings";
-  for(const email of ["a@example.org","b@example.org"]) await owner(settingsPath,{body:{...support,email}});
+  for(const email of ["a@example.org","b@example.org"]) await owner(settingsPath,{body:{...support,email,qq:"123456",telegram:"@support_demo",whatsapp:"+12025550123",wechat:email.startsWith("a")?"demo":"https://work.weixin.qq.com/kf/demo"}});
   const configured=await (await user("/listings/1")).text();
   assert.match(configured,/a@example.org/);
   assert.match(configured,/b@example.org/);
+  assert.equal(configured.match(/class="support-grid"/g).length,2);
+  for (const target of ["mailto:a@example.org","https://t.me/support_demo","https://wa.me/12025550123",
+    "https://wpa.qq.com/msgrd?v=3&amp;uin=123456","https://work.weixin.qq.com/kf/demo"])
+    assert.ok(configured.includes('href="'+target+'"'),target);
+  assert.match(configured,/popovertarget="contact-help-/);
   for(const id of [3,4]) await owner(settingsPath,{body:{kind:"support",action:"delete",id}});
   assert.match(await (await user("/listings/1")).text(),/暂未配置客服/);
   const keyword={kind:"word",action:"save",id:0,word:"testword"};

@@ -322,24 +322,34 @@ main:has(.filters) .between{gap:10px}
  .invite-card .invite-body{margin:10px 0}
 }
 
-/* Official support uses the available card width, including split views. */
-.offer .support{container-type:inline-size;background:#fff;border-color:#cadfd4}
+.offer .support{container-type:inline-size;background:var(--mint);border-color:#cadfd4}
 .offer .support h2{font-size:19px;flex-wrap:wrap}
-.offer .support h3{color:var(--green);border:0;border-radius:9px;padding:9px 12px;background:#edf5ef}
-.offer .support .contact-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 8px;padding:9px 0;margin:0;border-bottom:1px solid #e6ede8}
-.support .contact-line>span{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px;color:var(--muted);font-size:14px;align-items:center}
-.support .contact-line b{overflow-wrap:anywhere;font-size:15px;color:var(--ink);font-weight:600}
-.offer .support .contact-line button{grid-column:2;color:var(--green)}
-.offer .support .contact-line a{grid-column:3;background:var(--green);color:white}
-.offer .support .contact-line :is(a,button){min-height:44px;display:grid;place-items:center;padding:7px 12px;font-size:14px}
-.support output{grid-column:1/-1;margin-top:6px}
-@container (max-width:450px){
- .support .contact-line>span{grid-template-columns:minmax(0,1fr);gap:1px;font-size:13px}
- .offer .support .contact-line :is(a,button){padding:7px 9px}
+.offer .support .verified{padding-left:0}
+.offer .support h3{color:var(--green);margin-bottom:8px}
+.support-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.offer .support .contact-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;padding:10px;margin:0;background:#ffffffb8;border-radius:10px}
+.support-grid .contact-line>span:first-child{display:grid;min-width:0;color:var(--muted);font-size:13px}
+.support-grid b{color:var(--ink);font-size:15px;overflow-wrap:anywhere}
+.offer .support .contact-line :is(a,button){display:grid;place-items:center;min-height:44px;padding:8px 12px;font-size:14px}
+.support output{grid-column:1/-1;overflow-wrap:anywhere}
+.contact-help{max-width:min(320px,88vw);border:1px solid var(--line);border-radius:14px;padding:20px;color:var(--ink)}
+.contact-help::backdrop{background:#122a2340}
+.offer .support .contact-help button{margin:16px auto 0}
+@container (max-width:600px){
+ .offer .support .contact-line{grid-template-columns:repeat(2,minmax(0,1fr));align-content:space-between;gap:6px}
+ .support-grid .contact-line>span:first-child{grid-column:1/-1}
+ .offer .support .contact-line :is(a,button){padding:6px 2px}
 }
-@container (max-width:300px){
- .offer .support .contact-line:has(a)>span{grid-column:1/-1;margin-bottom:6px}
+@container (max-width:360px){
+ .support-grid{gap:6px}
+ .offer .support .contact-line{padding:7px;gap:5px}
+ .offer .support .contact-line :is(a,button){font-size:13px;padding:4px 0}
+ .support-grid b{font-size:14px}
 }
+@container (max-width:320px){
+ :lang(en) .support-grid .contact-line>:is(a,button){grid-column:1/-1}
+}
+.balances>p.money-line:first-child b{color:white}
 
 .listing-detail.escrow #invites{padding:0;background:none;border:0;min-width:0}
 .escrow #invites>h2{font-size:19px;margin:0 0 12px}

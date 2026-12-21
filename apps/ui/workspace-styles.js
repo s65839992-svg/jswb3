@@ -107,4 +107,16 @@ export const tradeStyles = `
  .order-regions .country-set{gap:4px}
  .order-regions .country-set>span{flex-direction:column;align-items:center;gap:4px;padding:6px 2px;font-size:13px;text-align:center}
 }
+body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){
+ appearance:none;-webkit-appearance:none;padding-inline:14px 40px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23364d41' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 14px center
+}
+@media(forced-colors:active){body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){appearance:auto;background-image:none;padding-inline:14px}}
+main form+form,.rail~main .entry form+form{margin-block-start:12px}
+main form>button+button{margin-inline-start:8px}
+.rail~main .balances>a{display:flex;margin:5px 0;border:1px solid #96b6a4;border-radius:8px;text-decoration:none;min-width:0}
+.rail~main .balances>a:hover{background:#eef6ef}
+.rail~main .balances>a p{margin:0;padding:8px 11px;min-width:0;overflow-wrap:anywhere}
+.rail~main .balances>a p>span{font-size:13px;color:#154d39;text-decoration:underline;text-underline-offset:3px}
 `;
