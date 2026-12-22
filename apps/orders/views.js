@@ -250,9 +250,9 @@ export async function ledger({db,url,manager}) {
     line("网络与交易","Network and transaction",row.network+" · "+row.tx+" #"+row.event_index)+
     line("金额","Amount",transferAmount(row))+line("最小单位","Raw units",row.amount)+
     line("订单","Order",row.order_id??"—")+
-    line("买家","Buyer",row.buyer&&row.status==="credited"?[uid(row.buyer),row.username,row.email].join(" · "):"")+
+    (row.buyer&&row.status==="credited"?line("买家 UID","Buyer UID",uid(row.buyer))+line("买家用户名","Buyer username",row.username||"—")+line("买家邮箱","Buyer email",row.email||"—"):"")+
     (manager.owner && manager.permissions.includes("payments.correct")?correctionPanel(row):"")+
-    (row.reviewed?line("已复核","Reviewed",[stamp(row.reviewed),uid(row.reviewer,"A"),row.note].join(" · ")):
+    (row.reviewed?line("复核时间","Reviewed at",stamp(row.reviewed))+line("复核人","Reviewer",uid(row.reviewer,"A"))+line("复核备注","Review note",row.note||"—"):
       manager.permissions.includes("payments.review")&&!["credited","pending"].includes(row.status)?
         form("/api/admin/review",hidden("network",row.network)+hidden("tx",row.tx)+hidden("index",row.event_index)+
         input("note",["复核说明","Review notes"])+submit("仅记录复核，不入账","Record review only, no credit"),"data-refresh"):"")+"</article>");
@@ -374,8 +374,8 @@ export async function casesPage({db,url}) {
     const actions=c.phase==="warranty"?{handled:decisions.handled}:{...(c.phase==="review"?{redeliver:decisions.redeliver}:{}),refund:decisions.refund,reject:["驳回申请","Reject"]};
     return '<article><h2><a href="?id='+c.id+'">'+words("仲裁","Case")+" #"+c.id+'</a> · '+words("订单","Order")+" #"+c.order_id+"</h2>"+caseStatus(c)+
       (c.phase==="warranty"?words("质保投诉不赔付，不改变原结算。","Warranty complaints do not change settlement or issue compensation."):"")+
-      line("买家","Buyer",[uid(c.buyer),c.bn,c.be].join(" · "))+line("买家联系方式","Buyer contact",c.buyer_contact)+
-      line("商家","Merchant",[uid(c.seller),c.sn,c.se].join(" · "))+line("商家联系方式","Merchant contact",c.seller_contact)+
+      line("买家 UID","Buyer UID",uid(c.buyer))+line("买家用户名","Buyer username",c.bn||"—")+line("买家邮箱","Buyer email",c.be||"—")+line("买家联系方式","Buyer contact",c.buyer_contact)+
+      line("商家 UID","Merchant UID",uid(c.seller))+line("商家用户名","Merchant username",c.sn||"—")+line("商家邮箱","Merchant email",c.se||"—")+line("商家联系方式","Merchant contact",c.seller_contact)+
       line("订单原留买家联系方式","Original buyer contact",original("buyer")||"—")+
       line("订单原留商家联系方式","Original merchant contact",original("seller")||"—")+
       line("实付","Paid",money(c.payable_amount)+" USDT")+
@@ -414,12 +414,12 @@ export async function adminOrders({db,url},manager) {
     html+='<article><h2><a href="?id='+o.id+'">#'+o.id+' · '+words(...types[o.category])+'</a> · '+words(...statuses[o.stage])+'</h2>'+
       "<p>"+words("发布类型","Listing type")+" · "+words(...types[o.category])+"</p>"+
       line("关联发布订单号","Listing ID",o.listing_id?"#"+o.listing_id:"—")+
-      line("创建","Created",stamp(o.created_at))+line("买家","Buyer",[uid(o.buyer),o.bn,o.be].join(" · "))+
-      line("商家","Merchant",[uid(o.seller),o.sn,o.se].join(" · "))+line("本金 / 费用","Principal / fee",money(o.principal)+" / "+money(o.fee)+" USDT");
+      line("创建","Created",stamp(o.created_at))+line("买家 UID","Buyer UID",uid(o.buyer))+line("买家用户名","Buyer username",o.bn||"—")+line("买家邮箱","Buyer email",o.be||"—")+
+      line("商家 UID","Merchant UID",uid(o.seller))+line("商家用户名","Merchant username",o.sn||"—")+line("商家邮箱","Merchant email",o.se||"—")+line("本金 / 费用","Principal / fee",money(o.principal)+" / "+money(o.fee)+" USDT");
     if(id){
       html+=fieldRow("平台优惠承担方","Discount payer",o.discount_payer==="seller"?words("商家","Merchant"):words("平台","Platform"));
       html+=line("交易","Transaction",JSON.parse(o.terms).title||"—")+line("应付","Due",money(o.payable_amount??o.original_amount)+" USDT")+
-        line("付款","Payment",[o.network,o.hash].filter(Boolean).join(" · ")||"—");
+        line("付款网络","Network",o.network||"—")+line("交易哈希","Transaction hash",o.hash||"—");
       for(const [field,zh,en] of [["deadline","付款截止","Payment deadline"],["paid_at","核销","Credited"],["due","交付截止","Delivery due"],["submitted","交付","Delivered"],["review_until","验收截止","Review deadline"],["posted","结算","Settled"]])
         if(o[field]) html+=line(zh,en,stamp(o[field]));
       if(manager.permissions.includes("orders.reprice")) {

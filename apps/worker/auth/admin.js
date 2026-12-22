@@ -132,13 +132,13 @@ export async function listUsers(context) {
   const query = (url.searchParams.get("q") ?? "").trim().slice(0, 120);
   const pattern = "%" + query.replace(/[\\%_]/g, "\\$&") + "%";
   const status=url.searchParams.get("status");
-  const filter = "WHERE "+(status==="active"?"frozen=0 AND ":status==="inactive"?"frozen=1 AND ":"")+"(printf('U%05d', id) LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR account_label LIKE ? ESCAPE '\\')";
-  const args = [pattern, pattern, pattern, pattern];
+  const filter = "WHERE "+(status==="active"?"frozen=0 AND ":status==="inactive"?"frozen=1 AND ":"")+"(printf('U%05d', id) LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\')";
+  const args = [pattern, pattern, pattern];
   const { total } = await db.prepare("SELECT count(*) AS total FROM users " + filter).bind(...args).first();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pageParams(url), totalPages);
   const { results } = await db.prepare(`
-    SELECT id, email, username, account_label, registration_method, frozen, created_at, security_version,
+    SELECT id, email, username, registration_method, frozen, created_at, security_version,
       password_hash IS NOT NULL AS has_password
     FROM users ${filter} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
   `).bind(...args, pageSize, (page - 1) * pageSize).all();
@@ -151,11 +151,10 @@ export async function updateUser(context, body) {
   const id = body.id;
   requireCondition(Number.isSafeInteger(id) && id > 0 && typeof body.frozen === "boolean", 400, "invalid");
   const username = clean(body.username, 60);
-  const label = clean(body.accountLabel, 120);
   const action = body.frozen ? "user.freeze" : "user.update";
   const [result] = await db.batch([
-    db.prepare("UPDATE users SET username = ?, account_label = ?, frozen = ? WHERE id = ?")
-      .bind(username, label, Number(body.frozen), id),
+    db.prepare("UPDATE users SET username = ?, frozen = ? WHERE id = ?")
+      .bind(username, Number(body.frozen), id),
     db.prepare(`
       INSERT INTO admin_audit(occurred_at, action, target, admin_id, admin_username)
       SELECT ?, ?, ?, ?, ? WHERE changes() = 1

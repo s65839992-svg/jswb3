@@ -47,7 +47,6 @@ let demoActorId='';
 let loginReturn='/my';
 let profileReturn='';
 const emailCodes=new Set();
-const accountProviders=['Google','Apple ID','X','Telegram','QQ'];
 const oauthProviders=['GitHub','Telegram','X'];
 try { demoActorId=sessionStorage.getItem('jswb3-demo-actor')||demoActorId; } catch {}
 const demoActor=()=>state.users.find(x=>x.id===demoActorId&&x.status==='正常');
@@ -96,7 +95,6 @@ if(rootRole?.permissions.includes('角色管理')){
 state.deposits ??= [{id:'D-015',userId:'U-109',chain:'TRC20',amount:549.50,hash:'DEMO-TX-015',status:'已核销',createdAt:DEMO_TIME},{id:'D-016',userId:'U-221',chain:'BEP20',amount:395.50,hash:'DEMO-TX-016',status:'待核销',createdAt:DEMO_TIME}];
 for (const [index,user] of state.users.entries()){
   user.email ??= ['lin@example.test','north@example.test','salt@example.test'][index] || '';
-  user.handle ??= ['Google · Lin','Telegram · @north_demo','QQ · 80000000'][index] || '';
   user.registration ??= '注册';
   user.loginType ??= index===0?'授权登入':'邮箱注册登入';
   user.createdAt ??= DEMO_TIME;
@@ -253,7 +251,7 @@ function myHub(){
 }
 function profile(){
  const account=demoActor();
- return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}${panel('绑定账户标识',form('profile-handle',select('账号标识类型','provider',accountProviders)+field('账号标识','handle','required maxlength="80"'),'保存账号标识')+(account.handle?`<p>${safe(account.handle)}</p>`:''))}</div>`;
+ return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}</div>`;
 }
 const publicationStatus=item=>item.cancelledAt?'已取消':statusById(item)?'已锁定':item.hidden?'已下架':'可交易';
 function listingResults(query='',status='全部状态'){
@@ -360,7 +358,7 @@ function orderContact(order){
  const otherId=demoActor()?.id===buyerId?sellerId:buyerId;
  const person=userRecord(otherId);
  if(item&&item.userId===otherId)return {email:item.email||person?.email,value:item.contact||item.fields?.contact,channel:item.contactChannel||item.fields?.contactChannel};
- return {email:person?.email,value:person?.handle?.split(' · ').at(-1),channel:person?.handle?.split(' · ')[0]};
+ return {email:person?.email};
 }
 function orderMetadata(order){
  const person=orderContact(order);
@@ -524,7 +522,7 @@ function recordFields(key,row){
   ['买家用户名',userName(people.buyerId)],['买家 UID',people.buyerId||'—'],
   ['商家用户名',userName(people.sellerId)],['商家 UID',people.sellerId||'—']
  ];
- if(key==='users')return [['UID',row.id],['用户名',row.name],['邮箱号',row.email],['账户标识',row.handle],['注册/免登入',row.registration],['注册/授权登入',row.loginType],['注册时间',displayTime(row.createdAt)]];
+ if(key==='users')return [['UID',row.id],['用户名',row.name||'未设置'],['邮箱',row.email||'未绑定'],['注册时间',displayTime(row.createdAt)],['注册方式',row.demoProvider||(row.loginType==='授权登入'?'第三方授权':'邮箱验证码')],['密码状态',row.passwordHash?'已设密码':'未设密码'],['账号状态',row.status]];
  if(key==='listings')return [['用户名',userName(row.userId)],['UID',row.userId],['邮箱号',row.email||person?.email],['发布时间',displayTime(row.createdAt)]];
  if(key==='orders')return [['关联发布订单号',sourceId(row)],['发布类型',publishedType(row)],...peopleFields,...partyEmailFields(row),['创建时间',displayTime(row.createdAt||DEMO_TIME)]];
  if(key==='cases')return [...peopleFields,...partyEmailFields(getOrder(row.order),row.contact),['提交时间',displayTime(row.createdAt)]];
@@ -569,7 +567,7 @@ function paged(items,draw,empty='没有匹配记录。',size=adminPageSize){
 const filterableAdminLists=['listings','orders','cases','ledger','deposits','transfers'];
 function adminList(key){
  const def=adminLists[key];
- const placeholder=key==='users'?'搜索 UID、用户名、邮箱号、账户标识':'搜索编号、UID、用户名或邮箱号';
+ const placeholder=key==='users'?'搜索 UID、用户名、邮箱号':'搜索编号、UID、用户名或邮箱号';
  const filter=filterableAdminLists.includes(key)?`<select id="admin-status" aria-label="${['ledger','deposits'].includes(key)?'核销状态筛查':'状态筛查'}">${options(['全部状态',...new Set(def.source().map(x=>def.display(x)[2]))])}</select>`:'';
  const choices=publishTypes.map(([,label])=>label);
  const type=['listings','orders'].includes(key)?`<select id="admin-type" aria-label="订单类型">${options(['全部类型',...new Set([...choices,...(key==='orders'?['担保订单']:[]),...def.source().map(row=>adminOrderType(key,row))])])}</select>`:'';
@@ -582,7 +580,7 @@ function adminRows(key,query,status='全部状态',type='全部类型'){
  const entries=newest(def.source()).filter(row=>{
   const meta=recordFields(key,row);
   const emails=meta.filter(([k])=>k.includes('UID')).map(([,uid])=>userRecord(uid)?.email);
-  const haystack=[row.id,row.email,row.contact,...def.display(row),...meta.map(([,v])=>v),...emails].join(' ').toLowerCase();
+  const haystack=key==='users'?[row.id,row.name,row.email].join(' ').toLowerCase():[row.id,row.email,row.contact,...def.display(row),...meta.map(([,v])=>v),...emails].join(' ').toLowerCase();
   return haystack.includes(query.trim().toLowerCase())&&(status==='全部状态'||def.display(row)[2]===status)&&(type==='全部类型'||adminOrderType(key,row)===type);
  });
  return paged(entries,x=>{
@@ -634,7 +632,7 @@ function adminDetail(key,id){
  const [label,meta,status]=section.display(x);
  let body='';
  if(key==='users'){
-  body=panel('账户资料',form('user',field('用户名','name','required value="'+safe(x.name)+'"')+select('用户角色','role',['普通用户','商家'],x.role)+field('账户标识','handle','value="'+safe(x.handle)+'"'),'保存资料',id)+`<div class="actions divider">${btn(x.status==='冻结'?'解冻账号':'冻结账号','user-status|'+id,'primary')}</div>`);
+  body=panel('账户资料',form('user',field('用户名','name','required value="'+safe(x.name)+'"')+select('用户角色','role',['普通用户','商家'],x.role),'保存资料',id)+`<div class="actions divider">${btn(x.status==='冻结'?'解冻账号':'冻结账号','user-status|'+id,'primary')}</div>`);
   if(mayEdit('账号安全'))body+=panel('账号安全',form('security',
    field('邮箱号','email','required value="'+safe(x.email)+'"','email')+
    field('新密码（留空不修改）','password','autocomplete="new-password" minlength="12" maxlength="128"','password')+
@@ -958,7 +956,7 @@ app.addEventListener('click',async e=>{
   if(!oauthProviders.includes(id))return;
   let account=state.users.find(x=>x.demoProvider===id);
   if(!account){
-   account={id:nextUserId(),name:id+' 演示用户',role:'普通用户',status:'正常',registration:'注册',loginType:'授权登入',demoProvider:id,email:'',handle:id+' · 演示账户',createdAt:new Date().toISOString()};
+   account={id:nextUserId(),name:id+' 演示用户',role:'普通用户',status:'正常',registration:'注册',loginType:'授权登入',demoProvider:id,email:'',createdAt:new Date().toISOString()};
    state.users.push(account);
   }
   if(account.status!=='正常'){flash('账号已冻结');return;}
@@ -1153,9 +1151,6 @@ app.addEventListener('submit',async e=>{
   if(action==='profile-name'){
    if(!v.name.trim()){flash('请输入用户名');return;}
    account.name=v.name.trim();
-  }else if(action==='profile-handle'){
-   if(!v.handle.trim()){flash('请填写账号标识');return;}
-   account.handle=v.provider+' · '+v.handle.trim();
   }else if(action==='profile-password'){
    if(v.password!==v.repeat){flash('两次密码不一致');return;}
    if(account.passwordHash&&await passwordDigest(v.current,account.passwordSalt)!==account.passwordHash){flash('当前密码错误');return;}
@@ -1255,7 +1250,7 @@ app.addEventListener('submit',async e=>{
   setOrder(id,{price,fee,discount,retired,changes:[change,...(o.changes||[])]});
   audit(id+' 订单改价 · '+change.principal+' / '+change.fee+' · '+change.reason);save();render();
  }else if(action==='user'){
-  const x=state.users.find(u=>u.id===id);x.name=v.name;x.role=v.role;x.handle=v.handle;audit(id+' 修改资料');save();render();
+  const x=state.users.find(u=>u.id===id);x.name=v.name;x.role=v.role;audit(id+' 修改资料');save();render();
  }else if(action==='risk'){
   if(v.index==='')state.words.push(v.word);else state.words[Number(v.index)]=v.word;
   save();render();

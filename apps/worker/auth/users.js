@@ -5,7 +5,7 @@ import {
   redirect, requireCondition, sessionCookie, sessionId, uid,
 } from "./http.js";
 
-const publicFields = "id, email, username, account_label, registration_method, created_at, frozen";
+const publicFields = "id, email, username, registration_method, created_at, frozen";
 
 export function userView(row) {
   return { ...row, uid: uid(row.id) };
@@ -110,10 +110,9 @@ export async function userLogin(context, body) {
 export async function saveProfile(context, body) {
   const user = await requireUser(context);
   const username = clean(body.username, 60);
-  const label = clean(body.accountLabel, 120);
   requireCondition(username, 400, "invalid");
-  await context.db.prepare("UPDATE users SET username = ?, account_label = ? WHERE id = ? AND frozen = 0")
-    .bind(username, label, user.id).run();
+  await context.db.prepare("UPDATE users SET username = ? WHERE id = ? AND frozen = 0")
+    .bind(username, user.id).run();
   return json({ ok: true });
 }
 

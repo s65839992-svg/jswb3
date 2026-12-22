@@ -240,6 +240,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   const query = await (await viewer("/api/admin/users?q=U00145")).json();
   assert.deepEqual(query.users.map(record => record.uid), ["U00145"]);
+  assert.equal("account_label" in query.users[0], false);
+  assert.equal("accountLabel" in query.users[0], false);
+  assert.deepEqual((await (await viewer("/api/admin/users?q=market%20label")).json()).users, []);
   const common = {
     title: "Staging <listing>", platform: "apple", warranty: "no", warrantyDays: "8",
     payer: "buyer", channel: "telegram", contact: "@listing_test",

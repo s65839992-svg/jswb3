@@ -30,13 +30,12 @@ export function loginPage(next, googleEnabled, providers = []) {
 
 export function profilePage(user, counts, returnTo = "/my") {
   const profile = form("/api/user/profile", input("username", ["用户名", "Username"], "text", { value: user.username }) +
-    input("accountLabel", ["账户标识", "Account label"], "text", { value: user.account_label, optional: true }) +
     submit("保存资料", "Save profile"));
   const credentials = form("/api/user/password",
     (user.password_hash ? input("current", ["当前密码", "Current password"], "password", { autocomplete: "current-password" }) : "") +
     input("password", ["新密码（12–128 字符）", "New password (12–128 characters)"], "password", { autocomplete: "new-password" }) +
     submit("保存密码", "Save password"));
-  const binding = user.email ? `<p>${escape(user.email)} · ${words("已验证", "Verified")}</p>`
+  const binding = user.email ? `<p>${words("邮箱","Email")} · ${escape(user.email)} · ${words("已验证", "Verified")}</p>`
     : form("/api/email/code", emailInput() + hidden("purpose", "bind") +
       submit("发送绑定验证码", "Send binding code"), 'data-copy-email="bind-email"')
       + form("/api/user/bind", emailInput() + input("code", code, "text", { autocomplete: "one-time-code" }) +
@@ -44,7 +43,7 @@ export function profilePage(user, counts, returnTo = "/my") {
   return {
     title: ["JSwb3 个人中心", "JSwb3 profile"],
     heading: ["个人中心", "My account"],
-    content: `<div class="between"><strong>${escape(user.username)}</strong><span>UID ${escape("U" + String(user.id).padStart(5, "0"))}</span></div>
+    content: `<div class="between"><strong>${words("用户名","Username")} · ${user.username ? escape(user.username) : words("未设置","Not set")}</strong><span>UID ${escape("U" + String(user.id).padStart(5, "0"))}</span></div>
       <div class="between"><h2>${words("我的交易","My activity")}</h2><small>${words("待处理 / 总条数","Pending / Total")}</small></div>
       <div class="shortcuts">${[
         ["listings","我的发布","My listings"],["balance","资金中心","Balance"],

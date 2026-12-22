@@ -77,6 +77,16 @@ body:has(.rail){background:#f7f8f4;color:#172921;font:15px/1.55 Inter,"PingFang 
  .rail~main .record-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
+.rail~main .record-summary>p>small{display:block;color:#53685d;font-size:13px;margin-bottom:4px}
+ .rail~main .record-summary>p>b{font-weight:600}
+.rail~main .record-summary[data-kind=users]{grid-template-columns:minmax(0,1.6fr) minmax(0,1.5fr) repeat(3,minmax(0,1fr))}
+@media(max-width:1100px){
+ .rail~main .record-summary[data-kind=users]{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rail~main .record-summary[data-kind=users]>p:first-child{grid-column:1/-1}
+}
+@media(max-width:480px){
+ .rail~main .record-summary[data-kind=users]>p{padding:8px;margin:0}
+}
 `;
 
 export const tradeStyles = `

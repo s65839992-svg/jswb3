@@ -144,9 +144,9 @@ export function listingIndex(scope, list) {
     ${submit("查询","Search")}</form>`;
   const records = list.records.map(row => {
     const link = scope === "admin" && row.status !== "open" ? escape(row.title) : `<a href="/listings/${row.id}">${escape(row.title)}</a>`;
-    const owner = scope === "admin" ? `<p>${escape(row.ownerUid)} · ${escape(row.owner_name || "—")} · ${escape(row.owner_email)}</p>` : "";
-    return `<article><h2>${link}</h2><p>${escape(row.number)} · ${words(...kinds[row.kind])} · ${words(...statuses[row.status])}
-      · ${new Date(row.created_at*1000).toISOString().slice(0,16).replace("T"," ")} UTC</p>${owner}${scope==="admin"?'<details><summary>'+words("详情","Details")+'</summary><dl>'+listingFields(row.kind,JSON.parse(row.details))+'</dl></details>':""}${actions(scope,row)}</article>`;
+    const owner = scope === "admin" ? `<p>${words("发布者 UID","Publisher UID")} ${escape(row.ownerUid)} · ${words("用户名","Username")} ${escape(row.owner_name || "—")} · ${words("邮箱","Email")} ${escape(row.owner_email || "—")}</p>` : "";
+    return `<article><h2>${link}</h2><p>${words("发布编号","Listing ID")} ${escape(row.number)} · ${words("类型","Type")} ${words(...kinds[row.kind])} · ${words("状态","Status")} ${words(...statuses[row.status])}
+      · ${words("创建时间","Created")} ${new Date(row.created_at*1000).toISOString().slice(0,16).replace("T"," ")} UTC</p>${owner}${scope==="admin"?'<details><summary>'+words("详情","Details")+'</summary><dl>'+listingFields(row.kind,JSON.parse(row.details))+'</dl></details>':""}${actions(scope,row)}</article>`;
   }).join("");
   return page(scope,`${scope === "mine" ? '<p><a href="/publish">' + words("前往发布中心","Open publish center") + "</a></p>" : ""}
     ${filters}<section class="records">${records || "<p>" + words("暂无发布记录","No listings") + "</p>"}</section>${paging(scope,list)}`);
