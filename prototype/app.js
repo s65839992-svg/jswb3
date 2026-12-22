@@ -120,7 +120,7 @@ const sample = (id,title,status,more={}) => ({id,title,status,buyerId:'U-109',se
 const samples = {
   'O-1208':sample('O-1208','求购生活工具功能包','待付款',{type:'需求订单',listingRef:'d3',listingType:'购买APP',price:350,fee:35}),
   'O-1201':sample('O-1201','效率工具 · iOS 白包','待付款',{listingRef:'m1'}),
-  'O-1202':sample('O-1202','求购 iOS 工具类白包','待报价',{type:'需求订单',listingType:'购买APP',price:550,fee:55}),
+  'O-1202':sample('O-1202','求购 iOS 工具类白包','待报价',{type:'需求订单',listingType:'购买APP',price:550.25,fee:55.025}),
   'O-1203':sample('O-1203','Google Play 上架担保','待对方确认',{type:'担保订单',listingType:'担保订单',buyerId:'U-109',sellerId:'U-221',initiatorId:'U-109',invitedId:'U-221',buyerEmail:'lin@example.test',sellerEmail:'north@example.test',price:500,fee:30,term:'7 天',terms:'交付上架信息、提交记录与验收材料。'}),
   'O-1204':sample('O-1204','效率工具 · iOS 白包','仲裁中'),
   'O-1205':sample('O-1205','iOS 白包上架协作','待验收',{listingType:'APP代上架',proof:'提交记录、交付清单与验收说明'}),
@@ -279,12 +279,12 @@ function publish(kind){
  const name=kind==='demand-account'?'购买开发者账户':publishTypes.find(x=>x[0]===kind)?.[1];
  if(!name)return publish('');
  const demand=kind.startsWith('demand'), pkg=kind==='app'||kind==='demand-app';
- let f=roleNotice(kind)+field('标题','name','required maxlength="80"')+select('平台','platform',kind==='demand-app'?platform:allPlatforms);
+ let f=roleNotice(kind)+field('标题（最多 80 字）','name','required maxlength="80"')+select('平台','platform',kind==='demand-app'?platform:allPlatforms);
  if(pkg) f+=select('包类型','package',['白包','功能包','现包'])+select('应用分类','category',classes)+countries()+`<div class="full"><div class="between"><strong>功能要求</strong><small data-feature-count aria-live="polite">已选择 0 项功能</small></div>${checks(features,'features')}</div>`+select('埋点','tracking',trackingChoices);
  if(kind==='service') f+=select('上架方式','package',['马甲包','白包','功能包','AB 包'])+countries()+`<div class="full"><div class="between"><strong>定制功能</strong><small data-feature-count aria-live="polite">已选择 0 项功能</small></div><p class="muted">定制功能可不选。任意更换 H5 链接与原生包上架最多选一项。</p>${checks(['Logo','APP 名称','应用类型','应用简介','应用展示图',features[0],'原生包上架',...features.slice(1)],'features')}</div>`+select('埋点','tracking',trackingChoices);
  if(kind.includes('account')) f+=select('账户类型','account',accountTypes)+(demand?select('注册类型','entity',['企业','个人']):'');
  f+='<div class="full"><h2>交付与担保 <button type="button" class="help" aria-expanded="false" aria-controls="rules" aria-label="担保交易说明">!</button></h2><div class="notice" id="rules" hidden>'+escrowRules()+'</div></div>'+warrantyFields();
- f+=(demand?field('最低预算（USDT）','low','required min="1" step="1"','number')+field('最高预算（USDT）','high','required min="1" step="1"','number'):field('价格（USDT）','price','required min="1" step="'+(kind==='app'?'1':'0.01')+'"','number'));
+ f+=(demand?field('最低预算（整数 USDT）','low','required min="1" step="1"','number')+field('最高预算（整数 USDT）','high','required min="1" step="1"','number'):field('价格（USDT）','price','required min="1" step="'+(kind==='app'?'1':'0.01')+'"','number'));
  f+=field(['app','service'].includes(kind)?'交付周期（天）':'交付周期（小时）','term','required min="1" step="1"','number')+select('担保费承担方','side',['买家','商家'])+area('交付或需求说明','note','required maxlength="600"');
  f+=select('联系方式渠道','contactChannel',[...contactChannels,'其他'])+field('联系方式','contact','required maxlength="120"')+`<p class="muted full">交易对方仅凭此联系方式与你咨询沟通，请认真填写。</p>`;
  return back('/publish','发布中心')+title(name+'发布','填写交易信息，提交前核对担保费承担方。')+panel('',form('publish',f,'提交发布',kind));
@@ -425,7 +425,7 @@ function orderPage(o){
     ['担保本金',money(o.price)+' USDT'],['期限',safe(o.term)],['质保',warrantyValue(o.warrantyDays)]
    ])}<div class="actions divider">${mayConfirm?btn('确认条款','advance|'+o.id+'|待付款','primary'):'<p class="muted">邀请已发送，等待被邀请方确认。</p>'}</div>`);
  } else if(status==='待报价'||status==='待商家确认价格'){
-   box=panel('需求成交报价',`<p>双方在报价截止前确认同一金额。修改报价后须重新确认，原报价时限继续计算。</p>${isBuyer?form('quote',field('买家协商价（USDT）','price','required min="0.01" step="0.01" value="'+safe(o.price)+'"','number'),'买家提交报价',o.id):status==='待报价'?'<p>等待买家提交报价</p>':''}<div class="actions divider">${isSeller&&status==='待商家确认价格'?btn('确认需求 · '+money(o.price)+' USDT','advance|'+o.id+'|待付款','primary'):''}</div>`);
+   box=panel('需求成交报价',`<p>双方在报价截止前确认同一金额。修改报价后须重新确认，原报价时限继续计算。</p>${isBuyer?form('quote',field('买家协商价（USDT，最多两位小数）','price','required min="0.01" step="0.01" value="'+safe(o.price)+'"','number'),'买家提交报价',o.id):status==='待报价'?'<p>等待买家提交报价</p>':''}<div class="actions divider">${isSeller&&status==='待商家确认价格'?btn('确认需求 · '+money(o.price)+' USDT','advance|'+o.id+'|待付款','primary'):''}</div>`);
  } else if(['待付款','待链上确认'].includes(status)&&!isBuyer){
    box=panel('等待买家付款','<p>买家付款并经平台核验后，商家可提交交付。</p>');
  } else if(status==='待付款'||status==='待链上确认'){
@@ -1184,6 +1184,7 @@ app.addEventListener('submit',async e=>{
  }else if(action==='quote'&&['待报价','待商家确认价格'].includes(o?.status)){
   if(o.type!=='需求订单'||o.buyerId!==demoActor()?.id)return;
   if(o.deadline&&Date.now()>=o.deadline){flash('报价已超时');return;}
+  if(!/^(0|[1-9][0-9]{0,8})([.][0-9]{1,2})?$/.test(v.price)||Number(v.price)<=0){flash('请输入有效报价');return;}
   const price=Number(v.price);setOrder(id,{price,fee:percent(price,cfg.marketRate),status:'待商家确认价格'});orderMail(o,o.sellerId,'买家已提交报价，请确认需求');save();render();flash('报价已提交，等待商家确认');
  }else if(action==='deliver'&&o?.status==='履约中'){
   if(o.sellerId!==demoActor()?.id){flash('仅商家可提交完工及交付凭证');return;}

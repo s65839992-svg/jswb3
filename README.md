@@ -2,14 +2,15 @@
 
 JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮合、履约、售后及资金管理，支持中英文 Web 和 H5。
 
-## 第 15 批进展
+## 第 16 批进展
 
-第 1～14 批已合并至 `85424a7`。第 15 批在 [草稿 PR #16](https://github.com/s65839992-svg/jswb3/pull/16) 中开发，仅部署到[预发环境](https://jswb3-staging.bitmorgan.workers.dev/)。下方生产部署链路为规划。
+第 1～15 批已合并至 [PR #16](https://github.com/s65839992-svg/jswb3/pull/16)（d5815e9）。第 16 批在 `codex/jswb3-batch-16` 进行，见[发布前验收](docs/batch-16-staging.md)。仅限 staging，草稿 PR 暂不合并。
 
-本批需求基线为 [PRD v0.25](https://docs.google.com/document/d/15-gQIHCSqkZoiw6ghtbwNWijasV5fP63/edit)。开发或部署前，请在 [Google Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认并读取最新版本。
+本批需求基线为 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit)。开发或部署前，请在 [Google Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认并读取最新版本。
 
 | 版本 | 使用变化 | 原型示例 |
 | --- | --- | --- |
+| v0.26 | 新发布标题最多 80 字，购买 APP 按小时，购买账户预算为整数，求购协商价最多两位小数。分配付款金额时排除已观察的同链、代币和地址入账金额。 | [Web 报价](prototype/web-quote.png) · [H5 购买 APP](prototype/h5-publish-demand-app.png) |
 | v0.21 | 我的订单用绿色和灰色区分选中与未选中项。上架地区默认显示 8 个，展开后仍为每行 4 个。提现记录突出净到账金额，担保最低金额提示移到本金输入框下方。 | [订单](prototype/web-orders.png) |
 | v0.22 | 担保邀请和挂单交易分别按每页 10 条分页，翻页保留筛选条件。担保交易、个人中心和订单列表统一邀请卡片。商品与需求详情共用客服布局。 | [担保邀请](prototype/h5-invitations.png) |
 | v0.23 | 官方客服使用浅绿底、双列布局，提供复制和联系操作。可直达的渠道生成链接，其余显示联系指引。统一前后台下拉箭头内边距和按钮间距，修复个人余额对比度与后台余额卡片边框。 | [资金中心](prototype/h5-wallet.png) |

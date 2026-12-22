@@ -1,5 +1,8 @@
 # JSwb3 项目进度
 
+> 第 1～15 批已合并至 d5815e9。第 16 批依据 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit) 完成付款金额隔离、四项差异和增量迁移 0016，ab7d0a9 仅部署 staging。[验收结果及发布阻断项](batch-16-staging.md)优先于下方历史记录。
+
+
 > PRD v0.23 已同步平台客服两列布局、联系入口、下拉框与资金卡片，见[第 15 批预发记录](batch-15-staging.md)。
 
 > PRD v0.22 已同步客服、邀请卡片及两类订单分页，详见[第 15 批验收记录](batch-15-staging.md)。
@@ -60,7 +63,7 @@
 
 1. Node 24 环境在仓库根目录执行 npm ci、npm run build、npm run migrate:local、npm test。再次构建比对产物，再跑迁移确认无待应用项。变更数据库时核对旧数据兼容性。
 2. 查阅 [staging.yml](../.github/workflows/staging.yml) 的实际条件。push 和 PR 会构建测试。已合并的 main 可手动运行 JSwb3 staging，使用 GitHub staging 环境凭证。保留接管开关默认关闭。合并本身不自动发布应用。
-3. 本分支预发特例仅列出 codex/jswb3-batch-13。新批次如需合并前预发，先同步审查 deploy、脚本分支和 verify 条件。仅对明确允许的分支使用手动调度或提交标记 `[deploy staging]`。仅检查标记 `[verify staging]` 不发布。不要扩大到任意分支。
+3. 本分支预发特例仅列出 codex/jswb3-batch-16。新批次如需合并前预发，先同步审查 deploy、脚本分支和 verify 条件。仅对明确允许的分支使用手动调度或提交标记 `[deploy staging]`。仅检查标记 `[verify staging]` 不发布。不要扩大到任意分支。
 4. 工作流两次执行预发迁移，再部署 jswb3-staging。分支路径使用 [部署脚本](../scripts/deploy-staging.mjs) 核对版本并继承绑定。检查 [前台](https://jswb3-staging.bitmorgan.workers.dev/)、[后台](https://jswb3-staging.bitmorgan.workers.dev/admin/)、[健康接口](https://jswb3-staging.bitmorgan.workers.dev/api/health) 的 staging、ok 及各模块版本，第 12 批另验 adminSchemaVersion 11。检查登录跳转及未授权访问。
 5. [第 10 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/50016750564) 通过，未增加迁移。[第 9 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/50009153733) 仍使用 windowSchemaVersion 8。[第 8 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/49959016921) 已通过。[合并后构建](https://github.com/s65839992-svg/jswb3/actions/runs/49977517346) 的应用部署跳过。GitHub Pages 有独立发布流程。用户已人工完成隐私域名绑定，本批未复测。
 
