@@ -150,7 +150,7 @@ export async function requirePublisher(context) {
 }
 
 function configured(env) {
-  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI);
+  return Boolean(env.GOOGLE_OAUTH_ENABLED === "true" && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI);
 }
 
 export async function beginGoogle(context) {

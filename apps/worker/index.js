@@ -160,7 +160,7 @@ async function page(context, pathname) {
       return render(context,{...adminPage(manager,key),heading:modules[key].slice(1)});
   }
   if (pathname === "/login") {
-    const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
+    const google = env.GOOGLE_OAUTH_ENABLED === "true" && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
     return render(context, loginPage(destination(url.searchParams.get("next")), google, socialOptions(context)));
   }
@@ -265,7 +265,7 @@ export default {
       if (pathname === "/assets/account.js") return new Response(client, {
         headers: { "Content-Type": "text/javascript; charset=UTF-8", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" },
       });
-      const social = /^\/auth\/(apple|github|wechat|qq|telegram|x)\/(start|callback)$/.exec(pathname);
+      const social = /^\/auth\/(apple|github|telegram|x)\/(start|callback)$/.exec(pathname);
       if (social) return await socialLogin(context, social[1], social[2]);
       if (pathname === "/auth/google/start") return await beginGoogle(context);
       if (pathname === "/auth/google/callback") return await finishGoogle(context);

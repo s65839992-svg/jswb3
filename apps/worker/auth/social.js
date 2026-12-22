@@ -8,10 +8,6 @@ const providers = {
     keys: createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys")) },
   github: { name: "GitHub", authorize: "https://github.com/login/oauth/authorize",
     token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user", pkce: true },
-  wechat: { name: "微信", authorize: "https://open.weixin.qq.com/connect/qrconnect",
-    token: "https://api.weixin.qq.com/sns/oauth2/access_token", scope: "snsapi_login" },
-  qq: { name: "QQ", authorize: "https://graph.qq.com/oauth2.0/authorize",
-    token: "https://graph.qq.com/oauth2.0/token", scope: "get_user_info" },
   telegram: { name: "Telegram", authorize: "https://oauth.telegram.org/auth",
     token: "https://oauth.telegram.org/token", scope: "openid", pkce: true, basic: true,
     issuer: "https://oauth.telegram.org", keys: createRemoteJWKSet(new URL("https://oauth.telegram.org/.well-known/jwks.json")) },
@@ -42,18 +38,11 @@ async function readJSON(url, options = {}) {
 
 async function subjectFor(provider, cfg, code, verifier) {
   const { id, secret, token, uri } = cfg;
-  if (provider === "wechat") {
-    const data = await readJSON(token + "?" + new URLSearchParams({
-      appid: id, secret, code, grant_type: "authorization_code",
-    }));
-    return data.access_token && data.openid;
-  }
   const body = new URLSearchParams({ client_id: id, redirect_uri: uri, grant_type: "authorization_code", code });
   const headers = { Accept: "application/json", "User-Agent": "JSwb3" };
   if (cfg.basic) headers.Authorization = "Basic " + btoa(id + ":" + secret);
   else body.set("client_secret", secret);
   if (cfg.pkce) body.set("code_verifier", verifier);
-  if (provider === "qq") body.set("fmt", "json");
   const data = await readJSON(token, { headers, method: "POST", body });
   if (cfg.issuer) {
     const { payload } = await jwtVerify(data.id_token, cfg.keys, {
@@ -64,11 +53,6 @@ async function subjectFor(provider, cfg, code, verifier) {
     return payload.sub;
   }
   if (!data.access_token) return null;
-  if (provider === "qq") {
-    const profile = await readJSON("https://graph.qq.com/oauth2.0/me?" +
-      new URLSearchParams({ access_token: data.access_token, fmt: "json" }));
-    return String(profile.client_id) === id ? profile.openid : null;
-  }
   headers.Authorization = "Bearer " + data.access_token;
   const profile = await readJSON(cfg.profile, { headers });
   if (provider === "x") return profile.data?.id;
@@ -87,7 +71,7 @@ export async function socialLogin(context, provider, action) {
     await limit(context, "social-start", request.headers.get("CF-Connecting-IP") ?? "local", 30, 600);
     const state = randomToken(24).replaceAll("-", "A").replaceAll("_", "B"), browser = randomToken(), verifier = randomToken();
     const params = new URLSearchParams({ redirect_uri: uri, response_type: "code", state });
-    params.set(provider === "wechat" ? "appid" : "client_id", id);
+    params.set("client_id", id);
     if (cfg.scope) params.set("scope", cfg.scope);
     if (provider === "apple") {
       params.set("response_mode", "query");
@@ -102,7 +86,7 @@ export async function socialLogin(context, provider, action) {
       db.prepare("INSERT INTO oauth_states VALUES (?, ?, ?, ?)").bind(await stateKey(state, browser),
         verifier, destination(url.searchParams.get("next")), now() + 600),
     ]);
-    return redirect(cfg.authorize + "?" + params + (provider === "wechat" ? "#wechat_redirect" : ""),
+    return redirect(cfg.authorize + "?" + params,
       { "Set-Cookie": cookie(url, key, browser, 600, callback) });
   }
   const state = url.searchParams.get("state"), browser = cookieValue(request, key);

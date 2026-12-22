@@ -5,12 +5,12 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { digest, randomToken } from "../apps/worker/auth/crypto.js";
 
-test("Six social providers use separate identities and one-use browser-bound callbacks", async t => {
+test("Four social providers use separate identities and one-use browser-bound callbacks", async t => {
   const origin = "https://staging.example", bindings = {};
-  const names = ["apple", "github", "wechat", "qq", "telegram", "x"];
+  const names = ["apple", "github", "telegram", "x"];
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const keys = [{ ...await exportJWK(publicKey), kid: "test" }];
-  for (const name of names) {
+  for (const name of [...names, "wechat", "qq", "google"]) {
     const prefix = name.toUpperCase();
     bindings[prefix + "_CLIENT_ID"] = name;
     bindings[prefix + "_CLIENT_SECRET"] = randomToken();
@@ -23,11 +23,6 @@ test("Six social providers use separate identities and one-use browser-bound cal
     outboundService: async request => {
       const url = new URL(request.url);
       if (url.pathname.endsWith("/keys") || url.pathname.endsWith("/jwks.json")) return Response.json({ keys });
-      if (url.hostname === "api.weixin.qq.com") {
-        assert.equal(url.searchParams.get("appid"), "wechat");
-        return Response.json({ access_token: randomToken(), openid: "123" });
-      }
-      if (url.pathname === "/oauth2.0/me") return Response.json({ client_id: "qq", openid: "123" });
       if (url.pathname === "/user") return Response.json({ id: 123 });
       if (url.pathname === "/2/users/me") return Response.json({ data: { id: "123" } });
       const form = new URLSearchParams(await request.text()), id = form.get("client_id");
@@ -54,7 +49,13 @@ test("Six social providers use separate identities and one-use browser-bound cal
   }
   const get = (path, cookie = "") => runtime.dispatchFetch(origin + path, { headers: { Cookie: cookie }, redirect: "manual" });
   const login = await (await get("/login")).text();
-  assert.doesNotMatch(login, /auth\/google\/start/);
+  assert.doesNotMatch(login, /auth\/(google|qq|wechat)\/start|>QQ<|>微信<|>WeChat</);
+  assert.match(login, /disabled>Google<small>.*暂不可用/);
+  assert.match(await (await get("/login?lang=en")).text(), /disabled>Google<small>.*Unavailable/);
+  for (const action of ["start", "callback"]) {
+    for (const removed of ["qq", "wechat"]) assert.equal((await get("/auth/" + removed + "/" + action)).status, 404);
+    assert.equal((await get("/auth/google/" + action)).status, 503);
+  }
   for (const name of names) {
     assert.ok(login.includes("/auth/" + name + "/start"));
     async function run(expected) {
@@ -84,6 +85,6 @@ test("Six social providers use separate identities and one-use browser-bound cal
     await db.prepare("UPDATE users SET frozen=1 WHERE registration_method=?").bind(name).run();
     await run(403);
   }
-  assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, 6);
-  assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, 6);
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, names.length);
+  assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, names.length);
 });

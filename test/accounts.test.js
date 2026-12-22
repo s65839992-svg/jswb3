@@ -21,6 +21,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     AUTH_CODE_KEY: randomToken(),
     AUTH_EMAIL_FROM: "staging@example.test",
     RESEND_API_KEY: randomToken(),
+    GOOGLE_OAUTH_ENABLED: "true", // Only in this isolated mock.
     GOOGLE_CLIENT_ID: randomToken(),
     GOOGLE_CLIENT_SECRET: randomToken(),
     GOOGLE_REDIRECT_URI: origin + "/auth/google/callback",

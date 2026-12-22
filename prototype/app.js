@@ -47,7 +47,8 @@ let demoActorId='';
 let loginReturn='/my';
 let profileReturn='';
 const emailCodes=new Set();
-const oauthProviders=['Google','Apple ID','X','Telegram','QQ'];
+const accountProviders=['Google','Apple ID','X','Telegram','QQ'];
+const oauthProviders=['GitHub','Telegram','X'];
 try { demoActorId=sessionStorage.getItem('jswb3-demo-actor')||demoActorId; } catch {}
 const demoActor=()=>state.users.find(x=>x.id===demoActorId&&x.status==='正常');
 function signIn(account){
@@ -252,7 +253,7 @@ function myHub(){
 }
 function profile(){
  const account=demoActor();
- return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}${panel('绑定账户标识',form('profile-handle',select('账号标识类型','provider',oauthProviders)+field('账号标识','handle','required maxlength="80"'),'保存账号标识')+(account.handle?`<p>${safe(account.handle)}</p>`:''))}</div>`;
+ return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}${panel('绑定账户标识',form('profile-handle',select('账号标识类型','provider',accountProviders)+field('账号标识','handle','required maxlength="80"'),'保存账号标识')+(account.handle?`<p>${safe(account.handle)}</p>`:''))}</div>`;
 }
 const publicationStatus=item=>item.cancelledAt?'已取消':statusById(item)?'已锁定':item.hidden?'已下架':'可交易';
 function listingResults(query='',status='全部状态'){
@@ -293,7 +294,7 @@ function publish(kind){
 const codeInput=()=>field('邮箱验证码','code','inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="演示验证码 123456"');
 function authPage(){
  const inputs=field('邮箱','email','required','email')+`<div class="actions full" role="group" aria-label="邮箱验证">${btn('邮箱验证码','login-mode|code','primary')}${btn('密码','login-mode|password')}</div><div class="stack full" data-credential="code">${codeInput()}<div>${btn('获取演示验证码','otp')}</div></div><div class="full" data-credential="password" hidden>${field('密码','password','disabled autocomplete="current-password"','password')}</div>`;
- return `<div class="center">${title('邮箱登录 / 注册','首次通过邮箱验证码或第三方授权后，自动注册并登录。')}${panel('',form('login',inputs,'继续')+`<div class="divider"><div class="actions">${oauthProviders.map(x=>btn(x,'oauth|'+x)).join('')}</div><small>第三方授权为演示操作。</small></div>`)}</div>`;
+ return `<div class="center">${title('邮箱登录 / 注册','首次通过邮箱验证码或第三方授权后，自动注册并登录。')}${panel('',form('login',inputs,'继续')+`<div class="divider"><div class="actions"><button disabled>Apple ID · 暂不可用</button>${oauthProviders.map(x=>btn(x,'oauth|'+x)).join('')}<button disabled>Google · 暂不可用</button></div><small>第三方授权为演示操作。</small></div>`)}</div>`;
 }
 const invalidEscrowEmail='您输入的买家/商家邮箱不存在，请输入正确的邮箱。';
 function escrowPerson(email=''){

@@ -6,6 +6,7 @@ const password = ["密码", "Password"];
 const emailInput = () => input("email", email, "email", { autocomplete: "email" });
 
 export function loginPage(next, googleEnabled, providers = []) {
+  const options = [...providers, { key: "google", name: "Google", enabled: !!googleEnabled }];
   const returnTo = hidden("destination", next);
   const codeRequest = form("/api/email/code", emailInput() + hidden("purpose", "login") +
     submit("发送验证码", "Send verification code"), 'data-copy-email="login-email"');
@@ -20,13 +21,10 @@ export function loginPage(next, googleEnabled, providers = []) {
         hidden("method", "password") + returnTo + submit("登录", "Sign in"))}</section></div>
       <section><h2>${words("快捷登录", "Social sign-in")}</h2>
       <p>${words("首次授权将创建账号，发布前需验证邮箱。", "First sign-in creates an account. Verify your email before publishing.")}</p>
-      <div class="social-options">${providers.map(({ key, name, enabled }) => {
-        const label = key === "wechat" ? words("微信", "WeChat") : name;
-        return enabled ? `<a class="btn" href="/auth/${key}/start?next=${encodeURIComponent(next)}">${label}</a>`
-          : `<button disabled>${label}<small>${words("暂不可用", "Unavailable")}</small></button>`;
-      }).join("")}</div>
-      ${googleEnabled ? '<a href="/auth/google/start?next=' + encodeURIComponent(next) + '">' + words("使用 Google 登录", "Sign in with Google") + "</a>"
-        : ""}</section>`,
+      <div class="social-options">${options.map(({ key, name, enabled }) => enabled
+        ? `<a class="btn" href="/auth/${key}/start?next=${encodeURIComponent(next)}">${name}</a>`
+        : `<button type="button" disabled>${name}<small>${words("暂不可用", "Unavailable")}</small></button>`
+      ).join("")}</div></section>`,
   };
 }
 
