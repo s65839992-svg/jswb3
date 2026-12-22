@@ -12,24 +12,24 @@ export function matchListing(db, listingId, matcherId, now, contact,revision) {
   `).bind(matcherId, now, quoteWindow, listingId, contact,revision).first();
 }
 
-export function submitQuote(db, matchId, buyerId, price, now) {
+export function submitQuote(db, matchId, buyerId, cents, now) {
   return db.prepare(`
     UPDATE listing_matches
-    SET quote_usdt = ?1, quote_revision = quote_revision + 1
+    SET quote_usdt = NULL, quote_cents = ?1, quote_revision = quote_revision + 1
     WHERE id = ?2 AND quote_deadline > ?3 AND confirmed_at IS NULL AND expired_at IS NULL AND cancelled_at IS NULL
       AND listing_id IN (SELECT id FROM listings WHERE owner_id = ?4)
       AND EXISTS (SELECT 1 FROM users WHERE id = ?4 AND frozen = 0)
-    RETURNING quote_usdt, quote_revision, quote_deadline
-  `).bind(price, matchId, now, buyerId).first();
+    RETURNING quote_cents, quote_revision, quote_deadline
+  `).bind(cents, matchId, now, buyerId).first();
 }
 
 export function confirmQuote(db, matchId, sellerId, revision, now) {
   return db.prepare(`
     UPDATE listing_matches SET confirmed_at = ?1
-    WHERE id = ?2 AND matcher_id = ?3 AND quote_revision = ?4 AND quote_usdt IS NOT NULL
+    WHERE id = ?2 AND matcher_id = ?3 AND quote_revision = ?4 AND coalesce(quote_cents,quote_usdt) IS NOT NULL
       AND quote_deadline > ?1 AND confirmed_at IS NULL AND expired_at IS NULL AND cancelled_at IS NULL
       AND EXISTS (SELECT 1 FROM users WHERE id = ?3 AND frozen = 0)
-    RETURNING id, quote_usdt, confirmed_at
+    RETURNING id, confirmed_at
   `).bind(now, matchId, sellerId, revision).first();
 }
 

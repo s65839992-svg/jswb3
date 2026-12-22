@@ -71,7 +71,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -252,9 +252,12 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     { kind: "sell-app", ...app, price: "100" },
     { kind: "service", mode: "white", regions: ["CN","US","GB","JP","DE","FR","AU","KR"], custom: [], tracking: "none", days: "2", price: "23.50" },
     { kind: "sell-account", platform:"other", account: "new", hours: "4", price: "80" },
-    { kind: "buy-app", ...app, regions:["CN","US","GB","JP","DE","FR","AU","KR","CA"], min: "10", max: "12" },
-    { kind: "buy-account", platform:"other", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
+    { kind: "buy-app", ...app, hours:"48", regions:["CN","US","GB","JP","DE","FR","AU","KR","CA"], min: "10", max: "12" },
+    { kind: "buy-account", platform:"other", account: "old", registration: "business", hours: "6", min: "5", max: "9" },
   ];
+  for(const invalid of [{...cases[3],hours:undefined},{...cases[4],min:"5.25"},{...cases[4],max:"9.50"},{...cases[0],title:"字".repeat(81)}]) {
+    await user("/api/listings",{body:{...common,...invalid,submission:randomToken(16)},status:400});
+  }
   const first = { ...common, ...cases[0], note: "Details <demo>", submission: randomToken(16) };
   await browser()("/api/listings", { body: first, status: 401 });
   await user("/api/listings", { body: { ...first, regions: [] }, status: 400 });
@@ -369,7 +372,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await (await owner("/api/admin/listings?q=U00145&status=cancelled")).json()).records.length,5);
 
   const demand = { ...common, ...cases[3], title: "Matching acceptance", note:"Order <snapshot>", submission: randomToken(16) };
-  const otherDemand = { ...demand, title: "Expiring demand", submission: randomToken(16) };
+  const otherDemand = { ...demand, title: "Expiring demand".padEnd(80,"需"), submission: randomToken(16) };
   await user("/api/listings", { body: demand, status: 201 });
   await user("/api/listings", { body: otherDemand, status: 201 });
   const { id: demandId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(demand.title).first();
@@ -391,15 +394,16 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/listings/cancel", { body: { id: String(demandId) }, status: 409 });
   await oauth("/api/matches/quote", { body: { id: 1, price: 21 }, status: 409 });
   await user("/api/matches/quote", { body: { id: 1, price: 21 } });
-  await user("/api/matches/quote", { body: { id: 1, price: 22 } });
-  assert.match(await (await user("/my/orders?role=buyer&status=confirm&q=1")).text(),/22 USDT/);
-  assert.doesNotMatch(await (await user("/my/orders?role=seller&status=confirm")).text(),/22 USDT/);
+  for(const price of ["0","1.001","1e2","1000000000",["1"]]) await user("/api/matches/quote",{body:{id:1,price},status:400});
+  await user("/api/matches/quote", { body: { id: 1, price: "22.37" } });
+  assert.match(await (await user("/my/orders?role=buyer&status=confirm&q=1")).text(),/22\.37 USDT/);
+  assert.doesNotMatch(await (await user("/my/orders?role=seller&status=confirm")).text(),/22\.37 USDT/);
   assert.match(await (await oauth("/my/orders?match=1&lang=en")).text(),/Trade overview/);
   await user("/my/orders?match=99999",{status:404});
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 1 }, status: 409 });
   await user("/api/matches/confirm", { body: { id: 1, revision: 2 }, status: 409 });
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 2 } });
-  assert.match(await (await oauth("/my/orders")).text(), /22 USDT/);
+  assert.match(await (await oauth("/my/orders")).text(), /22\.37 USDT/);
   assert.match(await (await user("/my/orders?tab=matches")).text(),/去付款/);
   assert.doesNotMatch(await (await oauth("/my/orders?tab=matches")).text(),/去付款/);
   await oauth("/api/matches/cancel", { body: { id: 1 }, status: 409 });
@@ -429,8 +433,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(buyerOrder,/more-regions/);
   assert.match(buyerOrder,/Order &lt;snapshot&gt;/);
   assert.doesNotMatch(await (await oauth("/orders/"+demandOrder.id)).text(),/@testPartner/);
-  assert.equal(demandOrder.principal,22000000);
-  assert.equal(demandOrder.fee,2200000);
+  assert.equal(demandOrder.principal,22370000);
+  assert.equal(demandOrder.fee,2237000);
   await anonymous("/orders/"+demandOrder.id,{status:303});
   await viewer("/admin/payments",{status:403});
   await owner("/admin/payments");
@@ -754,15 +758,16 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const newest=await db.prepare("SELECT max(id) id FROM listings").first();
   await oauth("/api/matches/start",{body:{contactType:"Telegram",contact:"test contact", id:newest.id}});
   const m=await db.prepare("SELECT max(id) id FROM listing_matches").first();
-  await user("/api/matches/quote",{body:{id:m.id,price:22}});
+  await user("/api/matches/quote",{body:{id:m.id,price:"22.01"}});
   await oauth("/api/matches/confirm",{body:{id:m.id,revision:1}});
   const bought=await db.prepare("SELECT id,seller FROM orders WHERE match_id=?").bind(m.id).first();
   await user("/api/orders/reserve",{body:{id:String(bought.id),network:chain.network}});
   await db.prepare("UPDATE orders SET state='paid',paid_at=unixepoch() WHERE id=?").bind(bought.id).run();
+  assert.equal(await db.prepare("SELECT due-paid_at AS span FROM fulfillment WHERE id=?").bind(bought.id).first("span"),48*3600);
   await oauth(delivered,{body:delivery(bought.id)});
   await user(confirm,{body:{id:String(bought.id)}});
   const income=await settlement(bought.id);
-  assert.equal(income.credit,22000000);
+  assert.equal(income.credit,22010000);
   assert.equal(income.beneficiary,bought.seller);
   assert.equal(income.credit+income.revenue,(await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(bought.id).first()).payable_amount);
   await user("/my/orders");
@@ -1282,6 +1287,61 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(final.credit+final.revenue,discounted.payable_amount);
     assert.deepEqual(await settlement(sale.id),saleCredit);
     assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3);
+    // Run both order paths under every independent discount policy.
+    let revision=3;
+    for(const [market,escrow,bps] of [[0,0,0],[0,1,1],[1,0,825],[1,1,10000]]) {
+      const rate=String(bps/100);
+      const settings={...defaults,revision:String(revision),market_rate:rate,escrow_rate:rate,
+        market_discount:String(market),escrow_discount:String(escrow),escrow_fee:"0"};
+      await owner(endpoint,{body:settings});
+      await user("/api/orders/invite",{body:{...inv,revision:String(revision),amount:"23.50",submission:randomToken(16)},status:409});
+      const version=String(++revision);
+      const listing=await publishSale(version);
+      const offer={...inv,revision:version,amount:"23.50",submission:randomToken(16)};
+      await user("/api/orders/invite",{body:offer});
+      await user("/api/orders/invite",{body:offer});
+      const id=await db.prepare("SELECT id FROM invitations WHERE submission=?").bind(offer.submission).first("id");
+      await oauth("/api/orders/accept",{body:{id:String(id)}});
+      const orderId=await db.prepare("SELECT id FROM orders WHERE invitation_id=?").bind(id).first("id");
+      await user("/api/orders/reserve",{body:{id:String(orderId),network:chain.network}});
+      const standalone=await db.prepare("SELECT * FROM orders WHERE id=?").bind(orderId).first();
+      for(const [order,deduct,merchant,buyer] of [[listing,market,user,oauth],[standalone,escrow,oauth,user]]) {
+        assert.equal(order.principal,23500000);
+        assert.equal(order.fee,2350*bps);
+        assert.equal(order.discount_payer,deduct?"seller":"platform");
+        assert.equal(order.payable_amount,23500000-order.coupon_discount);
+        // Scanner is tested separately. Only seed payment in the isolated D1 fixture.
+        await db.prepare("UPDATE orders SET state='paid',paid_at=unixepoch() WHERE id=?").bind(order.id).run();
+        await merchant(delivered,{body:delivery(order.id)});
+        const releases=await Promise.all([1,2].map(()=>buyer(confirm,{body:{id:String(order.id)},status:[200,409]})));
+        assert.deepEqual(releases.map(r=>r.status).sort(),[200,409]);
+        const entry=await settlement(order.id);
+        assert.equal(entry.beneficiary,order.seller);
+        assert.equal(entry.credit,Math.max(0,23500000-2350*bps-deduct*order.coupon_discount));
+        assert.equal(entry.credit+entry.revenue-order.payable_amount,0);
+      }
+    }
+    // A final unmatched transfer predates this invitation. The only cent slot is occupied.
+    await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
+      VALUES(?,?,301,101,unixepoch()-3600,?,?,'10000000000000000','unassigned',18,10000)`)
+      .bind(chain.network,tx,chain.token,chain.address).run();
+    for(const confirmed of [true,false]) {
+      if(!confirmed) await db.prepare("UPDATE chain_events SET final_micros=NULL WHERE tx=? AND event_index=301").bind(tx).run();
+      const tiny={...inv,revision:String(revision),amount:"0.01",submission:randomToken(16)};
+      await user("/api/orders/invite",{body:tiny});
+      const tinyId=await db.prepare("SELECT id FROM invitations WHERE submission=?").bind(tiny.submission).first("id");
+      await oauth("/api/orders/accept",{body:{id:String(tinyId)}});
+      const target=await db.prepare("SELECT id FROM orders WHERE invitation_id=?").bind(tinyId).first("id");
+      await user("/api/orders/reserve",{body:{id:String(target),network:chain.network}});
+      const payable=await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(target).first("payable_amount");
+      assert.ok(payable>0 && payable<10000,"historical transfer must not become a new payment slot");
+      await owner(correction,{body:{...body12,index:"301",target},status:409});
+    }
+    const edits=await Promise.all(["0.000001","0"].map(withdraw_fee=>owner(endpoint,{
+      body:{...defaults,revision:String(revision),withdraw_fee},status:[200,409]})));
+    assert.deepEqual(edits.map(r=>r.status).sort(),[200,409]);
+    assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),8);
+    assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results,[]);
   }
   await user("/api/listings",{body:{...common,...cases[1],title:"Paging sample",price:"75",submission:randomToken(16)},status:201});
   const sample=await db.prepare("SELECT max(id) id FROM listings").first("id");
@@ -1326,7 +1386,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",parametersVersion:"15" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",quoteVersion:"16",parametersVersion:"15" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

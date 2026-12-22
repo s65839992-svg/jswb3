@@ -17,15 +17,19 @@ export async function changeMatch(context, body, action) {
     requireCondition(["Telegram","WhatsApp","Wechat","QQ"].includes(body.contactType),400,"match_type");
     await expireQuotes(db, time);
     result = await matchListing(db, id, user.id, time, body.contactType+" · "+contact,body.revision??"0");
-  } else if (action === "quote" || action === "confirm") {
-    const input = action === "quote" ? body.price : body.revision;
-    requireCondition((typeof input === "number" || typeof input === "string") && /^\d+$/.test(String(input)), 400, "invalid");
-    const value = Number(input);
-    requireCondition(Number.isSafeInteger(value) && value > 0, 400, "invalid");
-    if (action === "quote") requireCondition(value <= 999999999,400,"invalid");
-    result = action === "quote"
-      ? await submitQuote(db, id, user.id, value, time)
-      : await confirmQuote(db, id, user.id, value, time);
+  } else if (action === "quote") {
+    const price=body.price;
+    requireCondition((typeof price==="string" || typeof price==="number") &&
+      /^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$/.test(String(price)),400,"invalid");
+    const [whole,fraction=""]=String(price).split(".");
+    const cents=Number(whole+fraction.padEnd(2,"0"));
+    requireCondition(cents>0,400,"invalid");
+    result=await submitQuote(db,id,user.id,cents,time);
+  } else if (action === "confirm") {
+    const revision=body.revision;
+    requireCondition((typeof revision==="number" || typeof revision==="string") &&
+      /^[1-9]\d*$/.test(String(revision)) && Number.isSafeInteger(Number(revision)),400,"invalid");
+    result=await confirmQuote(db,id,user.id,Number(revision),time);
   } else {
     result = await cancelMatch(db, id, user.id, time);
   }
