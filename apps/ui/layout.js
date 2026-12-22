@@ -1,4 +1,4 @@
-import { adminStyles } from "./workspace-styles.js";
+import { adminStyles, tradeStyles } from "./workspace-styles.js";
 import { shell } from "./shell.js";
 import { styles } from "./styles.js";
 import { escape, words } from "./markup.js";
@@ -74,8 +74,9 @@ section,article,.metric{padding:18px;border:1px solid #dae4dc;background:white;b
 @media(max-width:500px){section,article{padding:10px}dl{grid-template-columns:1fr}.metrics{gap:4px}.metric{margin:0;padding:10px;display:flex;align-items:center;justify-content:space-between}.metric b{font-size:1.3rem}}
 ${adminStyles}
 ` : styles}
+${tradeStyles}
 </style>
-<script src="/assets/account.js?v=20" defer></script>
+<script src="/assets/account.js?v=25" defer></script>
 </head>
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
 ${admin ? `${translate(sidebar||"")}<header>${translate(toolbar||nav)}<a href="/">${translate(words("返回前台","Back to site"))}</a>

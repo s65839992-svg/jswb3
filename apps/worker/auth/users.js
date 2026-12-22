@@ -1,10 +1,11 @@
+import { codeMail } from "../../mail/template.js";
 import { digest, hashPassword, numericCode, randomToken, sign, validPassword, verifyPassword } from "./crypto.js";
 import {
   clean, cookie, cookieValue, destination, emailAddress, json, limit, now,
   redirect, requireCondition, sessionCookie, sessionId, uid,
 } from "./http.js";
 
-const publicFields = "id, email, username, account_label, registration_method, created_at, frozen";
+const publicFields = "id, email, username, registration_method, created_at, frozen";
 
 export function userView(row) {
   return { ...row, uid: uid(row.id) };
@@ -52,9 +53,7 @@ export async function sendCode(context, body) {
       headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json", "Idempotency-Key": value },
       signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
-        from: env.AUTH_EMAIL_FROM, to: [email],
-        subject: english ? "JSwb3 verification code" : "JSwb3 邮箱验证码",
-        text: english ? `Your code is ${code}. It expires in 10 minutes.` : `验证码为 ${code}，10 分钟内有效。`,
+        ...codeMail(env.AUTH_EMAIL_FROM,code,body.purpose,english), to: [email],
       }),
     })).ok;
   } catch {
@@ -111,10 +110,9 @@ export async function userLogin(context, body) {
 export async function saveProfile(context, body) {
   const user = await requireUser(context);
   const username = clean(body.username, 60);
-  const label = clean(body.accountLabel, 120);
   requireCondition(username, 400, "invalid");
-  await context.db.prepare("UPDATE users SET username = ?, account_label = ? WHERE id = ? AND frozen = 0")
-    .bind(username, label, user.id).run();
+  await context.db.prepare("UPDATE users SET username = ? WHERE id = ? AND frozen = 0")
+    .bind(username, user.id).run();
   return json({ ok: true });
 }
 
@@ -151,7 +149,7 @@ export async function requirePublisher(context) {
 }
 
 function configured(env) {
-  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI);
+  return Boolean(env.GOOGLE_OAUTH_ENABLED === "true" && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI);
 }
 
 export async function beginGoogle(context) {

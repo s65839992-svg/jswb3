@@ -21,7 +21,8 @@ const reasons={
 const item=(zh,en,value)=>'<p class="money-line">'+words(zh,en)+"<b>"+escape(value)+"</b></p>";
 const amount=n=>money(n)+" USDT";
 const page=(title,content,admin=false)=>({title,heading:title,content,admin});
-const identity=(id,name,email)=>[uid(id),name,email].join(" · ");
+const identity=(zh,en,id,name,email)=>
+  item(zh+" UID",en+" UID",uid(id))+item(zh+"用户名",en+" username",name||"—")+item(zh+"邮箱",en+" email",email||"—");
 function summary(r,admin){
   return '<section class="balances">'+(admin?'<a href="?view=holders">':"")+item("可提现余额（仅测试记账）","Available (test only)",amount(r.available))+(admin?"</a>":"")+
     item("预留中","Reserved",amount(r.reserved))+item("累计提现（含手续费）","Settled including fees",amount(r.withdrawn))+
@@ -68,9 +69,9 @@ async function history(context,admin,user) {
     const address=a=>displayAddress(r.network,a);
     html+='<article class="payout-record"><h2>'+(admin?'<a href="?id='+r.id+'">#'+r.id+'</a>':"#"+r.id)+' <span class="state-tag" data-tone="'+(r.status==="paid"?"confirmed":r.status==="released"?"closed":"review")+'">'+words(...states[r.status])+"</span></h2>"+
       item("申请时间","Requested",stamp(r.created))+
-      (admin?item("申请人","Applicant",identity(r.applicant,r.username,r.email))+
+      (admin?identity("申请人","Applicant",r.applicant,r.username,r.email)+
         "<p>"+words("独立提现，关联买家与商家不适用","Standalone withdrawal. Linked buyer and seller not applicable.")+"</p>":"")+
-      "<p>"+words(...networks[r.network])+"</p>"+
+      "<p>"+words("提现网络","Network")+" · "+words(...networks[r.network])+"</p>"+
       '<div class="payout-amount">'+item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.status==="released"?0:r.fee))+
       (r.status==="released" ? item("已释放","Released",amount(r.amount)) :
         r.status==="paid" ? item("链上确认到账","Confirmed payout",amount(r.amount-r.fee)) :
@@ -87,9 +88,9 @@ async function history(context,admin,user) {
     const events=await db.prepare("SELECT *,count(*) OVER() total FROM withdrawal_events WHERE withdrawal=? ORDER BY occurred DESC,id DESC LIMIT ? OFFSET ?")
       .bind(r.id,admin?10:-1,(historyPage-1)*10).all();
     html+=(expanded?"<details open>":"<details>")+"<summary>"+words("处理记录","History")+"</summary>"+events.results.map(e=>
-      "<p>"+stamp(e.occurred)+" · "+words(...states[e.status])+
-      (admin?" · "+(e.actor?escape(e.actor_name)+" "+uid(e.actor,"A"):e.actor_name==="系统"?words("系统","System"):escape(e.actor_name))+
-        " · "+escape(e.note)+" · "+escape(e.tx):"")+"</p>").join("")+(admin?pager(historyURL,historyPage,events.results[0]?.total||0,10):"")+"</details>";
+      "<p><time>"+stamp(e.occurred)+"</time>"+words(...states[e.status])+
+      (admin?" · "+words("操作人","Operator")+" "+(e.actor?escape(e.actor_name)+" "+uid(e.actor,"A"):e.actor_name==="系统"?words("系统","System"):escape(e.actor_name))+
+        (e.note?" · "+words("备注","Note")+" "+escape(e.note):"")+(e.tx?" · "+words("交易哈希","Transaction hash")+" "+escape(e.tx):""):"")+"</p>").join("")+(admin?pager(historyURL,historyPage,events.results[0]?.total||0,10):"")+"</details>";
     if(admin) html+=controls(r,admin);
     html+="</article>";
   }
@@ -114,9 +115,9 @@ async function credits({db,url},user) {
     where+" ORDER BY posted DESC,order_id DESC,beneficiary DESC LIMIT 20 OFFSET ?3").bind(...args,(n-1)*20).all();
   const names={confirmed:["买家确认放款","Buyer confirmation"],timeout:["到期放款","Auto release"],refund:["全额退款","Refund"],fixture:["预发测试额度","Test fixture"]};
   return (user?"":'<form method="get">'+hidden("view","credits")+input("q",["UID、用户名或邮箱","UID, name or email"],"text",{value:q,optional:true})+submit("查询","Search")+"</form>")+
-    (total?"":words("暂无入账","No credits"))+results.map(r=>"<article>"+words(...names[r.reason])+" · "+amount(r.credit)+" · "+stamp(r.posted)+
-      (user?(r.order_id?orderLink(r.order_id):""):item("入账人","Beneficiary",identity(r.beneficiary,r.username,r.email))+
-        (r.order_id?"#"+r.order_id+item("买家","Buyer",identity(r.buyer,r.bn,r.be))+item("商家","Seller",identity(r.seller,r.sn,r.se)):""))+"</article>").join("")+pager(url,n,total);
+    (total?"":words("暂无入账","No credits"))+results.map(r=>'<article><p>'+words("入账原因","Reason")+" · "+words(...names[r.reason])+"</p><p>"+words("入账金额","Credit")+" · "+amount(r.credit)+"</p><p>"+words("入账时间","Posted")+" · "+stamp(r.posted)+"</p>"+
+      (user?(r.order_id?orderLink(r.order_id):""):identity("入账人","Beneficiary",r.beneficiary,r.username,r.email)+
+        (r.order_id?item("订单编号","Order ID","#"+r.order_id)+identity("买家","Buyer",r.buyer,r.bn,r.be)+identity("商家","Seller",r.seller,r.sn,r.se):""))+"</article>").join("")+pager(url,n,total);
 }
 
 async function holders({db,url}){
@@ -126,8 +127,8 @@ async function holders({db,url}){
   const {results}=await db.prepare("SELECT f.id,u.username,u.email,f.available"+from+
     " ORDER BY f.available DESC,f.id LIMIT 20 OFFSET ?").bind((n-1)*20).all();
   return "<h2>"+words("可提现余额持有人","Available balance holders")+" · "+total+"</h2>"+
-    results.map(r=>'<article class="between"><strong>'+escape(identity(r.id,r.username,r.email))+
-      '</strong><b>'+amount(r.available)+'</b></article>').join("")+pager(url,n,total);
+    results.map(r=>'<article>'+identity("持有人","Holder",r.id,r.username,r.email)+
+      item("可用余额","Available",amount(r.available))+'</article>').join("")+pager(url,n,total);
 }
 
 async function activity({db,url},user){

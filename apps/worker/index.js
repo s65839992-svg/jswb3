@@ -1,3 +1,4 @@
+import { socialLogin, socialOptions } from "./auth/social.js";
 import { security, reprice } from "../admin/edits.js";
 import { parameters, parameterPage, saveParameters } from "../admin/parameters.js";
 import { correct, settings, save, review, configured } from "../admin/operations.js";
@@ -159,9 +160,9 @@ async function page(context, pathname) {
       return render(context,{...adminPage(manager,key),heading:modules[key].slice(1)});
   }
   if (pathname === "/login") {
-    const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
+    const google = env.GOOGLE_OAUTH_ENABLED === "true" && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET &&
       env.GOOGLE_REDIRECT_URI === url.origin + "/auth/google/callback";
-    return render(context, loginPage(destination(url.searchParams.get("next")), google));
+    return render(context, loginPage(destination(url.searchParams.get("next")), google, socialOptions(context)));
   }
   if (pathname === "/my/balance") {
     const user=await currentUser(context);
@@ -193,12 +194,21 @@ async function page(context, pathname) {
     }
     const before = url.searchParams.get("before");
     const filters = orderFilters(url.searchParams);
-    const { results } = await participantMatches(db, user.id, before === null ? null : listingId(before),filters);
     const inviteCursor = url.searchParams.get("invites");
-    const list = await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters);
-    const tab=url.searchParams.get("tab");
-    filters.invites=tab==="invites"||(!tab&&(!!inviteCursor||(!results.length&&!!list)));
-    filters.offset=Number(before)||0;
+    const tab = url.searchParams.get("tab");
+    filters.invites = tab === "invites" || (!tab && !!inviteCursor);
+    filters.offset = before ? listingId(before) : 0;
+    let results = [];
+    if (!filters.invites) {
+      results = (await participantMatches(db,user.id,filters.offset,filters)).results;
+      if (!results.length && filters.offset) {
+        filters.offset = 0;
+        results = (await participantMatches(db,user.id,0,filters)).results;
+      }
+    }
+    const list = filters.invites || (!tab && !results.length)
+      ? await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters) : "";
+    if (list) filters.invites = true;
     return render(context, ordersPage(results, user, list, filters));
   }
   if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {
@@ -255,6 +265,8 @@ export default {
       if (pathname === "/assets/account.js") return new Response(client, {
         headers: { "Content-Type": "text/javascript; charset=UTF-8", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" },
       });
+      const social = /^\/auth\/(apple|github|telegram|x)\/(start|callback)$/.exec(pathname);
+      if (social) return await socialLogin(context, social[1], social[2]);
       if (pathname === "/auth/google/start") return await beginGoogle(context);
       if (pathname === "/auth/google/callback") return await finishGoogle(context);
       if (Object.hasOwn(get, pathname)) return await get[pathname](context);
@@ -265,6 +277,13 @@ export default {
           if (error.status === 401 && pathname.startsWith("/admin/")) return redirect("/admin/");
           const heading = error.status === 404 ? ["发布记录不可用","Listing unavailable"] : ["没有访问权限","Access denied"];
           return render(context, { title: heading, heading, content: `<p><a href="/">${words("返回首页","Return home")}</a></p>` }, error.status);
+        }
+        if (pathname.startsWith("/auth/") && !pathname.startsWith("/auth/google/")) {
+          const title = ["快捷登录", "Social sign-in"];
+          const message = error.status === 503
+            ? words("此方式暂不可用，请使用邮箱登录。", "This option is unavailable. Use email instead.")
+            : words("授权未完成，请返回登录页重试。", "Sign-in was not completed. Please try again.");
+          return render(context, { title, heading: title, content: `<p>${message}</p><a href="/login">${words("返回登录", "Return to sign-in")}</a>` }, error.status);
         }
         if (pathname.startsWith("/auth/google/")) {
           const message = error.message === "email_conflict"

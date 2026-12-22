@@ -7,6 +7,15 @@
 3. 开发、部署前到 [Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认最新版。核对版本、修改时间和内容校验值。相同文件可复用已核实全文，聚焦相关章节。遇到新版先查规则变化，并更新基线。无法核实时说明限制。
 4. 业务规则、权限、订单状态按最新版 PRD 和用户明确确认的例外执行。交互看 Pages，布局看 Figma，订单优先看补充画面。冲突记入差异清单，尤其不要自行转换交付单位或修改金额精度。
 
+## 第 15 批维护要点
+
+本批基线为 [PRD v0.25](https://docs.google.com/document/d/15-gQIHCSqkZoiw6ghtbwNWijasV5fP63/edit)。先看 [README](README.md) 的本批进展和待验收项。[预发记录](docs/batch-15-staging.md) 目前覆盖 v0.21～v0.23。继续本批时检查 `codex/jswb3-batch-15` 与[草稿 PR #16](https://github.com/s65839992-svg/jswb3/pull/16)，未经新授权不合并。
+
+- **账户与权限**　用户列表按 UID、用户名或邮箱搜索。保留系统 UID 和第三方绑定，历史 `account_label` 列停用。检查个人中心、后台编辑、搜索与 API，防止旧客户端重新写入或返回自填标识。用户名为空显示“未设置”，邮箱为空显示“未绑定”。分别验证只读、资料编辑和账号安全权限。
+- **快捷登录**　登录逻辑见 [认证目录](apps/worker/auth/)。维持 GitHub、Telegram 登录和发布前邮箱验证。X 暂不调用可能收费的接口。Apple ID、Google OAuth 继续挂起。QQ 和微信仅移除登录功能，保留客服渠道。Google Drive 文档授权与 Google 登录分开处理。
+- **页面与原型**　检查前后台中英文，覆盖 320、390、750 和 1440 像素宽度，关注长邮箱、哈希、空值和可见字段名。订单两类列表分别验证筛选、翻页和空结果。检查地区折叠与展开均为四列，客服两列及无法直达时的指引。改动交互时同步 [交互原型](prototype/app.js) 和 [Web／H5 图册](prototype/gallery.html)，截图使用演示数据。
+- **系统邮件**　共用 [模板](apps/mail/template.js) 和 [事件文案](apps/mail/messages.js)。核对 JSwb3 显示名、收件语言、事件链接以及 HTML 和纯文本内容。验证码不得出现在主题或预览摘要。分别记录模拟发送、服务商投递和真实收件结果。
+
 ## 工作边界
 
 - 正式功能在仓库根目录的 apps、migrations、test 和配套配置中开发。保持 prototype/ 独立，不覆盖原型。同步检查 Web、H5、中英文及不同角色。服务端负责权限、订单状态和金额校验。

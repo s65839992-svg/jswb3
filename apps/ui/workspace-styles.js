@@ -77,8 +77,21 @@ body:has(.rail){background:#f7f8f4;color:#172921;font:15px/1.55 Inter,"PingFang 
  .rail~main .record-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
-.trade-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;background:#edf3f1;border-radius:14px;margin-bottom:18px}
-.trade-tabs a{font-size:1.15rem;color:#516963;text-align:center;text-decoration:none;padding:12px 4px;border-radius:10px;font-weight:650}
+.rail~main .record-summary>p>small{display:block;color:#53685d;font-size:13px;margin-bottom:4px}
+ .rail~main .record-summary>p>b{font-weight:600}
+.rail~main .record-summary[data-kind=users]{grid-template-columns:minmax(0,1.6fr) minmax(0,1.5fr) repeat(3,minmax(0,1fr))}
+@media(max-width:1100px){
+ .rail~main .record-summary[data-kind=users]{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rail~main .record-summary[data-kind=users]>p:first-child{grid-column:1/-1}
+}
+@media(max-width:480px){
+ .rail~main .record-summary[data-kind=users]>p{padding:8px;margin:0}
+}
+`;
+
+export const tradeStyles = `
+.trade-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;background:#e7e9ea;border-radius:14px;margin-bottom:18px}
+.trade-tabs a{background:#e7e9ea;display:grid;place-items:center;min-width:0;font-size:17px;color:#515961;line-height:1.3;text-align:center;text-decoration:none;padding:12px 4px;border-radius:10px;font-weight:650}
 .trade-tabs a[aria-current=true]{background:#125947;color:white;box-shadow:0 3px 9px #123b292b;font-weight:750}
 .payout-record{border:1px solid #dfe9e5;border-radius:18px;padding:clamp(14px,3vw,26px);background:white;margin:16px 0}
 .payout-record h2{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:18px}
@@ -89,12 +102,31 @@ body:has(.rail){background:#f7f8f4;color:#172921;font:15px/1.55 Inter,"PingFang 
 @media(max-width:520px){.payout-record .money-line{grid-template-columns:1fr;gap:4px}}
 
 .order-regions .countries{margin:10px 0}
-.order-regions .country-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr));gap:8px}
+.order-regions .country-set{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .order-regions .country-set b{color:#186146;letter-spacing:.04em}
 .payout-record .payout-amount{background:#eff7f3;border-radius:14px;padding:14px 18px;margin:14px 0}
 .payout-record .payout-amount .money-line:last-child b{font-size:1.18rem;color:#135941}
 .payout-record .payout-amount .money-line:last-child{border:0}
-.payout-record details p{border-left:3px solid #aacdbe;padding:6px 12px}
+.payout-record details p{border-left:3px solid #aacdbe;padding:6px 12px;font-size:14px;line-height:1.6}
 .payout-record summary{cursor:pointer;font-weight:650}
-@media(max-width:520px){.trade-tabs a{font-size:17px}.order-regions .country-set{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.order-regions .region-heading,.order-regions .countries{grid-column:1/-1;text-align:left;min-width:0}
+.order-regions .country-set>span{overflow-wrap:anywhere;text-align:left}
+.payout-record details time{display:block;font-size:13px;color:#53635b;font-variant-numeric:tabular-nums}
+.escrow-floor{font-size:13px;line-height:1.45;color:#53635b;overflow-wrap:anywhere}
+@media(max-width:800px){
+ .order-regions .country-set{gap:4px}
+ .order-regions .country-set>span{flex-direction:column;align-items:center;gap:4px;padding:6px 2px;font-size:13px;text-align:center}
+}
+body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){
+ appearance:none;-webkit-appearance:none;padding-inline:14px 40px;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5 11 1.5' fill='none' stroke='%23364d41' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 14px center
+}
+@media(forced-colors:active){body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){appearance:auto;background-image:none;padding-inline:14px}}
+main form+form,.rail~main .entry form+form{margin-block-start:12px}
+main form>button+button{margin-inline-start:8px}
+.rail~main .balances>a{display:flex;margin:5px 0;border:1px solid #96b6a4;border-radius:8px;text-decoration:none;min-width:0}
+.rail~main .balances>a:hover{background:#eef6ef}
+.rail~main .balances>a p{margin:0;padding:8px 11px;min-width:0;overflow-wrap:anywhere}
+.rail~main .balances>a p>span{font-size:13px;color:#154d39;text-decoration:underline;text-underline-offset:3px}
 `;

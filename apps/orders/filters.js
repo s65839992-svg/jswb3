@@ -1,4 +1,4 @@
-import { input, submit } from "../ui/layout.js";
+import { input, submit, words, escape } from "../ui/layout.js";
 import { select } from "../listings/views.js";
 
 const statuses = {
@@ -41,4 +41,22 @@ export function orderWhere(invite) {
         WHEN o.state='paid' THEN 'delivery'
         WHEN o.state='cancelled' THEN 'closed' ELSE o.state END)
     AND (?5='' OR CAST(o.id AS TEXT)=?5 OR ${invite ? "CAST(i.id AS TEXT)=?5" : "CAST(m.id AS TEXT)=?5 OR instr(lower(l.title),lower(?5))>0"})`;
+}
+
+export const tradePageSize = 10;
+
+export function tradePager(route, tab, offset, total, query) {
+  const pages = Math.max(1, Math.ceil(total / tradePageSize));
+  const current = Math.floor(offset / tradePageSize) + 1;
+  const step = (page, zh, en) => {
+    const label = words(zh,en);
+    if (page < 1 || page > pages) return '<span aria-disabled="true">'+label+'</span>';
+    const params = new URLSearchParams(query);
+    if (route === "/my/orders") params.set("tab",tab);
+    if (page > 1) params.set(tab === "invites" ? "invites" : "before", (page-1)*tradePageSize);
+    return '<a href="'+escape(route+"?"+params.toString())+'">'+label+'</a>';
+  };
+  return '<nav class="trade-pager">'+step(current-1,"上一页","Previous")+
+    '<span>'+current+' / '+pages+'<small>'+words("共 "+total+" 条",total+" records")+'</small></span>'+
+    step(current+1,"下一页","Next")+'</nav>';
 }

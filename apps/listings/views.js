@@ -144,9 +144,9 @@ export function listingIndex(scope, list) {
     ${submit("查询","Search")}</form>`;
   const records = list.records.map(row => {
     const link = scope === "admin" && row.status !== "open" ? escape(row.title) : `<a href="/listings/${row.id}">${escape(row.title)}</a>`;
-    const owner = scope === "admin" ? `<p>${escape(row.ownerUid)} · ${escape(row.owner_name || "—")} · ${escape(row.owner_email)}</p>` : "";
-    return `<article><h2>${link}</h2><p>${escape(row.number)} · ${words(...kinds[row.kind])} · ${words(...statuses[row.status])}
-      · ${new Date(row.created_at*1000).toISOString().slice(0,16).replace("T"," ")} UTC</p>${owner}${scope==="admin"?'<details><summary>'+words("详情","Details")+'</summary><dl>'+listingFields(row.kind,JSON.parse(row.details))+'</dl></details>':""}${actions(scope,row)}</article>`;
+    const owner = scope === "admin" ? `<p>${words("发布者 UID","Publisher UID")} ${escape(row.ownerUid)} · ${words("用户名","Username")} ${escape(row.owner_name || "—")} · ${words("邮箱","Email")} ${escape(row.owner_email || "—")}</p>` : "";
+    return `<article><h2>${link}</h2><p>${words("发布编号","Listing ID")} ${escape(row.number)} · ${words("类型","Type")} ${words(...kinds[row.kind])} · ${words("状态","Status")} ${words(...statuses[row.status])}
+      · ${words("创建时间","Created")} ${new Date(row.created_at*1000).toISOString().slice(0,16).replace("T"," ")} UTC</p>${owner}${scope==="admin"?'<details><summary>'+words("详情","Details")+'</summary><dl>'+listingFields(row.kind,JSON.parse(row.details))+'</dl></details>':""}${actions(scope,row)}</article>`;
   }).join("");
   return page(scope,`${scope === "mine" ? '<p><a href="/publish">' + words("前往发布中心","Open publish center") + "</a></p>" : ""}
     ${filters}<section class="records">${records || "<p>" + words("暂无发布记录","No listings") + "</p>"}</section>${paging(scope,list)}`);
@@ -160,18 +160,31 @@ function contactRow(channel, contact) {
 }
 
 function supportRows(value) {
-  if(Array.isArray(value)) return value.map((group,i)=>"<h3>"+words("平台客服","Support")+" "+(i+1)+"</h3>"+
-    Object.entries(group).filter(([,v])=>v).map(([key,v])=>contactRow(key,v)).join("")).join("");
-  let contacts;
-  try {
-    contacts = JSON.parse(value ?? "[]");
-  } catch {
-    contacts = [];
+  const channels = choices("", "channel");
+  let index = 0;
+  function row(key, raw) {
+    if (!Object.hasOwn(channels,key) || typeof raw !== "string" || !raw.trim() || raw.length > 200) return "";
+    const account = raw.trim();
+    const link = contactLink(key,account) ||
+      (key==="wechat" && /^https:\/\/(?:work\.weixin\.qq\.com\/kf|weixin\.qq\.com\/r)\/[a-zA-Z0-9_-]+$/.test(account) ? account : null);
+    const id = "contact-help-"+(++index);
+    const label = words("联系","Contact");
+    const help = key==="wechat" ? words("请复制微信号，在微信中搜索添加。","Copy the ID and search for it in WeChat.") :
+      words("此账号无法直接跳转，请核对账号或使用其他客服渠道。","No direct link is available. Verify the account or use another support channel.");
+    const action = link ? `<a href="${escape(link)}" rel="noreferrer" target="_blank">${label}</a>` :
+      `<button type="button" popovertarget="${id}">${label}</button>
+       <span id="${id}" popover class="contact-help">${help}<button type="button" popovertarget="${id}" popovertargetaction="hide">${words("关闭","Close")}</button></span>`;
+    return `<div class="contact-line"><span>${words(...channels[key])}<b>${escape(account)}</b></span>
+      <button type="button" data-copy="${escape(account)}">${words("复制","Copy")}</button>${action}<output role="status"></output></div>`;
   }
-  if (!Array.isArray(contacts)) return "";
-  return contacts.slice(0,20).filter(item => item && Object.hasOwn(choices("", "channel"),item.channel) &&
-    typeof item.value === "string" && item.value.trim() && item.value.length <= 200)
-    .map(item => contactRow(item.channel,item.value)).join("");
+  const grid = rows => rows ? '<div class="support-grid">'+rows+'</div>' : "";
+  if (Array.isArray(value)) return value.map((group,i)=>{
+    const rows = Object.entries(group).map(([k,v])=>row(k,v)).join("");
+    return rows ? "<h3>"+words("平台客服","Support")+" "+(i+1)+"</h3>"+grid(rows) : "";
+  }).join("");
+  let contacts;
+  try { contacts = JSON.parse(value ?? "[]"); } catch { return ""; }
+  return Array.isArray(contacts) ? grid(contacts.slice(0,20).map(item=>row(item?.channel,item?.value)).join("")) : "";
 }
 
 export function listingFields(kind,details,names=fields(kind),limit=Infinity) {

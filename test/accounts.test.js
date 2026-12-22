@@ -21,6 +21,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     AUTH_CODE_KEY: randomToken(),
     AUTH_EMAIL_FROM: "staging@example.test",
     RESEND_API_KEY: randomToken(),
+    GOOGLE_OAUTH_ENABLED: "true", // Only in this isolated mock.
     GOOGLE_CLIENT_ID: randomToken(),
     GOOGLE_CLIENT_SECRET: randomToken(),
     GOOGLE_REDIRECT_URI: origin + "/auth/google/callback",
@@ -44,6 +45,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       const url = new URL(request.url);
       if (url.hostname === "api.resend.com") {
         const mail = await request.json();
+        assert.equal(mail.from,"JSwb3 <staging@example.test>");
+        assert.ok(mail.html.includes("cid:jswb3-logo") && mail.text.length>0);
+        assert.equal(mail.attachments[0].content_id,"jswb3-logo");
         if (mail.subject.includes("验证码") || mail.subject.includes("verification code")) sent = mail;
         else {
           const key=request.headers.get("Idempotency-Key");
@@ -236,6 +240,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   const query = await (await viewer("/api/admin/users?q=U00145")).json();
   assert.deepEqual(query.users.map(record => record.uid), ["U00145"]);
+  assert.equal("account_label" in query.users[0], false);
+  assert.equal("accountLabel" in query.users[0], false);
+  assert.deepEqual((await (await viewer("/api/admin/users?q=market%20label")).json()).users, []);
   const common = {
     title: "Staging <listing>", platform: "apple", warranty: "no", warrantyDays: "8",
     payer: "buyer", channel: "telegram", contact: "@listing_test",
@@ -277,10 +284,15 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(await (await user("/demand?q=" + encodeURIComponent("buy-account" + " 1234567890".repeat(6)))).text(), /buy-account/);
   assert.doesNotMatch(await (await user("/demand")).text(), /Staging &lt;listing&gt;/);
   const settingsPath="/api/admin/settings";
-  for(const email of ["a@example.org","b@example.org"]) await owner(settingsPath,{body:{...support,email}});
+  for(const email of ["a@example.org","b@example.org"]) await owner(settingsPath,{body:{...support,email,qq:"123456",telegram:"@support_demo",whatsapp:"+12025550123",wechat:email.startsWith("a")?"demo":"https://work.weixin.qq.com/kf/demo"}});
   const configured=await (await user("/listings/1")).text();
   assert.match(configured,/a@example.org/);
   assert.match(configured,/b@example.org/);
+  assert.equal(configured.match(/class="support-grid"/g).length,2);
+  for (const target of ["mailto:a@example.org","https://t.me/support_demo","https://wa.me/12025550123",
+    "https://wpa.qq.com/msgrd?v=3&amp;uin=123456","https://work.weixin.qq.com/kf/demo"])
+    assert.ok(configured.includes('href="'+target+'"'),target);
+  assert.match(configured,/popovertarget="contact-help-/);
   for(const id of [3,4]) await owner(settingsPath,{body:{kind:"support",action:"delete",id}});
   assert.match(await (await user("/listings/1")).text(),/暂未配置客服/);
   const keyword={kind:"word",action:"save",id:0,word:"testword"};
@@ -1270,6 +1282,31 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(final.credit+final.revenue,discounted.payable_amount);
     assert.deepEqual(await settlement(sale.id),saleCredit);
     assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3);
+  }
+  await user("/api/listings",{body:{...common,...cases[1],title:"Paging sample",price:"75",submission:randomToken(16)},status:201});
+  const sample=await db.prepare("SELECT max(id) id FROM listings").first("id");
+  // Isolated participant lists with more than one page of closed records.
+  for (let i=0;i<11;i++) {
+    await db.prepare(`INSERT INTO invitations(creator,recipient,buyer,seller,submission,terms,principal,payer,created_at)
+      SELECT creator,recipient,buyer,seller,?,terms,principal,payer,unixepoch()-7200 FROM invitations WHERE id=1`).bind(randomToken(16)).run();
+    await db.prepare(`INSERT INTO listing_matches(listing_id,matcher_id,created_at,quote_deadline)
+      SELECT ?,recipient,unixepoch()-7200,unixepoch()-4500 FROM invitations WHERE id=1`).bind(sample).run();
+    await db.prepare("UPDATE listing_matches SET expired_at=unixepoch()-4500 WHERE listing_id=? AND expired_at IS NULL").bind(sample).run();
+  }
+  for (const [tab,key] of [["invites","invites"],["matches","before"]]) {
+    const base="/my/orders?tab="+tab+"&status=closed";
+    const first=await (await user(base)).text();
+    const next=first.match(/href="([^"]+)"[^>]*><span data-zh="下一页"/)[1].replaceAll("&amp;","&");
+    const params=new URL(next,origin).searchParams;
+    assert.equal(params.get(key),"10");
+    assert.equal(params.get("tab"),tab);
+    assert.equal(params.get("status"),"closed");
+    assert.equal(first.match(/<article class="trade/g).length,10);
+    const second=await (await user(next)).text();
+    assert.match(second,/class="trade-pager"><a href="[^"]+"><span data-zh="上一页"/);
+    assert.match(second,/<span>2 \/ /);
+    assert.match(await (await user(base+"&"+key+"=99990")).text(),/<span>1 \/ /);
+    assert.match(await (await user(base+"&q=nonexistent")).text(),/共 0 条/);
   }
   const update = { id: 145, username: "locked", accountLabel: "test", frozen: true };
   await viewer("/api/admin/user", { body: update, status: 403 });

@@ -29,9 +29,9 @@ export function adminLoginPage(bootstrap) {
 
 function listing(kind, title, search = true) {
   const searchForm = search
-    ? '<form data-search><label>' + words("关键词或编号", "Keyword or ID") +
+    ? '<form data-search><label>' + (kind==="users"?words("UID、用户名或邮箱","UID, username or email"):words("关键词或编号", "Keyword or ID")) +
       '<input type="search" name="q"></label>' +
-      (["users","admins"].includes(kind)?'<select aria-label="状态 / Status" name="status"><option value="">'+words("全部","All")+'</option><option value="active">'+words("正常","Active")+'</option><option value="inactive">'+words("停用或冻结","Disabled or frozen")+'</option></select>':"") + submit("搜索", "Search") + "</form>"
+      (["users","admins"].includes(kind)?'<label>'+words("状态","Status")+'<select name="status"><option value="">'+words("全部","All")+'</option><option value="active">'+words("正常","Active")+'</option><option value="inactive">'+words("停用或冻结","Disabled or frozen")+'</option></select></label>':"") + submit("搜索", "Search") + "</form>"
     : "";
   return `<section data-list="${kind}"><h2>${words(...title)}</h2>${searchForm}
     <div class="records" data-records></div><p data-pagination></p>

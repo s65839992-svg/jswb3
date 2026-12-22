@@ -1,0 +1,38 @@
+export const messages = {
+  withdraw_requested:"提现已申请，金额已预留 / Withdrawal requested and reserved",
+  withdraw_paid:"提现已确认 / Withdrawal confirmed",
+  withdraw_released:"提现已关闭，预留已释放 / Withdrawal closed and funds released",
+  withdraw_checking:"提现待核查，请勿重复申请 / Withdrawal under review",
+  review:"商家已交付，请在24小时内验收 / Review delivery within 24 hours",
+  dispute:"收到售后申请，请查看订单 / New order dispute",
+  decision:"售后申请已裁决 / Dispute resolved",
+  balance:"测试余额已入账 / Test balance credited",
+  payment: "订单已生成，请选择测试网络付款 / Order ready for test payment",
+  delivery: "付款已核销，请交付 / Payment verified, please deliver",
+  invite: "请在 60 分钟内确认担保条款 / Review escrow terms within 60 minutes",
+  matched: "挂单已匹配 / Listing matched",
+  quote_requested: "请在 45 分钟内提交报价 / Submit your quote within 45 minutes",
+  quote_submitted: "买家已更新报价，请核对并确认 / Review the buyer's latest quote",
+  quote_confirmed: "商家已确认报价 / Seller confirmed your quote",
+  cancelled: "买家已取消求购 / The buyer cancelled the request",
+};
+
+// Each description explains what happened and what the recipient can do next.
+export const descriptions = {
+  matched: ["挂单匹配成功。请核对交易信息和双方角色，查看下一步操作。","Your listing match is ready. Check the trade details and your role before continuing."],
+  quote_requested: ["请在匹配后 45 分钟内提交报价，并为商家确认留出时间。报价与确认共用同一截止时间。","Submit your offer early enough for the seller to confirm it. Both steps share the same 45-minute window from matching."],
+  quote_submitted: ["买家提交了新报价。请核对最新金额，在原截止时间前决定是否确认。","Check the latest price and decide whether to accept it before the original deadline."],
+  quote_confirmed: ["商家已接受你的报价。请打开交易详情，核对成交金额和付款期限。","The seller accepted your offer. Check the agreed amount and payment deadline."],
+  cancelled: ["这笔求购已取消，无需继续履约。你可以查看本次匹配的记录。","The buyer cancelled this request. No further delivery is needed. You can still review the match."],
+  invite: ["你收到一份担保邀请。请核对本金、费用承担方和交付条款。邀请自发起起 60 分钟内有效。","Review the principal, fee payer and delivery terms. The invitation expires 60 minutes after it was issued."],
+  payment: ["请在订单页选择测试网络，核对最新应付金额、地址和截止时间。请勿转入真实资金。","Select a test network on the order page. Check the current amount, address and deadline. Do not send real funds."],
+  delivery: ["平台已核实付款。请按约定完成交付，并在订单页提交交付凭证。","Payment has been verified. Complete delivery as agreed and submit proof on the order page."],
+  review: ["请在本次交付后 24 小时内核对交付内容。如有问题，请在验收截止前通过订单页申请售后。","Review this delivery within 24 hours of submission. If anything is wrong, open a dispute before the review deadline."],
+  dispute: ["请查看申请原因和相关凭证。如需补充说明，请按订单页提示处理。","Review the dispute reason and evidence. Follow the instructions on the order page if more information is needed."],
+  decision: ["请查看裁决结果和处理说明，并核对订单的最新状态。","Read the decision and its explanation, then check the latest order status."],
+  balance: ["这笔订单的测试资金已计入你的余额。请前往资金中心核对入账金额和记录。","Test funds for this order have been credited to your balance. Check the amount in your balance activity."],
+  withdraw_requested: ["申请金额已从可提现余额中预留。你可以在提现记录中跟踪处理进度。","The requested amount has been reserved from your available balance. Track progress in your withdrawal history."],
+  withdraw_paid: ["链上转账已确认。请在提现记录中核对实际到账金额、手续费和交易哈希。","The transfer is confirmed on-chain. Check the net amount, fee and transaction hash in your withdrawal history."],
+  withdraw_released: ["本次申请已关闭，预留金额已释放回可提现余额。请在提现记录中查看处理说明。","This request was closed. The reserved amount is available again. See your withdrawal history for details."],
+  withdraw_checking: ["平台正在核查转账结果。请勿重复申请，处理进度以提现记录为准。","The transfer is being checked. Please do not submit another request. Track the result in your withdrawal history."],
+};

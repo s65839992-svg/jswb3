@@ -1,6 +1,32 @@
 # JSwb3
 
-当前版本为 [Google Drive 中的 PRD v0.13](https://docs.google.com/document/d/1NHXX1jDP4gMX8P0eMDikpJcZVvpLE0c7/edit)。每次开始开发或部署前，请先在 Google Drive 的 PRD 文件夹确认并读取最新版，以该版本为准。
+JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮合、履约、售后及资金管理，支持中英文 Web 和 H5。
+
+## 第 15 批进展
+
+第 1～14 批已合并至 `85424a7`。第 15 批在 [草稿 PR #16](https://github.com/s65839992-svg/jswb3/pull/16) 中开发，仅部署到[预发环境](https://jswb3-staging.bitmorgan.workers.dev/)。下方生产部署链路为规划。
+
+本批需求基线为 [PRD v0.25](https://docs.google.com/document/d/15-gQIHCSqkZoiw6ghtbwNWijasV5fP63/edit)。开发或部署前，请在 [Google Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认并读取最新版本。
+
+| 版本 | 使用变化 | 原型示例 |
+| --- | --- | --- |
+| v0.21 | 我的订单用绿色和灰色区分选中与未选中项。上架地区默认显示 8 个，展开后仍为每行 4 个。提现记录突出净到账金额，担保最低金额提示移到本金输入框下方。 | [订单](prototype/web-orders.png) |
+| v0.22 | 担保邀请和挂单交易分别按每页 10 条分页，翻页保留筛选条件。担保交易、个人中心和订单列表统一邀请卡片。商品与需求详情共用客服布局。 | [担保邀请](prototype/h5-invitations.png) |
+| v0.23 | 官方客服使用浅绿底、双列布局，提供复制和联系操作。可直达的渠道生成链接，其余显示联系指引。统一前后台下拉箭头内边距和按钮间距，修复个人余额对比度与后台余额卡片边框。 | [资金中心](prototype/h5-wallet.png) |
+| v0.24 | 16 种业务通知和中英文登录、绑定验证码邮件统一使用 JSwb3 发件人显示名，保留原发件地址及纯文本版本。业务通知按事件提供操作入口。 | [余额通知](prototype/mail-balance.png) · [验证码](prototype/mail-code.png) |
+| v0.25 | 移除自填账户标识的展示、编辑、搜索及接口读写。用户卡片标明 UID、用户名、邮箱、注册时间、注册方式、密码状态和账号状态。发布、订单、资金、权限和审计记录补充字段名。 | [后台用户](prototype/web-admin-users.png) · [H5 用户](prototype/h5-admin-users.png) · [个人中心](prototype/h5-profile.png) |
+
+### 登录与账户
+
+- GitHub 和 Telegram 已通过预发真实登录。第三方账号未绑定邮箱时，发布前仍须验证邮箱。
+- X 已配置预发客户端，尚未调用可能计费的用户资料接口，真实登录待验收。Apple ID 和 Google 暂挂，登录页显示暂不可用。
+- QQ 和微信的登录入口、授权和回调已移除，客服渠道保留。系统 UID、第三方绑定关系及历史数据库列保留。注册方式表示创建账号时使用的渠道。
+
+### 验收范围
+
+[第 15 批预发记录](docs/batch-15-staging.md) 覆盖 v0.21～v0.23。[v0.25 预发流水线](https://github.com/s65839992-svg/jswb3/actions/runs/50955189567) 的构建、部署和验证均通过。6 项本地测试通过。浏览器加载预发脚本，结合本地测试页面和模拟用户，完成 6 类页面、2 种语言、4 档宽度共 48 组检查。
+
+仍需用真实管理员会话复核新版用户列表、在邮箱中核对发件人及正文渲染，并在实体手机验证客服客户端跳转。邮件样例和浏览器预览仅覆盖模板展示。
 
 ## 仓库目录
 
@@ -23,7 +49,7 @@ GitHub 管理源码和发布。Cloudflare 运行正式前台、管理后台与�
 ## 上线检查清单
 
 - [ ] 确认订单状态、费用结算、退款仲裁、身份权限和异常入账规则。逐项记录触发人、时限、可执行操作、资金变化和审计字段。
-- [ ] 建立 GitHub Actions 发布流程。PR 执行类型检查、构建和交易测试。先部署预发并跑冒烟测试，再经审批发布生产。按环境配置最小权限部署凭证，将运行密钥存入 Cloudflare Secrets。 [GitHub Actions 部署 Workers](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
+- [ ] 在现有[预发流水线](.github/workflows/staging.yml)基础上完善生产审批流程。PR 执行类型检查、构建和交易测试。先部署预发并跑冒烟测试，再经审批发布生产。按环境配置最小权限部署凭证，将运行密钥存入 Cloudflare Secrets。 [GitHub Actions 部署 Workers](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)
 - [ ] 隔离预发与生产的 Worker、D1、R2、Queues、OAuth 回调、邮件配置和托管账户。预发使用测试网或托管沙箱。核对生产 HTTPS、后台 Access 策略及其他后台访问入口。
 - [ ] 验证邮箱验证码、OAuth 首次注册、邮箱绑定和身份冲突处理。核对邮件域名与投递。测试订单外用户的文件访问会被拒绝。启用 Drive 自动归档时检查目录权限、归档失败重试和告警。
 - [ ] 核对各链代币合约、精度、托管限额、签名策略、回调鉴权及独立查询能力。每日对账核对链上收支、托管余额、平台账本和用户负债。配置扫链积压、异常入账、长时间未确认、提现积压及对账差异告警。

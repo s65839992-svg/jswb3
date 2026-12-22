@@ -312,21 +312,32 @@ function formatTime(seconds) {
   return new Date(seconds * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
 }
 
+function summaryField(zh, en, value) {
+  const row = make("p");
+  row.append(copyFor(make("small"), zh, en),
+    Array.isArray(value) ? copyFor(make("b"), ...value) : make("b", String(value ?? "—")));
+  return row;
+}
+
 function makeRecord(kind, item) {
   const article = make("article");
   if (kind === "users") {
-    article.append(make("strong", item.uid + " · " + (item.username || "—")),
-      make("p", [item.email || "—", item.account_label || "—", formatTime(item.created_at)].join(" · ")));
-    const method = item.registration_method === "google" ? ["Google", "Google"] : ["邮箱验证码", "Email code"];
-    article.append(copyFor(make("p"), ...method));
+    const title = make("strong", "UID " + item.uid);
+    title.append(copyFor(make("span"), " · 用户名 ", " · Username "),
+      item.username ? make("span", item.username) : copyFor(make("span"), "未设置", "Not set"));
+    article.append(title, summaryField("邮箱", "Email", item.email || ["未绑定", "Not linked"]),
+      summaryField("注册时间", "Registered", formatTime(item.created_at)));
+    const provider = { google: "Google", github: "GitHub", apple: "Apple ID", qq: "QQ", telegram: "Telegram", x: "X" }[item.registration_method];
+    const method = item.registration_method === "wechat" ? ["微信", "WeChat"]
+      : provider ? [provider, provider] : ["邮箱验证码", "Email code"];
+    article.append(summaryField("注册方式", "Registration method", method));
     const password = item.has_password ? ["已设密码", "Password set"] : ["未设密码", "Password unset"];
-    article.append(copyFor(make("p"), ...password));
+    article.append(summaryField("密码状态", "Password status", password));
     const status = item.frozen ? ["已冻结", "Frozen"] : ["正常", "Active"];
-    article.append(copyFor(make("p"), ...status));
+    article.append(summaryField("账号状态", "Account status", status));
     if (document.querySelector("#admin-permissions").dataset.canEdit === "true") {
       article.append(editable("/api/admin/user", [
         field("username", "用户名", "Username", item.username),
-        field("accountLabel", "账户标识", "Account label", item.account_label),
         field("frozen", "冻结", "Freeze", item.frozen, "checkbox"),
       ], item, kind));
     }
@@ -346,9 +357,9 @@ function makeRecord(kind, item) {
       article.append(security);
     }
   } else if (kind === "admins") {
-    article.append(make("strong", "A" + String(item.id).padStart(5, "0") + " · " + item.username),
+    article.append(make("strong", "ID A" + String(item.id).padStart(5, "0") + " · " + item.username),
       copyFor(make("p"), "角色 " + item.role_id, "Role " + item.role_id),
-      item.enabled ? copyFor(make("p"), "已启用", "Enabled") : copyFor(make("p"), "已停用", "Disabled"));
+      summaryField("账号状态", "Account status", item.enabled ? ["已启用", "Enabled"] : ["已停用", "Disabled"]));
     if (item.role_id > 1) {
       article.append(editable("/api/admin/account", [
         field("roleId", "角色编号", "Role ID", item.role_id, "number"),
@@ -361,8 +372,8 @@ function makeRecord(kind, item) {
     const permissions=JSON.parse(item.permissions);
     const labels=[...document.querySelectorAll('[data-api="/api/admin/role"] [name="permissions"]')]
       .filter(box=>permissions.includes(box.value)).map(box=>box.parentElement.querySelector("span"));
-    article.append(title,copyFor(make("p"),labels.map(el=>el.dataset.zh).join(" · ")||"—",
-      labels.map(el=>el.dataset.en).join(" · ")||"—"));
+    article.append(title,summaryField("权限","Permissions",[labels.map(el=>el.dataset.zh).join(" · ")||"—",
+      labels.map(el=>el.dataset.en).join(" · ")||"—"]));
     const edit = item.id===1 ? copyFor(make("button"),"编辑超级管理员权限","Edit super administrator permissions") :
       copyFor(make("button"), "编辑角色", "Edit role");
     edit.type = "button";
@@ -378,13 +389,17 @@ function makeRecord(kind, item) {
     article.append(edit);
   } else {
     article.append(copyFor(make("strong"), ...(item.actionLabel ?? [item.action, item.action])),
-      make("p", [formatTime(item.occurred_at), item.target, item.admin_username, item.adminUid].join(" · ")));
+      summaryField("操作时间", "Time", formatTime(item.occurred_at)),
+      summaryField("操作对象", "Target", item.target),
+      summaryField("操作人", "Operator", item.admin_username),
+      summaryField("管理员编号", "Admin ID", item.adminUid));
   }
   if(["admins","roles"].includes(kind)) article.append(copyFor(make("p"),"创建时间 · "+(item.created_at?formatTime(item.created_at):"—"),"Created · "+(item.created_at?formatTime(item.created_at):"—")));
   const detail=make("details"),summary=make("summary");
   summary.append(article.firstElementChild);
   const info=make("div");
   info.className="record-summary";
+  info.dataset.kind=kind;
   for (const node of article.querySelectorAll(":scope > p")) info.append(node);
   if (article.childElementCount) {
     summary.append(copyFor(make("small")," 编辑"," Edit"));

@@ -47,7 +47,7 @@ let demoActorId='';
 let loginReturn='/my';
 let profileReturn='';
 const emailCodes=new Set();
-const oauthProviders=['Google','Apple ID','X','Telegram','QQ'];
+const oauthProviders=['GitHub','Telegram','X'];
 try { demoActorId=sessionStorage.getItem('jswb3-demo-actor')||demoActorId; } catch {}
 const demoActor=()=>state.users.find(x=>x.id===demoActorId&&x.status==='正常');
 function signIn(account){
@@ -95,7 +95,6 @@ if(rootRole?.permissions.includes('角色管理')){
 state.deposits ??= [{id:'D-015',userId:'U-109',chain:'TRC20',amount:549.50,hash:'DEMO-TX-015',status:'已核销',createdAt:DEMO_TIME},{id:'D-016',userId:'U-221',chain:'BEP20',amount:395.50,hash:'DEMO-TX-016',status:'待核销',createdAt:DEMO_TIME}];
 for (const [index,user] of state.users.entries()){
   user.email ??= ['lin@example.test','north@example.test','salt@example.test'][index] || '';
-  user.handle ??= ['Google · Lin','Telegram · @north_demo','QQ · 80000000'][index] || '';
   user.registration ??= '注册';
   user.loginType ??= index===0?'授权登入':'邮箱注册登入';
   user.createdAt ??= DEMO_TIME;
@@ -252,7 +251,7 @@ function myHub(){
 }
 function profile(){
  const account=demoActor();
- return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}${panel('绑定账户标识',form('profile-handle',select('账号标识类型','provider',oauthProviders)+field('账号标识','handle','required maxlength="80"'),'保存账号标识')+(account.handle?`<p>${safe(account.handle)}</p>`:''))}</div>`;
+ return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}</div>`;
 }
 const publicationStatus=item=>item.cancelledAt?'已取消':statusById(item)?'已锁定':item.hidden?'已下架':'可交易';
 function listingResults(query='',status='全部状态'){
@@ -293,7 +292,7 @@ function publish(kind){
 const codeInput=()=>field('邮箱验证码','code','inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="演示验证码 123456"');
 function authPage(){
  const inputs=field('邮箱','email','required','email')+`<div class="actions full" role="group" aria-label="邮箱验证">${btn('邮箱验证码','login-mode|code','primary')}${btn('密码','login-mode|password')}</div><div class="stack full" data-credential="code">${codeInput()}<div>${btn('获取演示验证码','otp')}</div></div><div class="full" data-credential="password" hidden>${field('密码','password','disabled autocomplete="current-password"','password')}</div>`;
- return `<div class="center">${title('邮箱登录 / 注册','首次通过邮箱验证码或第三方授权后，自动注册并登录。')}${panel('',form('login',inputs,'继续')+`<div class="divider"><div class="actions">${oauthProviders.map(x=>btn(x,'oauth|'+x)).join('')}</div><small>第三方授权为演示操作。</small></div>`)}</div>`;
+ return `<div class="center">${title('邮箱登录 / 注册','首次通过邮箱验证码或第三方授权后，自动注册并登录。')}${panel('',form('login',inputs,'继续')+`<div class="divider"><div class="actions"><button disabled>Apple ID · 暂不可用</button>${oauthProviders.map(x=>btn(x,'oauth|'+x)).join('')}<button disabled>Google · 暂不可用</button></div><small>第三方授权为演示操作。</small></div>`)}</div>`;
 }
 const invalidEscrowEmail='您输入的买家/商家邮箱不存在，请输入正确的邮箱。';
 function escrowPerson(email=''){
@@ -318,7 +317,7 @@ function scenarioActor(){
 }
 function escrow(){
  return title('担保交易','双方确认条款后付款，凭证验收后放款。',link('/escrow/new','+ 发起担保','btn primary'))+
- `<div class="split">${panel('我的担保订单与邀请',getOrders().filter(x=>x.type==='担保订单'&&escrowIsParticipant(x)).map(invitationCard).join('')||'<p class="muted">暂无担保订单。</p>')}<div class="stack">${scenarioActor()}${panel('费用规则',rows([['担保费率',cfg.escrowRate+'%'],['最低担保费',cfg.minimum+' USDT'],['担保交易发布最低金额',cfg.escrowMin+' USDT'],['邀请确认','60 分钟'],['付款时限','45 分钟']]))}</div></div>`;
+ `<div class="split">${panel('我的担保订单与邀请',tradePages(getOrders().filter(x=>x.type==='担保订单'&&escrowIsParticipant(x)),invitationCard))}<div class="stack">${scenarioActor()}${panel('费用规则',rows([['担保费率',cfg.escrowRate+'%'],['最低担保费',cfg.minimum+' USDT'],['担保交易发布最低金额',cfg.escrowMin+' USDT'],['邀请确认','60 分钟'],['付款时限','45 分钟']]))}</div></div>`;
 }
 function escrowEmailField(label,name,value=''){
  return `<label>${label}<input name="${name}" type="email" required value="${safe(value)}" data-escrow-email><small data-email-feedback aria-live="polite"></small></label>`;
@@ -326,7 +325,7 @@ function escrowEmailField(label,name,value=''){
 function escrowNew(){
  return back('/escrow','担保交易')+title('发起担保交易','对方须在 60 分钟内确认同一份条款。')+`<div class="stack">${scenarioActor()}${panel('',form('escrow',
   select('确认发起角色','initiatorRole',['我是买家','我是商家'])+select('服务类型','service',escrowTypes)+select('平台','platform',allPlatforms)+
-  field('担保本金（USDT）','price','required min="0.01" step="0.01"','number')+select('费用承担方','side',['买家','商家'])+
+  `<label>担保本金（USDT）<input name="price" type="number" required min="0.01" step="0.01"><small class="escrow-floor">${language==='en'?'Minimum escrow principal':'担保交易发布最低金额'} ${safe(cfg.escrowMin)} USDT</small></label>`+select('费用承担方','side',['买家','商家'])+
   escrowEmailField('买家邮箱号','buyerEmail',demoActor()?.email)+escrowEmailField('商家邮箱号','sellerEmail')+
   field('买家联系方式','buyer','required')+field('商家联系方式','seller','required')+field('交付期限','term','required placeholder="例如 7 天"')+
   warrantyFields()+area('担保条款','terms','required')+notice(),'发送担保邀请'))}</div>`;
@@ -359,7 +358,7 @@ function orderContact(order){
  const otherId=demoActor()?.id===buyerId?sellerId:buyerId;
  const person=userRecord(otherId);
  if(item&&item.userId===otherId)return {email:item.email||person?.email,value:item.contact||item.fields?.contact,channel:item.contactChannel||item.fields?.contactChannel};
- return {email:person?.email,value:person?.handle?.split(' · ').at(-1),channel:person?.handle?.split(' · ')[0]};
+ return {email:person?.email};
 }
 function orderMetadata(order){
  const person=orderContact(order);
@@ -377,7 +376,7 @@ function caseCard(c){
  return `<article class="record-card"><div class="between"><strong>${safe(c.title)} · ${safe(c.id)}</strong>${orderBadge(c.status)}</div><div class="detail-text">${rows([['提交时间',displayTime(c.createdAt)]])}<small>申请理由</small><p class="narrative">${safe(c.reason)}</p></div>${link('/order/'+c.order,'查看订单 '+safe(c.order),'btn')}</article>`;
 }
 function invitationCard(o){
- return `<article class="record-card detail-text"><div class="between"><strong>${safe(o.title)}</strong>${orderBadge(o.redelivery&&o.status==='履约中'?'订单从新交付':o.status)}</div><h3>时间信息</h3>${rows(orderMetadata(o).map(([k,v])=>[k,safe(v)]))}<h3>担保条款</h3>${rows([['担保本金',money(o.price)+' USDT'],['交付期限',safe(o.term)],['质保',warrantyValue(o.warrantyDays)]])}<p class="narrative">${safe(o.terms||'—')}</p>${link('/order/'+o.id,'查看订单 '+safe(o.id),'btn')}</article>`;
+ return `<article class="record-card detail-text invitation"><div class="between"><strong>${safe(o.id)} · ${safe(o.title)}</strong>${orderBadge(o.redelivery&&o.status==='履约中'?'订单从新交付':o.status)}</div><div class="between invite-price"><span>担保本金</span><strong>${money(o.price)} USDT</strong></div><h3>时间信息</h3>${rows(orderMetadata(o).map(([k,v])=>[k,safe(v)]))}<h3>担保条款</h3>${rows([['交付期限',safe(o.term)],['质保',warrantyValue(o.warrantyDays)]])}<p class="narrative">${safe(o.terms||'—')}</p>${link('/order/'+o.id,'查看订单 '+safe(o.id),'btn')}</article>`;
 }
 let orderTab='挂单交易';
 const publishedType=o=>o.type==='担保订单'?'担保交易':getItem(o.source)?.type||o.listingType;
@@ -393,7 +392,7 @@ function orderRow(o){
 function myOrders(){return getOrders().filter(o=>[o.buyerId,o.sellerId].includes(demoActor()?.id));}
 function orderList(){
  return title('我的订单','查看付款、履约、售后与结算进度。')+
- panel('',`<div class="order-tabs">${['担保邀请','挂单交易'].map(t=>'<button data-tab="'+t+'" aria-pressed="'+(t===orderTab)+'">'+t+'</button>').join('')}</div><div class="search"><input id="order-search"  type="search" placeholder="搜索订单编号或标题" aria-label="搜索订单"><select id="order-status" aria-label="订单状态">${options(['全部状态',...new Set(myOrders().map(o=>o.status))])}</select></div><div id="order-results">${visibleOrders().map(orderRow).join('')}</div>`);
+ panel('',`<div class="order-tabs">${['担保邀请','挂单交易'].map(t=>'<button data-tab="'+t+'" aria-pressed="'+(t===orderTab)+'">'+t+'</button>').join('')}</div><div class="search"><input id="order-search"  type="search" placeholder="搜索订单编号或标题" aria-label="搜索订单"><select id="order-status" aria-label="订单状态">${options(['全部状态',...new Set(myOrders().map(o=>o.status))])}</select></div><div id="order-results">${tradePages(visibleOrders())}</div>`);
 }
 function figures(o){
  const base=o.price+(o.side==='买家'?o.fee:0);
@@ -491,7 +490,7 @@ function wallet(){
  const transfers=state.transfers.filter(x=>(x.userId||'U-109')===demoActor()?.id);
  const held=transfers.filter(x=>!['已确认','已释放'].includes(x.status)).reduce((sum,x)=>sum+x.amount,0);
  return title('资金中心','查看余额、预留与提现处理进度。',cfg.withdraw==='是'?link('/wallet/withdraw','申请提现','btn primary'):'提现申请已暂停')+
- `<div class="grid metrics">${[['可提现余额',accountBalance()],['提现预留',held],['资金托管中',getOrders().filter(x=>(x.type!=='担保订单'||escrowIsParticipant(x))&&['履约中','待验收','仲裁中'].includes(x.status)).reduce((s,x)=>s+figures(x).pay,0)]].map(([k,v])=>panel('',`<small>${k}</small><div class="metric">${money(v)}</div><small>USDT</small>`)).join('')}</div><section class="section">${activityPanel(transfers)}${panel('提现记录',transfers.map(x=>work(x.id,money(x.amount)+' USDT',x.chain,x.status,'/wallet/transfer/'+x.id)).join(''))}</section>`;
+ `<div class="grid metrics wallet-totals">${[['可提现余额',accountBalance()],['提现预留',held],['资金托管中',getOrders().filter(x=>(x.type!=='担保订单'||escrowIsParticipant(x))&&['履约中','待验收','仲裁中'].includes(x.status)).reduce((s,x)=>s+figures(x).pay,0)]].map(([k,v])=>panel('',`<small>${k}</small><div class="metric">${money(v)}</div><small>USDT</small>`)).join('')}</div><section class="section">${activityPanel(transfers)}${panel('提现记录',transfers.map(x=>work(x.id,money(x.amount)+' USDT',x.chain,x.status,'/wallet/transfer/'+x.id)).join(''))}</section>`;
 }
 function withdraw(){
  if(cfg.withdraw!=='是')return title('提现申请已暂停');
@@ -523,7 +522,7 @@ function recordFields(key,row){
   ['买家用户名',userName(people.buyerId)],['买家 UID',people.buyerId||'—'],
   ['商家用户名',userName(people.sellerId)],['商家 UID',people.sellerId||'—']
  ];
- if(key==='users')return [['UID',row.id],['用户名',row.name],['邮箱号',row.email],['账户标识',row.handle],['注册/免登入',row.registration],['注册/授权登入',row.loginType],['注册时间',displayTime(row.createdAt)]];
+ if(key==='users')return [['UID',row.id],['用户名',row.name||'未设置'],['邮箱',row.email||'未绑定'],['注册时间',displayTime(row.createdAt)],['注册方式',row.demoProvider||(row.loginType==='授权登入'?'第三方授权':'邮箱验证码')],['密码状态',row.passwordHash?'已设密码':'未设密码'],['账号状态',row.status]];
  if(key==='listings')return [['用户名',userName(row.userId)],['UID',row.userId],['邮箱号',row.email||person?.email],['发布时间',displayTime(row.createdAt)]];
  if(key==='orders')return [['关联发布订单号',sourceId(row)],['发布类型',publishedType(row)],...peopleFields,...partyEmailFields(row),['创建时间',displayTime(row.createdAt||DEMO_TIME)]];
  if(key==='cases')return [...peopleFields,...partyEmailFields(getOrder(row.order),row.contact),['提交时间',displayTime(row.createdAt)]];
@@ -558,14 +557,17 @@ function adminDashboard(){
  ${panel('资金概况',rows([['链上付款网络','TRC20 / BEP20'],['异常队列',String(state.ledger.length)],['提现固定费',money(cfg.fee)+' USDT'],['放款窗口','24 小时']])+ `<div class="divider">${link('/admin/audit','操作记录 →','btn')}</div>`)}</div>`;
 }
 const adminPageSize=4;
-function paged(items,draw,empty='没有匹配记录。'){
- const total=Math.max(1,Math.ceil(items.length/adminPageSize));
- return `<div data-paged><div>${items.length?items.map((item,index)=>`<div data-page-item="${Math.floor(index/adminPageSize)+1}" ${index>=adminPageSize?'hidden':''}>${draw(item,index)}</div>`).join(''):`<p class="muted">${empty}</p>`}</div><div class="actions divider pager" aria-label="分页"><button type="button" data-act="page|prev" disabled>上一页</button><small data-page-count data-page="1" data-total="${total}">1 / ${total}</small><button type="button" data-act="page|next" ${total===1?'disabled':''}>下一页</button></div></div>`;
+function tradePages(items,draw=orderTab==='担保邀请'?invitationCard:orderRow){
+ return paged(items,draw,'暂无匹配订单。',10);
+}
+function paged(items,draw,empty='没有匹配记录。',size=adminPageSize){
+ const total=Math.max(1,Math.ceil(items.length/size));
+ return `<div data-paged><div>${items.length?items.map((item,index)=>`<div data-page-item="${Math.floor(index/size)+1}" ${index>=size?'hidden':''}>${draw(item,index)}</div>`).join(''):`<p class="muted">${empty}</p>`}</div><div class="actions divider pager" aria-label="分页"><button type="button" data-act="page|prev" disabled>上一页</button>${size===10?`<small>${language==="en"?items.length+" records":"共 "+items.length+" 条"}</small>`:""}<small data-page-count data-page="1" data-total="${total}">1 / ${total}</small><button type="button" data-act="page|next" ${total===1?'disabled':''}>下一页</button></div></div>`;
 }
 const filterableAdminLists=['listings','orders','cases','ledger','deposits','transfers'];
 function adminList(key){
  const def=adminLists[key];
- const placeholder=key==='users'?'搜索 UID、用户名、邮箱号、账户标识':'搜索编号、UID、用户名或邮箱号';
+ const placeholder=key==='users'?'搜索 UID、用户名、邮箱号':'搜索编号、UID、用户名或邮箱号';
  const filter=filterableAdminLists.includes(key)?`<select id="admin-status" aria-label="${['ledger','deposits'].includes(key)?'核销状态筛查':'状态筛查'}">${options(['全部状态',...new Set(def.source().map(x=>def.display(x)[2]))])}</select>`:'';
  const choices=publishTypes.map(([,label])=>label);
  const type=['listings','orders'].includes(key)?`<select id="admin-type" aria-label="订单类型">${options(['全部类型',...new Set([...choices,...(key==='orders'?['担保订单']:[]),...def.source().map(row=>adminOrderType(key,row))])])}</select>`:'';
@@ -578,7 +580,7 @@ function adminRows(key,query,status='全部状态',type='全部类型'){
  const entries=newest(def.source()).filter(row=>{
   const meta=recordFields(key,row);
   const emails=meta.filter(([k])=>k.includes('UID')).map(([,uid])=>userRecord(uid)?.email);
-  const haystack=[row.id,row.email,row.contact,...def.display(row),...meta.map(([,v])=>v),...emails].join(' ').toLowerCase();
+  const haystack=key==='users'?[row.id,row.name,row.email].join(' ').toLowerCase():[row.id,row.email,row.contact,...def.display(row),...meta.map(([,v])=>v),...emails].join(' ').toLowerCase();
   return haystack.includes(query.trim().toLowerCase())&&(status==='全部状态'||def.display(row)[2]===status)&&(type==='全部类型'||adminOrderType(key,row)===type);
  });
  return paged(entries,x=>{
@@ -630,7 +632,7 @@ function adminDetail(key,id){
  const [label,meta,status]=section.display(x);
  let body='';
  if(key==='users'){
-  body=panel('账户资料',form('user',field('用户名','name','required value="'+safe(x.name)+'"')+select('用户角色','role',['普通用户','商家'],x.role)+field('账户标识','handle','value="'+safe(x.handle)+'"'),'保存资料',id)+`<div class="actions divider">${btn(x.status==='冻结'?'解冻账号':'冻结账号','user-status|'+id,'primary')}</div>`);
+  body=panel('账户资料',form('user',field('用户名','name','required value="'+safe(x.name)+'"')+select('用户角色','role',['普通用户','商家'],x.role),'保存资料',id)+`<div class="actions divider">${btn(x.status==='冻结'?'解冻账号':'冻结账号','user-status|'+id,'primary')}</div>`);
   if(mayEdit('账号安全'))body+=panel('账号安全',form('security',
    field('邮箱号','email','required value="'+safe(x.email)+'"','email')+
    field('新密码（留空不修改）','password','autocomplete="new-password" minlength="12" maxlength="128"','password')+
@@ -659,7 +661,13 @@ function adminDetail(key,id){
 }
 function transferDetail(x,admin=false){
  if(!x)return title('提现记录不存在');
- const details=panel('提现明细',rows([['申请额',money(x.amount)+' USDT'],['手续费',money(x.fee??2.5)+' USDT'],['净到账',money(x.amount-(x.fee??2.5))+' USDT'],['网络',safe(x.chain)],['收款地址',safe(x.address)],['预留状态',pill(x.status)],['客服处理记录',safe(x.note||'等待客服处理')]]));
+ const released=x.status==='已释放',fee=released?0:(x.fee??2.5);
+ const netLabel=released?'已释放':x.status==='已确认'?'链上确认到账':'预计净到账';
+ const details=panel('提现明细',rows([
+  ['申请额',money(x.amount)+' USDT'],['手续费',money(fee)+' USDT'],
+  [netLabel,money(x.amount-fee)+' USDT'],['网络',safe(x.chain)],['收款地址',safe(x.address)],
+  ...(x.tx?[['交易哈希',safe(x.tx)]]:[]),['预留状态',pill(x.status)],['客服处理记录',safe(x.note||'等待客服处理')]
+ ]));
  const transitions={
   '待客服处理':['进入待广播','确认未转出且原交易无法执行'],
   '待广播':['记录已广播','记录广播结果待核查','确认未转出且原交易无法执行'],
@@ -675,7 +683,7 @@ function guessChannel(value=''){
  if(/^@[a-z0-9_]+$/i.test(value))return 'Telegram';
  return '其他';
 }
-function contactLine(channel,value){
+function contactLine(channel,value,official=false){
  const text=String(value??'').trim();
  if(!text)return '';
  let url='';
@@ -683,7 +691,12 @@ function contactLine(channel,value){
  if(channel==='Telegram'&&/^@?[a-z0-9_]+$/i.test(text))url='https://t.me/'+text.replace(/^@/,'');
  if(channel==='WhatsApp'&&/^\+?[0-9 ()-]{7,20}$/.test(text))url='https://wa.me/'+text.replace(/\D/g,'');
  if(channel==='QQ'&&/^\d{5,12}$/.test(text))url='https://wpa.qq.com/msgrd?v=3&uin='+text+'&site=qq&menu=yes';
- return `<div class="contact-line actions"><span>${safe(channel)} · ${safe(text)}</span><button type="button" data-act="copy-contact" data-copy="${safe(text)}">复制</button>${url?`<a class="btn" href="${safe(url)}" target="_blank" rel="noopener">一键联系</a>`:''}</div>`;
+ if(official){
+  if(channel==='微信'&&/^https:\/\/(?:work\.weixin\.qq\.com\/kf|weixin\.qq\.com\/r)\/[a-zA-Z0-9_-]+$/.test(text))url=text;
+  if(channel==='WhatsApp'&&!/^\+?[1-9]\d{6,14}$/.test(text))url='';
+  if(channel==='Telegram'&&!/^@?[a-z0-9_]{5,32}$/i.test(text))url='';
+ }
+ return `<div class="contact-line actions"><span>${official?`<small>${safe(channel)}</small><b>${safe(text)}</b>`:safe(channel)+' · '+safe(text)}</span><button type="button" data-act="copy-contact" data-copy="${safe(text)}">复制</button>${url?`<a class="btn" href="${safe(url)}" target="_blank" rel="noopener">${official?'联系':'一键联系'}</a>`:official?btn('联系','support-help|'+channel):''}</div>`;
 }
 function contactGroups(){
  if(state.supportContacts)return state.supportContacts;
@@ -692,8 +705,8 @@ function contactGroups(){
 }
 function supportLinks(){
  return contactGroups().map((group,i)=>{
-  const links=contactChannels.map(channel=>contactLine(channel,group[channel])).join('');
-  return links?`<div class="support-group"><strong>平台客服 ${i+1}</strong>${links}</div>`:'';
+  const links=contactChannels.map(channel=>contactLine(channel,group[channel],true)).join('');
+  return links?`<div class="support-group"><strong>平台客服 ${i+1}</strong><div class="support-grid">${links}</div></div>`:'';
  }).join('')||'<p class="muted">暂无平台客服配置。</p>';
 }
 function contactGroupFields(group={},i=0){
@@ -749,7 +762,7 @@ function render(){
  else if(first==='login')html=authPage();
  else if(path==='/my')html=myHub();
  else if(path==='/my/profile')html=profile();
- else if(path==='/my/invitations')html=title('担保邀请')+panel('',myOrders().filter(x=>x.type==='担保订单').map(orderRow).join('')||'暂无邀请');
+ else if(path==='/my/invitations')html=back('/my','个人中心')+title('担保邀请','',link('/escrow/new','+ 发起担保','btn primary'))+tradePages(myOrders().filter(x=>x.type==='担保订单'),invitationCard);
  else if(path==='/my/cases')html=title('售后记录')+panel('',personalCases().map(caseCard).join('')||'暂无记录');
  else if(path==='/escrow')html=escrow();
  else if(path==='/escrow/new')html=escrowNew();
@@ -810,7 +823,7 @@ function render(){
  if(path==='/orders'){
   const input=document.querySelector('#order-search');
   const filter=document.querySelector('#order-status');
-  const draw=()=>document.querySelector('#order-results').innerHTML=visibleOrders().filter(x=>(x.title+x.id).toLowerCase().includes(input.value.toLowerCase())&&(filter.value==='全部状态'||filter.value===x.status)).map(orderRow).join('')||'<p>暂无匹配订单。</p>';
+  const draw=()=>document.querySelector('#order-results').innerHTML=tradePages(visibleOrders().filter(x=>(x.title+x.id).toLowerCase().includes(input.value.toLowerCase())&&(filter.value==='全部状态'||filter.value===x.status)));
   const update=()=>{draw();localize(document.querySelector('#order-results'));};
   input.oninput=update;filter.oninput=update;
   for(const tab of app.querySelectorAll('[data-tab]'))tab.onclick=()=>{
@@ -874,6 +887,8 @@ app.addEventListener('click',async e=>{
   language=language==='en'?'zh-CN':'en';
   try{localStorage.setItem('jswb3-language',language);}catch{}
   render();
+ }else if(action==='support-help'){
+  flash(id==='微信'?(language==='en'?'Copy the ID and search in WeChat.':'请复制微信号，在微信中搜索添加。'):(language==='en'?'Verify the account or use another channel.':'此账号无法直接跳转，请核对账号或使用其他客服渠道。'));
  }else if(action==='copy'||action==='copy-contact'){
   const valueToCopy=button.dataset.copy||id;
   try{await navigator.clipboard.writeText(valueToCopy);flash('已复制');}
@@ -941,7 +956,7 @@ app.addEventListener('click',async e=>{
   if(!oauthProviders.includes(id))return;
   let account=state.users.find(x=>x.demoProvider===id);
   if(!account){
-   account={id:nextUserId(),name:id+' 演示用户',role:'普通用户',status:'正常',registration:'注册',loginType:'授权登入',demoProvider:id,email:'',handle:id+' · 演示账户',createdAt:new Date().toISOString()};
+   account={id:nextUserId(),name:id+' 演示用户',role:'普通用户',status:'正常',registration:'注册',loginType:'授权登入',demoProvider:id,email:'',createdAt:new Date().toISOString()};
    state.users.push(account);
   }
   if(account.status!=='正常'){flash('账号已冻结');return;}
@@ -1136,9 +1151,6 @@ app.addEventListener('submit',async e=>{
   if(action==='profile-name'){
    if(!v.name.trim()){flash('请输入用户名');return;}
    account.name=v.name.trim();
-  }else if(action==='profile-handle'){
-   if(!v.handle.trim()){flash('请填写账号标识');return;}
-   account.handle=v.provider+' · '+v.handle.trim();
   }else if(action==='profile-password'){
    if(v.password!==v.repeat){flash('两次密码不一致');return;}
    if(account.passwordHash&&await passwordDigest(v.current,account.passwordSalt)!==account.passwordHash){flash('当前密码错误');return;}
@@ -1238,7 +1250,7 @@ app.addEventListener('submit',async e=>{
   setOrder(id,{price,fee,discount,retired,changes:[change,...(o.changes||[])]});
   audit(id+' 订单改价 · '+change.principal+' / '+change.fee+' · '+change.reason);save();render();
  }else if(action==='user'){
-  const x=state.users.find(u=>u.id===id);x.name=v.name;x.role=v.role;x.handle=v.handle;audit(id+' 修改资料');save();render();
+  const x=state.users.find(u=>u.id===id);x.name=v.name;x.role=v.role;audit(id+' 修改资料');save();render();
  }else if(action==='risk'){
   if(v.index==='')state.words.push(v.word);else state.words[Number(v.index)]=v.word;
   save();render();
