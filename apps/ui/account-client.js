@@ -1,6 +1,7 @@
 "use strict";
 
 const messages = {
+  withdraw_self_claim:["你已审核本单，请由其他有出款权限的管理员领取。","You approved this request. Another authorized payout operator must claim it."],
   admin_changed:["当前登录账号与页面不一致。请刷新页面，核对账号后再操作。","The signed-in account changed. Refresh and verify the account."],
   price_conflict:["订单或付款状态已变化，或暂时无法生成新付款金额。请刷新后核对。","Order changed or no new payment amount is available. Refresh and check."],
   price_invalid:["请修改本金或费用，金额最多 6 位小数。商家承担时费用不得超过本金。","Change principal or fee. Use up to 6 decimals. Seller fee cannot exceed principal."],

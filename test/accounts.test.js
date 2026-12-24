@@ -802,6 +802,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const sender=await financeActor("sender","withdrawals.manage");
   for (const client of [reviewer,sender]) await client("/admin/evidence/1/1",{status:403});
   const reviewUID=await adminUID("reviewer"),senderUID=await adminUID("sender");
+  const payoutAction=async(action,fields={},status=200)=>sender(processPath,{body:{
+    expectedAdmin:senderUID,id:String((await last()).id),action,...fields},status});
   const before7=await funds();
   await anonymous(apply,{body:request7(),status:401});
   await viewer("/admin/withdrawals",{status:403});
@@ -864,9 +866,17 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.match(await (await owner("/admin/withdrawals?q=U00145&status=pending")).text(),/审核通过/);
     await owner("/admin/withdrawals?view=credits");
     await process7("approve");
-    assert.match(await (await owner("/admin/withdrawals")).text(),/你是本单审核人/);
-    await process7("claim");
-    await process7("register",{tx});
+    const approvedPage=await (await owner("/admin/withdrawals?id="+pending.id)).text();
+    assert.match(approvedPage,/你是本单审核人，不能领取/);
+    assert.doesNotMatch(approvedPage,/value="claim"/);
+    const beforeDenied=await last();
+    const denied=await process7("claim",{},403);
+    assert.equal((await denied.json()).error,"withdraw_self_claim");
+    assert.deepEqual(await last(),beforeDenied);
+    assert.equal((await funds()).reserved,2510000);
+    assert.match(await (await sender("/admin/withdrawals?id="+pending.id)).text(),/领取出款任务/);
+    await payoutAction("claim");
+    await payoutAction("register",{tx});
     blockTime=(await last()).started;
     solid=100;
     failed=false;
@@ -911,10 +921,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await funds()).available,before7.available-5020000);
   await user(apply,{body:request7()});
   await process7("approve");
-  await process7("claim");
-  await process7("register",{tx},409);
+  await payoutAction("claim");
+  await payoutAction("register",{tx},409);
   const failedHash="0x"+"9".repeat(64);
-  await process7("register",{tx:failedHash});
+  await payoutAction("register",{tx:failedHash});
   const currentPayout=await last();
   blockTime=currentPayout.started;
   failed=true;
@@ -943,7 +953,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await owner(walletPath,{body:{...addWallet,id:String(walletId),action:"revoke"}});
   await user(apply,{body:request7()});
   const rid=String((await last()).id);
-  await reviewer(processPath,{body:{expectedAdmin:reviewUID,id:rid,action:"approve"}});
+  await process7("approve");
   await sender(processPath,{body:{expectedAdmin:senderUID,id:rid,action:"claim",suggested:alternate},status:409});
   await sender(processPath,{body:{expectedAdmin:senderUID,id:rid,action:"claim"}});
   const testTx="0x"+"8".repeat(64);
@@ -956,6 +966,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const payoutReview={expectedAdmin:reviewUID,id:rid,stage:"attest",tx:testTx,sender:alternate,block:"101",verified:"yes",reason:"synthetic receipt"};
   await sender(reviewPath,{body:payoutReview,status:403});
   await owner(reviewPath,{body:{...payoutReview,expectedAdmin:ownerUID,stage:"countersign"},status:409});
+  await owner(reviewPath,{body:{...payoutReview,expectedAdmin:ownerUID},status:403});
+  assert.match(await (await owner("/admin/withdrawals?id="+rid)).text(),/请等待提现审核员/);
   await reviewer(reviewPath,{body:payoutReview});
   await reconcile(payoutEnv);
   assert.equal((await last()).status,"checking");

@@ -66,9 +66,13 @@ function controls(r,admin,group) {
   const note=input("note",["处理依据（请勿填写密钥）","Evidence or reason (no secrets)"]);
   const review=admin.permissions.includes("withdrawals.review");
   const manage=admin.permissions.includes("withdrawals.manage");
+  if(r.status==="approved"&&r.approver===admin.id) return "";
   if(r.status==="pending"&&review) return action("approve","审核通过","Approve")+action("reject","驳回并释放","Reject and release",note);
   if(r.status==="checking"&&r.note==="unauthorized"&&r.handler!==admin.id){
     if(r.attested===admin.id||r.signed) return "";
+    if(!r.attested&&admin.owner&&r.approver===admin.id) return words(
+      "请等待提现审核员提交核查依据，再由你最终复核。",
+      "Wait for the withdrawal reviewer to submit evidence before you countersign.");
     if(r.attested?!admin.owner:!review) return "";
     return financeForm(admin,"/api/admin/payout-review",hidden("id",r.id)+hidden("stage",r.attested?"countersign":"attest")+
       hidden("sender",r.actual_sender)+hidden("tx",r.tx)+hidden("block",r.confirmed_block)+
@@ -105,14 +109,15 @@ function operatorNotice(r,admin,team) {
   let html='<p class="operator-line">'+words("当前操作人","Signed in as")+" · "+identity+"</p>";
   if(r.approver) html+='<p>'+words("审核人","Approved by")+" · "+uid(r.approver,"A")+"</p>";
   if(r.handler) html+='<p>'+words("领取人","Claimed by")+" · "+uid(r.handler,"A")+"</p>";
+  if(r.status==="approved"&&r.approver===admin.id) return html+
+    '<p class="operator-warning" role="note">'+words("你是本单审核人，不能领取。请由其他有出款权限的管理员领取。",
+      "You approved this withdrawal. Another authorized payout operator must claim it.")+"</p>";
   const claiming=r.status==="approved"&&admin.permissions.includes("withdrawals.manage");
   if(!claiming&&!r.handler) return html;
   const handler=r.handler||admin.id;
   const others=team.filter(person=>person.id!==handler);
   const canReview=others.some(o=>o.owner&&others.some(a=>a.reviewer&&a.id!==o.id));
   const warn=(zh,en)=>'<p class="operator-warning" role="note">'+words(zh,en)+'</p>';
-  if(claiming&&r.approver===admin.id) html+=warn("你是本单审核人。需要分岗时，请切换至出款账号再领取。",
-    "You approved this request. Switch to the payout account for separate handling.");
   if(!canReview) html+=warn(others.some(a=>a.owner)?"没有两名独立管理员可核查、复核。":"领取人不能复核本单，且没有其他超级管理员可最终复核。",
     others.some(a=>a.owner)?"Two independent reviewers are unavailable.":"The handler cannot countersign. No other eligible super administrator is available.")+
     warn("请勿使用未授权钱包。测试例外出款时，请在领取前切换至独立出款账号。",

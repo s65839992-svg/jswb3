@@ -583,7 +583,7 @@ function adminList(key){
  const choices=publishTypes.map(([,label])=>label);
  const type=['listings','orders'].includes(key)?`<select id="admin-type" aria-label="订单类型">${options(['全部类型',...new Set([...choices,...(key==='orders'?['担保订单']:[]),...def.source().map(row=>adminOrderType(key,row))])])}</select>`:'';
  const create=key==='admins' ||key==='roles'?link('/admin/'+key+'/new','+ 新增','btn primary'):'';
- return title(def.label,'',create)+(key==='transfers'?balanceHolders()+payoutWalletDemo()+(currentAdmin()?.roleId==='R-001'?'<p class="operator-caution">只有一名超级管理员时，请由独立出款账号领取，保留最终复核资格。</p>':''):'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
+ return title(def.label,'',create)+(key==='transfers'?balanceHolders()+payoutWalletDemo()+(currentAdmin()?.roleId==='R-001'?'<p class="operator-caution">超级管理员和提现审核员均可审核。审核人不能领取本单，异常出款由超级管理员最终复核。</p>':''):'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
 }
 const adminOrderType=(key,row)=>key==='orders'?(getItem(row.source)?.type||row.listingType||row.type):row.type;
 function adminRows(key,query,status='全部状态',type='全部类型'){
@@ -680,12 +680,14 @@ function transferDetail(x,admin=false){
   ...(x.tx?[['交易哈希',safe(x.tx)]]:[]),['预留状态',pill(x.status)],['客服处理记录',safe(x.note||'等待客服处理')]
  ]));
  const transitions={
-  '待客服处理':['进入待广播','确认未转出且原交易无法执行'],
+  '待客服处理':['审核通过','确认未转出且原交易无法执行'],
+  '已审核待领取':['领取出款任务'],
   '待广播':['记录已广播','记录广播结果待核查','确认未转出且原交易无法执行'],
   '已广播':['确认链上成功','记录广播结果待核查'],
   '广播结果待核查':['确认链上成功','确认未转出且原交易无法执行','记录广播结果待核查']
  };
- if(admin&&transitions[x.status]) return `<div class="split">${details}${panel('客服处理',`<p>领取建议钱包仅供参考，以链上实际转出地址为准。</p><p>未授权地址继续预留，须由出款人以外的两人核查、复核并重新查链。</p>`+form('transfer',select('处理结果','choice',transitions[x.status])+field('原交易哈希 / 托管单号','tx','value="'+safe(x.tx||'')+'"')+area('处理依据','note','required'),'记录处理结果',x.id))}</div>`;
+ if(admin&&x.status==='已审核待领取'&&x.approver===currentAdmin()?.id)return details+'<p class="operator-caution">你是本单审核人，不能领取。请由其他有出款权限的管理员领取。</p>';
+ if(admin&&transitions[x.status]) return `<div class="split">${details}${panel('客服处理',`<p>审核与领取必须由不同账号完成。异常出款先由提现审核员核查，再由超级管理员最终复核。</p><p>未授权地址继续预留，须由出款人以外的两人核查、复核并重新查链。</p>`+form('transfer',select('处理结果','choice',transitions[x.status])+field('原交易哈希 / 托管单号','tx','value="'+safe(x.tx||'')+'"')+area('处理依据','note','required'),'记录处理结果',x.id))}</div>`;
  return '<div class="payout-detail">'+orderBadge(x.status)+'<h2>'+safe(x.id)+' · '+money(x.amount)+' USDT</h2>'+details+'</div>';
 }
 const contactChannels=['QQ','微信','邮箱','Telegram','WhatsApp'];
@@ -1237,7 +1239,9 @@ app.addEventListener('submit',async e=>{
  }else if(action==='transfer'){
   const x=state.transfers.find(w=>w.id===id);
   if(!x||['已确认','已释放'].includes(x.status))return;
-  const map={'进入待广播':'待广播','记录已广播':'已广播','记录广播结果待核查':'广播结果待核查','确认链上成功':'已确认','确认未转出且原交易无法执行':'已释放'};
+  if(v.choice==='审核通过'&&x.status==='待客服处理')x.approver=currentAdmin().id;
+  if(v.choice==='领取出款任务'&&(x.status!=='已审核待领取'||x.approver===currentAdmin().id))return;
+  const map={'审核通过':'已审核待领取','领取出款任务':'待广播','记录已广播':'已广播','记录广播结果待核查':'广播结果待核查','确认链上成功':'已确认','确认未转出且原交易无法执行':'已释放'};
   if(['记录已广播','确认链上成功'].includes(v.choice)&&!v.tx.trim()){flash('请填写原交易哈希或托管单号');return;}
   x.status=map[v.choice];x.note=v.note;x.tx=v.tx;
   if(x.status==='已释放')adjustBalance(x.userId||'U-109',x.amount);

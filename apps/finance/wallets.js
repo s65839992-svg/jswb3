@@ -44,6 +44,12 @@ export async function reviewSender(context,body) {
   const admin=await requireAdmin(context,first?"withdrawals.review":"owner");
   await requireAdmin(context,"finance.read");
   checkFinanceActor(admin,body);
+  // Keep the approving owner available for the final countersignature.
+  if(first&&admin.owner){
+    const approved=await context.db.prepare("SELECT 1 FROM withdrawal_events WHERE withdrawal=? AND status='approved' AND actor=?")
+      .bind(listingId(body.id),admin.id).first();
+    requireCondition(!approved,403,"forbidden");
+  }
   const reason=clean(body.reason,300);
   requireCondition(reason&&body.verified==="yes"&&[body.tx,body.sender,body.block].every(v=>typeof v==="string"),400,"invalid");
   const row=await context.db.prepare(`INSERT INTO payout_reviews(withdrawal,tx,sender,block,stage,actor,reason)

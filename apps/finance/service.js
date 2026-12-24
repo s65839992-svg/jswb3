@@ -69,7 +69,9 @@ export async function handle(context,body) {
   checkFinanceActor(admin,body);
   let suggested=null, walletId=null;
   if(action==="claim"){
-    const request=await context.db.prepare("SELECT network,token,recipient FROM withdrawals WHERE id=?").bind(listingId(body.id)).first();
+    const request=await context.db.prepare("SELECT network,token,recipient,status,operator FROM withdrawals WHERE id=?").bind(listingId(body.id)).first();
+    requireCondition(request?.status==="approved",409,"withdraw_conflict");
+    requireCondition(request.operator!==admin.id,403,"withdraw_self_claim");
     const config=configurations(context.env).find(c=>c.network===request?.network&&c.token===request.token);
     requireCondition(config,409,"chain_unavailable");
     const choices=await wallets(context.db,config);
@@ -81,6 +83,9 @@ export async function handle(context,body) {
       started=CASE WHEN ?1='processing' THEN unixepoch() ELSE started END,
       handler=CASE WHEN ?1='processing' THEN ?2 ELSE handler END,tx=coalesce(?4,tx),checked=0
     WHERE id=?5 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
+      AND (?7!='claim' OR (operator<>?2 AND EXISTS(
+        SELECT 1 FROM withdrawal_events e WHERE e.withdrawal=withdrawals.id
+          AND e.status='approved' AND e.actor=withdrawals.operator)))
       AND (?9 IS NULL OR ?9=0 OR EXISTS(SELECT 1 FROM payout_wallets WHERE id=?9 AND revoked IS NULL AND address=?8))
       AND (?6!='processing' OR handler=?2)
       AND (?7!='resolve' OR tx IS NULL OR note='failed')
