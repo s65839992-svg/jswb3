@@ -1,7 +1,7 @@
 import { parameters } from "../admin/parameters.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
-import { requireAdmin } from "../worker/auth/admin.js";
+import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { listingId } from "../listings/service.js";
 import { configurations,payoutReceipt } from "../orders/chain.js";
 
@@ -66,6 +66,7 @@ export async function handle(context,body) {
     requireCondition(/^0x[0-9a-f]{64}$/.test(tx),400,"invalid");
   }
   await requireAdmin(context,"finance.read");
+  checkFinanceActor(admin,body);
   let suggested=null, walletId=null;
   if(action==="claim"){
     const request=await context.db.prepare("SELECT network,token,recipient FROM withdrawals WHERE id=?").bind(listingId(body.id)).first();

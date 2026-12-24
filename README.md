@@ -1,5 +1,7 @@
 # JSwb3
 
+> [PRD v0.28](https://docs.google.com/document/d/1MZmc4KXpDKAvNNqil4e1N5EH_hQQ_a90/edit) · 后台显示登录身份、角色及权限。提现领取前提示同人审核及例外复核缺员风险。切换账号后须刷新旧的资金操作页面。
+
 > 第 16 批更新 · [PRD v0.27](https://docs.google.com/document/d/1MdQRVIsEEPZgb16AOJt59lhCTd3SR3DP/edit)。独立提现 #4 已在 BSC Testnet 结清。0017 增加多钱包与双人复核，建议钱包不限制核销，实际以转账事件为准。见[验收与限制](docs/batch-16-staging.md)。
 
 JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮合、履约、售后及资金管理，支持中英文 Web 和 H5。

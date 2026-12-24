@@ -21,13 +21,30 @@ export const modules = {
 const allowed=(admin,key)=>!key || (modules[key][0]==="owner"?admin.owner:admin.permissions.includes(modules[key][0]));
 const label=key=>words(...modules[key].slice(1));
 
+const permissionNames={
+  "payments.correct":["人工补单","Payment corrections"],"users.security":["账号安全","Account security"],
+  "orders.reprice":["订单改价","Repricing"],"payments.review":["异常复核","Payment exceptions"],
+  "users.write":["编辑和冻结用户","Edit and freeze users"],"withdrawals.review":["审核提现","Review withdrawals"],
+  "withdrawals.manage":["处理出款","Process payouts"],"finance.read":["查看资金","View funds"]
+};
+
+function operatorPanel(admin) {
+  const modulesByPermission=Object.fromEntries(Object.values(modules).map(([key,...names])=>[key,names]));
+  const grants=admin.permissions.map(key=>words(...(permissionNames[key]||modulesByPermission[key]||[key,key])));
+  if(admin.owner) grants.push(words("角色管理","Role management"));
+  if(admin.owner&&admin.permissions.includes("finance.read")) grants.push(words("出款钱包管理及最终复核","Payout wallets and countersigning"));
+  return '<section class="operator-panel"><div><strong>'+escape(admin.username)+'</strong> · '+escape(admin.uid)+
+    ' <span class="operator-role">'+escape(admin.role_name)+'</span></div><details><summary>'+
+    words("当前账号权限","Current permissions")+' ('+grants.length+')</summary><div>'+grants.join(" · ")+'</div></details></section>';
+}
+
 export function workspace(admin,path,page) {
   const links=Object.keys(modules).filter(key=>allowed(admin,key)).map(key=>{
     const href="/admin/"+key;
     return '<a href="'+href+'" '+(path===href?'aria-current="page"':'')+'>'+label(key)+'</a>';
   }).join("");
   return {...page,admin:true,sidebar:'<aside class="rail"><strong><img src="'+logo+'" alt="">JSwb3</strong><small>'+words("管理后台","Administration")+'</small>'+links+'</aside>',
-    toolbar:'<b>JSwb3 · '+words("管理后台","Admin")+'</b>'+escape(admin.username)+" · "+escape(admin.uid)+form("/api/admin/logout",submit("退出后台","Sign out"))};
+    toolbar:'<b>JSwb3 · '+words("管理后台","Admin")+'</b>'+operatorPanel(admin)+form("/api/admin/logout",submit("退出后台","Sign out"))};
 }
 
 export async function dashboard({db,url},admin) {

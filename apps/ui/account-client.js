@@ -1,6 +1,7 @@
 "use strict";
 
 const messages = {
+  admin_changed:["当前登录账号与页面不一致。请刷新页面，核对账号后再操作。","The signed-in account changed. Refresh and verify the account."],
   price_conflict:["订单或付款状态已变化，或暂时无法生成新付款金额。请刷新后核对。","Order changed or no new payment amount is available. Refresh and check."],
   price_invalid:["请修改本金或费用，金额最多 6 位小数。商家承担时费用不得超过本金。","Change principal or fee. Use up to 6 decimals. Seller fee cannot exceed principal."],
   match_contact:["请填写联系方式，最多 120 个字符。","Enter your contact details (up to 120 characters)."],
@@ -172,7 +173,15 @@ function validateListing(form) {
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
-  if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
+  if (form.hasAttribute("data-release")) {
+    event.preventDefault();
+    const action=event.submitter?.textContent.trim()||"";
+    const ref=form.elements.namedItem("id")?.value;
+    const warning=form.elements.namedItem("action")?.value==="claim"
+      ?Array.from(form.closest("article")?.querySelectorAll(".operator-warning")||[],p=>p.textContent):[];
+    const context=form.dataset.operator?[form.dataset.operator,action+(ref?" #"+ref:""),...warning]:[];
+    if(!confirm([...context,localize("请核对信息，提交后无法撤销。确认继续？","This action is final. Continue?")].join("\n"))) return;
+  }
   event.preventDefault();
   if(form.hasAttribute("data-parameters")&&!confirm(localize("确认保存系统参数？已有订单、邀请及提现申请保持原规则。","Save parameters? Existing orders, invitations and withdrawals retain their terms.")))return;
   if(form.dataset.api==="/api/admin/role" && form.elements.id.value==="1" &&

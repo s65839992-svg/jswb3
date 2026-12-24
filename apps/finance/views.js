@@ -32,6 +32,11 @@ function summary(r,admin){
     item("累计手续费","Fees",amount(r.fees))+'</section>';
 }
 
+function financeForm(admin,endpoint,fields) {
+  const who=escape(admin.username+" · "+admin.uid+" · "+admin.role_name);
+  return form(endpoint,hidden("expectedAdmin",admin.uid)+fields,'data-release data-operator="'+who+'"');
+}
+
 async function walletPanel(context,admin,groups) {
   let html="<details><summary>"+words("出款钱包管理","Payout wallets")+"</summary>";
   for(const c of configurations(context.env)){
@@ -43,21 +48,21 @@ async function walletPanel(context,admin,groups) {
       const label=w===list[0]?["默认","Default"]:["已授权","Authorized"];
       options[w.address]=label.map(v=>v+" · "+address);
       html+=item(...label,address);
-      if(admin.owner&&w.id) html+=form("/api/admin/payout-wallet",hidden("network",c.network)+hidden("action","revoke")+
-        hidden("id",w.id)+hidden("address",address)+submit("撤销授权","Revoke"),"data-release");
+      if(admin.owner&&w.id) html+=financeForm(admin,"/api/admin/payout-wallet",hidden("network",c.network)+hidden("action","revoke")+
+        hidden("id",w.id)+hidden("address",address)+submit("撤销授权","Revoke"));
     }
     groups.set(c.network,{...c,options});
-    if(admin.owner) html+=form("/api/admin/payout-wallet",hidden("network",c.network)+hidden("action","add")+
+    if(admin.owner) html+=financeForm(admin,"/api/admin/payout-wallet",hidden("network",c.network)+hidden("action","add")+
       input("address",["授权钱包公开地址（勿填私钥）","Public address only (never a private key)"])+
       select("preferred",["用途","Usage"],{"0":["备用","Additional"],"1":["优先作为默认","Prefer as default"]},"0")+
-      submit("授权出款钱包","Authorize wallet"),"data-release");
+      submit("授权出款钱包","Authorize wallet"));
   }
   return html+"</details>";
 }
 
 function controls(r,admin,group) {
-  const action=(name,zh,en,fields="")=>form("/api/admin/withdrawal",hidden("id",r.id)+hidden("action",name)+
-    fields+submit(zh,en),"data-release");
+  const action=(name,zh,en,fields="")=>financeForm(admin,"/api/admin/withdrawal",hidden("id",r.id)+hidden("action",name)+
+    fields+submit(zh,en));
   const note=input("note",["处理依据（请勿填写密钥）","Evidence or reason (no secrets)"]);
   const review=admin.permissions.includes("withdrawals.review");
   const manage=admin.permissions.includes("withdrawals.manage");
@@ -65,11 +70,11 @@ function controls(r,admin,group) {
   if(r.status==="checking"&&r.note==="unauthorized"&&r.handler!==admin.id){
     if(r.attested===admin.id||r.signed) return "";
     if(r.attested?!admin.owner:!review) return "";
-    return form("/api/admin/payout-review",hidden("id",r.id)+hidden("stage",r.attested?"countersign":"attest")+
+    return financeForm(admin,"/api/admin/payout-review",hidden("id",r.id)+hidden("stage",r.attested?"countersign":"attest")+
       hidden("sender",r.actual_sender)+hidden("tx",r.tx)+hidden("block",r.confirmed_block)+
       input("reason",["平台出款依据（勿填密钥）","Evidence of platform payout (no secrets)"])+
       '<label><input type="checkbox" name="verified" value="yes" required>'+words("已独立核实平台实际出款及收款人到账","Independently verified platform payment and receipt")+'</label>'+
-      (r.attested?submit("复核并等待链上复验","Countersign for recheck"):submit("提交核查依据","Submit review")),"data-release");
+      (r.attested?submit("复核并等待链上复验","Countersign for recheck"):submit("提交核查依据","Submit review")));
   }
   if(!manage) return "";
   if(r.status==="approved") return group?.token===r.token?action("claim","领取出款任务","Claim payout",
@@ -85,6 +90,36 @@ function controls(r,admin,group) {
   return html;
 }
 
+// Exclude the handler from both exception review stages. Reviewers must be distinct.
+async function reviewTeam(db) {
+  const {results}=await db.prepare(`SELECT a.id,a.role_id=1 owner,
+    EXISTS(SELECT 1 FROM json_each(r.permissions) WHERE value='withdrawals.review') reviewer
+    FROM admins a JOIN admin_roles r ON r.id=a.role_id
+    WHERE a.enabled=1 AND EXISTS(SELECT 1 FROM json_each(r.permissions) WHERE value='finance.read')`).all();
+  return results;
+}
+
+function operatorNotice(r,admin,team) {
+  if(["released","paid"].includes(r.status)) return "";
+  const identity=escape(admin.username+" · "+admin.uid+" · "+admin.role_name);
+  let html='<p class="operator-line">'+words("当前操作人","Signed in as")+" · "+identity+"</p>";
+  if(r.approver) html+='<p>'+words("审核人","Approved by")+" · "+uid(r.approver,"A")+"</p>";
+  if(r.handler) html+='<p>'+words("领取人","Claimed by")+" · "+uid(r.handler,"A")+"</p>";
+  const claiming=r.status==="approved"&&admin.permissions.includes("withdrawals.manage");
+  if(!claiming&&!r.handler) return html;
+  const handler=r.handler||admin.id;
+  const others=team.filter(person=>person.id!==handler);
+  const canReview=others.some(o=>o.owner&&others.some(a=>a.reviewer&&a.id!==o.id));
+  const warn=(zh,en)=>'<p class="operator-warning" role="note">'+words(zh,en)+'</p>';
+  if(claiming&&r.approver===admin.id) html+=warn("你是本单审核人。需要分岗时，请切换至出款账号再领取。",
+    "You approved this request. Switch to the payout account for separate handling.");
+  if(!canReview) html+=warn(others.some(a=>a.owner)?"没有两名独立管理员可核查、复核。":"领取人不能复核本单，且没有其他超级管理员可最终复核。",
+    others.some(a=>a.owner)?"Two independent reviewers are unavailable.":"The handler cannot countersign. No other eligible super administrator is available.")+
+    warn("请勿使用未授权钱包。测试例外出款时，请在领取前切换至独立出款账号。",
+      "Do not use an unauthorized wallet. For exception tests, switch to a separate payout account before claiming.");
+  return html;
+}
+
 async function history(context,admin,user,groups) {
   const {db,url}=context;
   const search=(url.searchParams.get("q")||"").trim().slice(0,100);
@@ -96,7 +131,9 @@ async function history(context,admin,user,groups) {
   const args=[user?.id??0,status,search,admin?url.searchParams.get("id")||"":""];
   const {total}=await db.prepare("SELECT count(*) total"+filter).bind(...args).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/15)));
+  const team=admin&&total?await reviewTeam(db):[];
   const {results}=await db.prepare(`SELECT w.*,u.username,u.email,
+    (SELECT actor FROM withdrawal_events WHERE withdrawal=w.id AND status='approved' LIMIT 1) approver,
     (SELECT actor FROM payout_reviews WHERE withdrawal=w.id AND stage='attest') attested,
     (SELECT actor FROM payout_reviews WHERE withdrawal=w.id AND stage='countersign') signed,
     (SELECT reason FROM payout_reviews WHERE withdrawal=w.id AND stage='attest') evidence`+filter+
@@ -133,7 +170,7 @@ async function history(context,admin,user,groups) {
       "<p><time>"+stamp(e.occurred)+"</time>"+words(...states[e.status])+
       (admin?" · "+words("操作人","Operator")+" "+(e.actor?escape(e.actor_name)+" "+uid(e.actor,"A"):e.actor_name==="系统"?words("系统","System"):escape(e.actor_name))+
         (e.note?" · "+words("备注","Note")+" "+escape(e.note):"")+(e.tx?" · "+words("交易哈希","Transaction hash")+" "+escape(e.tx):""):"")+"</p>").join("")+(admin?pager(historyURL,historyPage,events.results[0]?.total||0,10):"")+"</details>";
-    if(admin) html+=controls(r,admin,groups.get(r.network));
+    if(admin) html+=operatorNotice(r,admin,team)+controls(r,admin,groups.get(r.network));
     html+="</article>";
   }
   return html+(total?"":words("暂无提现记录","No withdrawals"))+pager(url,n,total,15);

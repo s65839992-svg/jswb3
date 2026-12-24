@@ -1,5 +1,7 @@
 # JSwb3 项目进度
 
+> [PRD v0.28](https://docs.google.com/document/d/1MZmc4KXpDKAvNNqil4e1N5EH_hQQ_a90/edit) · 后台显示登录身份、角色及权限。提现领取前提示同人审核及例外复核缺员风险。切换账号后须刷新旧的资金操作页面。
+
 > 第 16 批更新 · [PRD v0.27](https://docs.google.com/document/d/1MdQRVIsEEPZgb16AOJt59lhCTd3SR3DP/edit)。独立提现 #4 已在 BSC Testnet 结清。0017 增加多钱包与双人复核，建议钱包不限制核销，实际以转账事件为准。见[验收与限制](batch-16-staging.md)。
 
 > 第 1～15 批已合并至 d5815e9。第 16 批依据 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit) 完成付款金额隔离、四项差异和增量迁移 0016，ab7d0a9 仅部署 staging。[验收结果及发布阻断项](batch-16-staging.md)优先于下方历史记录。

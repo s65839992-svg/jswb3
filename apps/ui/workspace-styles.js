@@ -12,6 +12,12 @@ body:has(.rail){background:#f7f8f4;color:#172921;font:15px/1.55 Inter,"PingFang 
 .rail~header,.rail~main{width:min(94%,1344px)}
 .rail~header{justify-content:flex-end;gap:12px;color:#596860;border-bottom:1px solid #dce4dc}
 .rail~header form{margin-right:auto}
+.operator-panel{flex:1 1 270px;min-width:0;overflow-wrap:anywhere;color:#133529}
+.operator-panel details{font-size:14px;margin:4px 0 0}
+.operator-panel summary{cursor:pointer;font-weight:600}
+.operator-role{display:inline-block;max-width:100%;border-radius:8px;padding:2px 10px;background:#d9f1e6;color:#104631;font-weight:700}
+.rail~main .operator-warning{padding:12px 14px;background:#fff5da;border-left:4px solid #ae6108;color:#713709;overflow-wrap:anywhere}
+.rail~main .operator-line{font-size:14px;font-weight:600;color:#154d39;overflow-wrap:anywhere}
 .rail~main h1{font-size:clamp(24px,3vw,34px);letter-spacing:-.03em}
 .rail~main h2{font-size:17px;margin:0 0 12px}
 .rail~main :is(section,article,.metric){border-color:#dce4dc;border-radius:13px}

@@ -21,7 +21,7 @@ export async function currentAdmin(context) {
   const id = await sessionId(context, "admin");
   if (!id) return null;
   const admin = await context.db.prepare(`
-    SELECT a.id, a.username, a.role_id, r.permissions
+    SELECT a.id, a.username, a.role_id, r.name AS role_name, r.permissions
     FROM admins a JOIN admin_roles r ON r.id = a.role_id WHERE a.id = ? AND a.enabled = 1
   `).bind(id).first();
   if (!admin) return null;
@@ -34,6 +34,11 @@ export async function requireAdmin(context, permission) {
   requireCondition(permission === "owner" ? admin.owner :
     admin.permissions.includes(permission) && (!exclusive.includes(permission) || admin.owner), 403, "forbidden");
   return admin;
+}
+
+// The rendered identity is a stale-page guard. Only the authenticated session grants permissions.
+export function checkFinanceActor(admin,body) {
+  requireCondition(body.expectedAdmin===admin.uid,409,"admin_changed");
 }
 
 function audit(db, admin, action, target) {

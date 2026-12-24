@@ -1,5 +1,5 @@
 import { clean,json,requireCondition } from "../worker/auth/http.js";
-import { requireAdmin } from "../worker/auth/admin.js";
+import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { configurations } from "../orders/chain.js";
 import { listingId } from "../listings/service.js";
 import { destination } from "./destination.js";
@@ -15,6 +15,7 @@ export async function wallets(db,config) {
 const success=()=>json({ok:true,destination:"/admin/withdrawals"});
 export async function manageWallet(context,body) {
   const admin=await requireAdmin(context,"owner");
+  checkFinanceActor(admin,body);
   const {db,env}=context;
   const config=configurations(env).find(c=>c.network===body.network);
   requireCondition(config,400,"invalid");
@@ -42,6 +43,7 @@ export async function reviewSender(context,body) {
   requireCondition(first||body.stage==="countersign",400,"invalid");
   const admin=await requireAdmin(context,first?"withdrawals.review":"owner");
   await requireAdmin(context,"finance.read");
+  checkFinanceActor(admin,body);
   const reason=clean(body.reason,300);
   requireCondition(reason&&body.verified==="yes"&&[body.tx,body.sender,body.block].every(v=>typeof v==="string"),400,"invalid");
   const row=await context.db.prepare(`INSERT INTO payout_reviews(withdrawal,tx,sender,block,stage,actor,reason)
