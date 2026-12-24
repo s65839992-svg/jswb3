@@ -1,5 +1,7 @@
 # JSwb3 项目进度
 
+> [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
+
 > [PRD v0.29](https://docs.google.com/document/d/1cmZJzzyfDwxkrqGJdqt66NUWwd-o-Fs4/edit) · 提现审核人与领取人必须是不同账号。超级管理员可审核、可最终复核，审核后不可领取同一申请。
 
 > [PRD v0.28](https://docs.google.com/document/d/1MZmc4KXpDKAvNNqil4e1N5EH_hQQ_a90/edit) · 后台显示登录身份、角色及权限。提现领取前提示同人审核及例外复核缺员风险。切换账号后须刷新旧的资金操作页面。

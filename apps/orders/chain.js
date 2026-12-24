@@ -85,6 +85,7 @@ async function record(db, config, event) {
         WHEN ?9 THEN 'credited' ELSE 'pending' END
     FROM (SELECT 1) LEFT JOIN orders o ON o.network=?1 AND o.token=?6 AND o.address=?7
       AND o.payable_amount=?10
+      AND NOT EXISTS (SELECT 1 FROM payout_links l WHERE l.network=?1 AND l.tx=?2)
     WHERE true
     ON CONFLICT(network,tx,event_index) DO UPDATE SET
       decimals=?11,final_micros=excluded.final_micros,
@@ -197,7 +198,7 @@ export async function payoutReceipt(config, row, wallets) {
   if (status!==0 && status!==1) return "mismatch";
   const decimals=quantity(await call("eth_call",{to:token,data:"0x313ce567"},"latest"));
   if (decimals<6||decimals>36) return "configuration";
-  const amount=BigInt(row.amount-row.fee)*10n**BigInt(decimals-6);
+  const amount=BigInt(row.amount-row.fee-row.delivered)*10n**BigInt(decimals-6);
   const topic=a=>"0x"+a.slice(2).padStart(64,"0");
   const allowed=wallets.filter(w=>w.added<=quantity(block.timestamp)&&w.address!==row.recipient);
   if (status===0) {
@@ -216,10 +217,18 @@ export async function payoutReceipt(config, row, wallets) {
     l.topics?.[0]?.toLowerCase()===transfer);
   const log=transfers[0];
   if (transfers.length!==1 || log.topics.length!==3 || !/^0x0{24}[0-9a-f]{40}$/i.test(log.topics[1]) ||
-      log.topics[2]?.toLowerCase()!==topic(row.recipient) ||
-      !hashPattern.test(log.data?.toLowerCase()) || BigInt(log.data)!==amount) return "mismatch";
+      !/^0x0{24}[0-9a-f]{40}$/i.test(log.topics[2]) ||
+      !hashPattern.test(log.data?.toLowerCase())) return "mismatch";
   const sender="0x"+log.topics[1].slice(-40).toLowerCase();
   if([row.recipient,token,hex(0).padEnd(42,"0")].includes(sender)) return "mismatch";
   const wallet=allowed.find(w=>w.address===sender);
-  return {height,sender,walletId:wallet?.id??null};
+  const recipient="0x"+log.topics[2].slice(-40).toLowerCase();
+  const raw=BigInt(log.data),scale=10n**BigInt(decimals-6);
+  if(raw<=0n||raw%scale!==0n||raw/scale>BigInt(Number.MAX_SAFE_INTEGER)||
+    [sender,token,hex(0).padEnd(42,"0")].includes(recipient)) return "mismatch";
+  const micros=Number(raw/scale);
+  const issue=recipient!==row.recipient
+    ?(recipient===config.address||recipient===row.sender||wallets.some(w=>w.address===recipient)?"returned":"external")
+    :raw<amount?"short":raw>amount?"excess":null;
+  return {height,sender,recipient,micros,issue,index:log.logIndex==null?null:quantity(log.logIndex),walletId:wallet?.id??null};
 }

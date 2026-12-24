@@ -20,3 +20,5 @@ english.set("你是本单审核人，不能领取。请由其他有出款权限�
 english.set("已审核待领取","Approved, awaiting claim");
 english.set("领取出款任务","Claim payout");
 english.set("审核通过","Approve");
+
+english.set("出款异常处理演示","Payout recovery demo");

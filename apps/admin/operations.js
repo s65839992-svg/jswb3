@@ -19,7 +19,8 @@ export async function review(context,body) {
   requireCondition([network,tx,index,note].every(v=>typeof v==="string"&&v.trim()&&v.length<=500),400,"invalid");
   const statement=context.db.prepare(`INSERT OR IGNORE INTO payment_reviews
     SELECT network,tx,event_index,?,unixepoch(),? FROM chain_events
-    WHERE network=? AND tx=? AND event_index=? AND status NOT IN ('credited','pending')`)
+    WHERE network=? AND tx=? AND event_index=? AND status NOT IN ('credited','pending')
+      AND NOT EXISTS(SELECT 1 FROM payout_links l WHERE l.network=chain_events.network AND l.tx=chain_events.tx)`)
     .bind(admin.id,note.trim(),network,tx,index);
   return commit(context,admin,statement,"payment.review",[network,tx,index].join("/"));
 }
@@ -106,7 +107,7 @@ export async function correct(context,body) {
   requireCondition([network,tx,index].every(v=>typeof v==="string"&&v.length>0&&v.length<=100)&&
     Number.isSafeInteger(Number(target))&&Number(target)>0&&["request","approve"].includes(action),400,"invalid");
   const args=[network,tx,index,Number(target),admin.id];
-  const eligible=" FROM correctable WHERE network=?1 AND tx=?2 AND event_index=?3 AND target=?4";
+  const eligible=" FROM correctable WHERE network=?1 AND tx=?2 AND event_index=?3 AND target=?4 AND NOT EXISTS(SELECT 1 FROM payout_links l WHERE l.network=?1 AND l.tx=?2)";
   const {db}=context;
   let statement;
   if(action==="request"){

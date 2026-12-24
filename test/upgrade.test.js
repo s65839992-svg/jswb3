@@ -47,3 +47,27 @@ test("0016 preserves pending whole quotes, day terms and legacy listings across 
   assert.equal(JSON.parse(row.terms).details.days,"3");
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
 });
+
+test("0018 preserves a held mismatched payout and excludes it from manual attribution",t=>{
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  const sql=name=>readFileSync("migrations/"+name,"utf8");
+  for(const file of readdirSync("migrations").sort().filter(f=>f.endsWith(".sql")&&f<"0018")) db.exec(sql(file));
+  db.exec(`
+    INSERT INTO users(id,registration_method,created_at) VALUES(145,'email',1);
+    INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee,status,tx,note)
+      VALUES(145,'prior','BEP20','token','base','customer',5000000,2500000,'checking','original','mismatch');
+    INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
+      VALUES('BEP20','original',7,100,1,'token','base','2500000000000000000','unassigned',18,2500000);
+  `);
+  const snapshot=()=>db.prepare("SELECT tx,status,note,available,reserved,withdrawn,fees FROM withdrawals JOIN funds ON funds.id=applicant").all();
+  const before=snapshot();
+  const migration=sql("0018_payout_recovery.sql");
+  db.exec("BEGIN;"+migration+"ROLLBACK;");
+  db.exec(migration);
+  assert.deepEqual(snapshot(),before);
+  assert.equal(db.prepare("SELECT count(*) n FROM payout_links WHERE tx='original'").get().n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM payout_cases").get().n,0);
+  assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+});

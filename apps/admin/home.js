@@ -51,7 +51,7 @@ export async function dashboard({db,url},admin) {
   const config=await parameters(db);
   const queues=[
     ["disputes","disputes","opened","decision IS NULL","待仲裁","Open disputes","pending"],
-    ["payments","chain_events","block_time","status NOT IN ('credited','pending') AND NOT EXISTS (SELECT 1 FROM payment_reviews r WHERE r.network=chain_events.network AND r.tx=chain_events.tx AND r.event_index=chain_events.event_index)","异常入账","Exceptions",""],
+    ["payments","chain_events","block_time","status NOT IN ('credited','pending') AND NOT EXISTS (SELECT 1 FROM payment_reviews r WHERE r.network=chain_events.network AND r.tx=chain_events.tx AND r.event_index=chain_events.event_index) AND NOT EXISTS(SELECT 1 FROM payout_links l WHERE l.network=chain_events.network AND l.tx=chain_events.tx)","异常入账","Exceptions",""],
     ["withdrawals","withdrawals","created","status NOT IN ('paid','released')","待处理提现","Active withdrawals",""]
   ].filter(([key])=>allowed(admin,key));
   const statements=queues.map(([key,table,time,condition])=>

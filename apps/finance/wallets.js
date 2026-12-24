@@ -55,6 +55,7 @@ export async function reviewSender(context,body) {
   const row=await context.db.prepare(`INSERT INTO payout_reviews(withdrawal,tx,sender,block,stage,actor,reason)
     SELECT id,tx,actual_sender,confirmed_block,?1,?2,?3 FROM withdrawals w
     WHERE id=?4 AND status='checking' AND note='unauthorized' AND tx=?5 AND actual_sender=?6 AND confirmed_block=?7
+      AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=w.id AND c.decision IS NULL)
       AND handler<>?2 AND (?1='attest' OR EXISTS(SELECT 1 FROM payout_reviews r WHERE r.withdrawal=w.id
         AND r.tx=w.tx AND r.sender=w.actual_sender AND r.block=w.confirmed_block AND r.stage='attest' AND r.actor<>?2))
     ON CONFLICT DO NOTHING RETURNING withdrawal`).bind(body.stage,admin.id,reason,listingId(body.id),body.tx,body.sender,body.block).first();

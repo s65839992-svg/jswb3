@@ -1,5 +1,7 @@
 # JSwb3 开发约定
 
+> [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
+
 ## 从这里开始
 
 1. 确认 origin 为 [s65839992-svg/jswb3](https://github.com/s65839992-svg/jswb3)，检查当前分支、工作树和远端 main。保留已有改动。新分支通常用 `codex/` 前缀。

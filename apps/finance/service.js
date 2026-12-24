@@ -79,19 +79,26 @@ export async function handle(context,body) {
     walletId=choices.find(w=>w.address===suggested)?.id;
     requireCondition(walletId!==undefined&&!choices.some(w=>w.address===request.recipient),409,"withdraw_conflict");
   }
+  // Old forms may target attempt one only. Never apply one to an approved retry.
+  const attempt=Number(body.attempt??1);
+  requireCondition(Number.isSafeInteger(attempt)&&attempt>0,400,"invalid");
   const row=await context.db.prepare(`UPDATE withdrawals SET suggested=coalesce(?8,suggested),status=?1,operator=?2,note=?3,updated=unixepoch(),
       started=CASE WHEN ?1='processing' THEN unixepoch() ELSE started END,
       handler=CASE WHEN ?1='processing' THEN ?2 ELSE handler END,tx=coalesce(?4,tx),checked=0
-    WHERE id=?5 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
+    WHERE id=?5 AND attempt=?10 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
       AND (?7!='claim' OR (operator<>?2 AND EXISTS(
         SELECT 1 FROM withdrawal_events e WHERE e.withdrawal=withdrawals.id
           AND e.status='approved' AND e.actor=withdrawals.operator)))
       AND (?9 IS NULL OR ?9=0 OR EXISTS(SELECT 1 FROM payout_wallets WHERE id=?9 AND revoked IS NULL AND address=?8))
       AND (?6!='processing' OR handler=?2)
-      AND (?7!='resolve' OR tx IS NULL OR note='failed')
+      AND (?7!='resolve' OR (delivered=0 AND (tx IS NULL OR note='failed')))
+      AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=withdrawals.id AND c.decision IS NULL)
+      AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.network=withdrawals.network AND c.tx=?4 AND c.decision='approve')
+      AND NOT EXISTS(SELECT 1 FROM payment_corrections c WHERE c.network=withdrawals.network AND c.tx=?4)
+      AND NOT EXISTS(SELECT 1 FROM chain_events e WHERE e.network=withdrawals.network AND e.tx=?4 AND e.order_id IS NOT NULL)
       AND (?1 NOT IN ('approved','processing') OR EXISTS(SELECT 1 FROM users WHERE id=applicant AND frozen=0))
       AND NOT EXISTS(SELECT 1 FROM withdrawals w WHERE w.network=withdrawals.network AND w.tx=?4)
-    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId).first();
+    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId,attempt).first();
   requireCondition(row,409,"withdraw_conflict");
   return json({ok:true,destination:"/admin/withdrawals"});
 }
@@ -111,19 +118,21 @@ export async function reconcile(env) {
     }
     const receipt=typeof result==="object"?result:null;
     // A countersignature cannot override a wrong chain, token, recipient, amount or block.
-    const exception=receipt?.walletId===null;
+    const exception=receipt?.walletId===null&&!receipt.issue;
     const reviewed=exception && await db.prepare(`SELECT 1 FROM payout_reviews
       WHERE withdrawal=? AND tx=? AND sender=? AND block=? AND stage='countersign'`)
       .bind(row.id,row.tx,receipt.sender,receipt.height).first();
-    const paid=receipt&&(!exception||reviewed);
+    const paid=receipt&&!receipt.issue&&(!exception||reviewed);
     const state=paid?"paid":result==="waiting"&&row.status==="broadcast"&&row.updated>Math.floor(Date.now()/1000)-1800?"broadcast":"checking";
-    const note=paid?(exception?"reviewed":"confirmed"):exception?"unauthorized":result;
+    const note=receipt?.issue??(paid?(exception?"reviewed":"confirmed"):exception?"unauthorized":result);
     // Check revocation again in the settlement statement, after the RPC round trip.
     await db.prepare(`UPDATE withdrawals SET status=?1,confirmed_block=?2,operator=NULL,note=?3,
-      actual_sender=?4,verified_wallet=?5,updated=CASE WHEN status!=?1 THEN unixepoch() ELSE updated END,checked=unixepoch()
-      WHERE id=?6 AND status=?7 AND tx=?8 AND (?5 IS NULL OR EXISTS(
+      actual_sender=?4,verified_wallet=?5,actual_recipient=?9,actual_micros=?10,transfer_index=?11,updated=CASE WHEN status!=?1 THEN unixepoch() ELSE updated END,checked=unixepoch()
+      WHERE id=?6 AND status=?7 AND tx=?8
+      AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=withdrawals.id AND c.decision IS NULL)
+      AND (?5 IS NULL OR EXISTS(
         SELECT 1 FROM payout_wallets WHERE id=?5 AND revoked IS NULL AND address=?4
           AND network=withdrawals.network AND token=withdrawals.token))`)
-      .bind(state,receipt?.height??null,note,receipt?.sender??null,receipt?.walletId||null,row.id,row.status,row.tx).run();
+      .bind(state,receipt?.height??null,note,receipt?.sender??null,receipt?.walletId||null,row.id,row.status,row.tx,receipt?.recipient??null,receipt?.micros??null,receipt?.index??null).run();
   }
 }

@@ -583,7 +583,7 @@ function adminList(key){
  const choices=publishTypes.map(([,label])=>label);
  const type=['listings','orders'].includes(key)?`<select id="admin-type" aria-label="订单类型">${options(['全部类型',...new Set([...choices,...(key==='orders'?['担保订单']:[]),...def.source().map(row=>adminOrderType(key,row))])])}</select>`:'';
  const create=key==='admins' ||key==='roles'?link('/admin/'+key+'/new','+ 新增','btn primary'):'';
- return title(def.label,'',create)+(key==='transfers'?balanceHolders()+payoutWalletDemo()+(currentAdmin()?.roleId==='R-001'?'<p class="operator-caution">超级管理员和提现审核员均可审核。审核人不能领取本单，异常出款由超级管理员最终复核。</p>':''):'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
+ return title(def.label,'',create)+(key==='transfers'?link('/admin/transfers/recovery','出款异常处理演示','btn')+balanceHolders()+payoutWalletDemo()+(currentAdmin()?.roleId==='R-001'?'<p class="operator-caution">超级管理员和提现审核员均可审核。审核人不能领取本单，异常出款由超级管理员最终复核。</p>':''):'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
 }
 const adminOrderType=(key,row)=>key==='orders'?(getItem(row.source)?.type||row.listingType||row.type):row.type;
 function adminRows(key,query,status='全部状态',type='全部类型'){
@@ -787,6 +787,7 @@ function render(){
  else if(path.startsWith('/wallet/transfer/'))html=back('/wallet','资金中心')+title('提现处理进度')+transferDetail(state.transfers.find(x=>x.id===third&&(x.userId||'U-109')===demoActor()?.id));
  else if(path==='/admin/login')html=adminLogin();
  else if(path==='/admin')html=adminDashboard();
+ else if(path==='/admin/transfers/recovery')html=recoveryDemo();
  else if(first==='admin'&&adminLists[second])html=third?adminDetail(second,third):adminList(second);
  else if(path==='/admin/settings')html=adminSettings();
  else if(path==='/admin/parameters')html=systemParameters();

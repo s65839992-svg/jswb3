@@ -43,6 +43,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     bindings: fixture,
     outboundService: async request => {
       const url = new URL(request.url);
+      if (url.hostname === "bsc.example") return globalThis.fetch(request.url,{body:await request.text()});
       if (url.hostname === "api.resend.com") {
         const mail = await request.json();
         assert.equal(mail.from,"JSwb3 <staging@example.test>");
@@ -71,7 +72,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -876,7 +877,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal((await funds()).reserved,2510000);
     assert.match(await (await sender("/admin/withdrawals?id="+pending.id)).text(),/领取出款任务/);
     await payoutAction("claim");
-    await payoutAction("register",{tx});
+    await payoutAction("register",{tx:word(7111)});
     blockTime=(await last()).started;
     solid=100;
     failed=false;
@@ -893,7 +894,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     for(const bad of [{data:word(1)},{address:address7},{topics:[transfer.topics[0],word(1),word(address7)]},{topics:[transfer.topics[0],word(address),word(1)]}]) {
       logs=[{...transfer,...bad}];
       await reconcile(payoutEnv);
-      assert.equal((await last()).note,bad.topics?.[1]===word(1)?"unauthorized":"mismatch");
+      assert.equal((await last()).note,bad.topics?.[1]===word(1)?"unauthorized":bad.topics?"external":bad.data&&network==="TRC20"?"short":"mismatch");
       assert.equal((await funds()).reserved,2510000);
     }
     await process7("resolve",{note:"not proven",final:"yes"},409);
@@ -922,7 +923,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user(apply,{body:request7()});
   await process7("approve");
   await payoutAction("claim");
-  await payoutAction("register",{tx},409);
+  await payoutAction("register",{tx:word(7111)},409);
   const failedHash="0x"+"9".repeat(64);
   await payoutAction("register",{tx:failedHash});
   const currentPayout=await last();
@@ -976,6 +977,91 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await reconcile(payoutEnv);
   assert.equal((await last()).note,"reviewed");
   assert.equal((await funds()).reserved,0);
+  // Recovery: independent approval never issues a transfer or creates a second hold.
+  const recoveryPath="/api/admin/payout-case";
+  const recoveryLog=(to,micros)=>({address:chain.token,logIndex:"0x7",topics:[
+    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(alternate),word(to)],
+    data:word(BigInt(micros)*10n**12n)});
+  let serial=9000;
+  const newTx=()=>word(++serial);
+  for(const [kind,resolution,to,part] of [
+    ["returned","retry",chain.address,10000],["external","retry","0x"+word(77).slice(-40),10000],
+    ["short","supplement",address7,4000],["excess","excess",address7,11000],
+    ["external","replace","0x"+"7".repeat(40),10000]
+  ]){
+    const baseline=await funds();
+    await user(apply,{body:request7()});
+    await process7("approve");
+    await payoutAction("claim");
+    const original=newTx(),replacement=newTx();
+    await payoutAction("register",{tx:original});
+    blockTime=(await last()).started;
+    logs=[recoveryLog(to,part)];
+    await reconcile(payoutEnv);
+    const exception=await last();
+    assert.equal(exception.note,kind);
+    assert.equal(exception.status,"checking");
+    const id=String(exception.id),url="/admin/withdrawals?id="+id;
+    const proposal={id,kind,attempt:"1",tx:original,expectedAdmin:reviewUID,action:"request",
+      resolution,verified:"yes",reason:"synthetic platform reconciliation",replacement};
+    if(kind==="returned"){
+      await reviewer(recoveryPath,{body:proposal,status:409});
+      await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
+        VALUES('BEP20',?,7,101,?,?,?,'10000000000000000','unassigned',18,10000)`)
+        .bind(original,blockTime,chain.token,chain.address).run();
+      assert.match(await (await reviewer(url)).text(),/申请重新出款/);
+      await owner("/api/admin/review",{body:{network:"BEP20",tx:original,index:"7",note:"conflict"},status:409});
+    }
+    await sender(recoveryPath,{body:{...proposal,expectedAdmin:senderUID},status:403});
+    await owner(recoveryPath,{body:{...proposal,expectedAdmin:ownerUID},status:403});
+    await reviewer(recoveryPath,{body:proposal});
+    await reviewer(recoveryPath,{body:proposal,status:409});
+    assert.match(await (await owner(url)).text(),/提交异常审批/);
+    const getId=async()=>String(await db.prepare("SELECT max(id) n FROM payout_cases").first("n"));
+    const approval={...proposal,caseId:await getId(),action:"approve",expectedAdmin:ownerUID};
+    await reviewer(recoveryPath,{body:{...approval,expectedAdmin:reviewUID},status:403});
+    if(kind==="returned"){
+      await owner(recoveryPath,{body:{...approval,action:"reject"}});
+      assert.equal((await last()).status,"checking");
+      await reviewer(recoveryPath,{body:proposal});
+      approval.caseId=await getId();
+    }
+    const originalLogs=logs;
+    logs=[];
+    await owner(recoveryPath,{body:approval,status:409});
+    assert.equal((await funds()).reserved,2510000);
+    logs=resolution==="replace"?[recoveryLog(address7,10000)]:originalLogs;
+    await owner(recoveryPath,{body:approval});
+    await owner(recoveryPath,{body:approval,status:409});
+    assert.equal((await last()).attempt,2);
+    if(resolution==="retry"||resolution==="supplement"){
+      assert.equal((await last()).status,"approved");
+      assert.equal((await funds()).reserved,2510000);
+      assert.equal((await last()).tx,null);
+      await payoutAction("claim",{},409);
+      await process7("claim",{attempt:"2"},403);
+      await payoutAction("claim",{attempt:"2"});
+      await payoutAction("register",{attempt:"2",tx:original},409);
+      await payoutAction("register",{attempt:"2",tx:replacement});
+      blockTime=(await last()).started;
+      logs=[recoveryLog(address7,10000-(resolution==="supplement"?part:0))];
+      logs[0].topics[1]=word(chain.address);
+    }
+    if(resolution==="replace") logs[0].topics[1]=word(chain.address);
+    await reconcile(payoutEnv);
+    await reconcile(payoutEnv);
+    assert.equal((await last()).status,"paid");
+    assert.equal((await funds()).reserved,0);
+    assert.equal((await funds()).fees,baseline.fees+2500000);
+    assert.equal((await funds()).available,baseline.available-2510000);
+    assert.equal(await db.prepare("SELECT count(*) n FROM withdrawal_events WHERE withdrawal=? AND status='paid'").bind(exception.id).first("n"),1);
+    assert.match(await (await owner(url)).text(),new RegExp(original));
+    if(kind==="returned"){
+      assert.match(await (await owner("/admin/payments?q="+original)).text(),/出款异常回流/);
+      await owner("/api/admin/review",{body:{network:"BEP20",tx:original,index:"7",note:"blocked"},status:409});
+    }
+  }
+  logs=[];
   await user("/api/matches/quote",{body:{id:3,price:24}});
   await oauth("/api/matches/confirm",{body:{id:3,revision:1}});
   const exp = await db.prepare("SELECT * FROM orders WHERE match_id=3").first();
@@ -1461,7 +1547,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",recoveryVersion:"18",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

@@ -1,3 +1,4 @@
+import { remedies,correctableHash } from "./recovery.js";
 import { wallets } from "./wallets.js";
 import { parameters, units } from "../admin/parameters.js";
 import { escape,form,hidden,input,submit,words } from "../ui/layout.js";
@@ -14,6 +15,13 @@ const states={
 };
 const networks={TRC20:["TRC20 · Nile","TRC20 · Nile"],BEP20:["BEP20 · BSC Testnet","BEP20 · BSC Testnet"]};
 const reasons={
+  returned:["出款异常回流 · 实际收款地址为平台钱包，禁止重转","Returned to platform wallet. Do not resend."],
+  external:["外部收款地址不符，须调查损失","Wrong external recipient. Investigate loss."],
+  excess:["转账超额，待核查差额","Overpayment under review"],
+  short:["转账不足，待核查差额","Shortfall under review"],
+  excess_reviewed:["超额已复核，按原申请结清","Excess reviewed, original request settled"],
+  corrected:["已补登记，等待重新查链","Reference corrected, awaiting chain check"],
+  retry_approved:["已批准重新领取，按本次应付金额操作","Approved for a new claim. Use the outstanding amount."],
   unauthorized:["出款地址未获授权，保持预留，切勿重转","Unauthorized sender. Held for review. Do not resend."],
   reviewed:["已双人复核并链上确认","Confirmed after dual review"],
   mismatch:["链上信息不匹配","Transfer mismatch"],configuration:["核对网络配置","Check network configuration"],
@@ -60,8 +68,72 @@ async function walletPanel(context,admin,groups) {
   return html+"</details>";
 }
 
+const labels={
+  retry:["申请重新出款","Request another payout"],supplement:["申请补足差额","Request shortfall payment"],
+  excess:["提交超额处理","Review excess payment"],replace:["补登记正确哈希","Correct transaction reference"]
+};
+function caseFields(r){
+  return hidden("id",r.id)+hidden("attempt",r.attempt)+hidden("tx",r.tx)+hidden("kind",r.note);
+}
+function verification(title){
+  return input("reason",title)+
+    '<label><input type="checkbox" name="verified" value="yes" required>'+
+    words("已核对原交易、实际收款人、款项归属及重复付款风险","I verified the original transaction, recipient, ownership and duplicate payment risk")+'</label>';
+}
+async function recoveryPanel(r,admin,history) {
+  const addr=a=>displayAddress(r.network,a);
+  let html="";
+  for(const c of history){
+    const state=c.decision==="approve"?["已批准","Approved"]:c.decision==="reject"?["已驳回，继续预留","Rejected, hold retained"]:["待超级管理员审批","Pending countersignature"];
+    html+='<details'+(!c.decision?' open':'')+'><summary>'+words("异常处理","Exception")+" #"+c.id+" · "+words(...labels[c.resolution])+" · "+words(...state)+"</summary>"+
+      item("原交易哈希","Original hash",escape(c.tx))+
+      (c.block?item("区块及事件","Block and event",c.block+" · "+(c.event_index??"—")):"")+
+      item("异常原因","Exception",words(...(reasons[c.kind]||reasons.mismatch)))+item("原出款人","Operator",uid(c.handler,"A"))+
+      item("本次应付","Expected",amount(c.expected))+
+      (c.sender?item("实际出款地址","Sender",await addr(c.sender)):"")+
+      (c.recipient?item("实际收款地址","Recipient",await addr(c.recipient))+item("实际金额","Transferred",amount(c.micros)):"")+
+      (c.replacement?item("更正哈希","Corrected hash",escape(c.replacement)):"")+
+      item("核查人","Reviewer",uid(c.reviewer,"A")+" · "+stamp(c.requested))+item("核查依据","Evidence",escape(c.evidence))+
+      (c.decision?item("审批人","Decision by",uid(c.approver,"A")+" · "+stamp(c.decided))+item("审批说明","Decision note",escape(c.explanation)):"")+"</details>";
+  }
+  if(r.status!=="checking"||!r.tx) return html;
+  if(r.note==="returned"&&r.return_ref){
+    html+=item("关联入账流水","Linked deposit",admin.permissions.includes("payments.read")?
+      '<a href="/admin/payments?id='+r.return_ref+'">#'+r.return_ref+'</a>':"#"+r.return_ref);
+  }
+  const pending=history.find(c=>!c.decision);
+  const formFor=fields=>financeForm(admin,"/api/admin/payout-case",caseFields(r)+fields);
+  if(pending){
+    if(admin.owner&&admin.id!==pending.reviewer&&admin.id!==r.handler)
+      html+=formFor(hidden("caseId",pending.id)+select("action",["审批结果","Decision"],{
+        approve:["批准并复验","Approve and recheck"],reject:["驳回并保持预留","Reject and retain hold"]},"")+
+        verification(["审批依据（勿填密钥）","Decision evidence (no secrets)"])+submit("提交异常审批","Submit decision"));
+    return html;
+  }
+  if(r.note==="returned"&&!r.return_ref) return html+
+    words("等待唯一未归属入账匹配，禁止重转。","Awaiting a matching unassigned deposit. Do not resend.");
+  if(remedies.has(r.note)&&(admin.owner||admin.id===r.handler))
+    return html+words("等待独立提现审核员核查。不得重新转账或释放。","Await independent review. Do not resend or release.");
+  if(admin.owner||admin.id===r.handler||!admin.permissions.includes("withdrawals.review")||r.attested)return html;
+  const remedy=remedies.get(r.note);
+  if(remedy){
+    const explanation={
+      external:["核查损失、追索与重新出款依据","Document loss, recovery and retry justification"],
+      returned:["核查回流归属及重新出款依据（不计收入）","Document returned funds and retry justification (not revenue)"],
+      short:["核查已付金额及补款依据","Document partial receipt and shortfall"],
+      excess:["核查超额差异与处理依据（仅按原申请结清）","Document excess handling (settle only the original request)"],
+      failed:["确认交易失败及重试依据","Verify failure and retry justification"]
+    };
+    html+=formFor(hidden("action","request")+hidden("resolution",remedy)+verification(explanation[r.note])+submit(...labels[remedy]));
+  }
+  if(correctableHash.has(r.note)) html+='<details><summary>'+words("仅限登记错哈希，禁止重新付款","Wrong hash only. Do not pay again.")+"</summary>"+
+    formFor(hidden("action","request")+hidden("resolution","replace")+input("replacement",["正确的原交易哈希","Correct original transaction hash"])+
+    verification(["更正依据","Reason for correction"])+submit(...labels.replace))+"</details>";
+  return html;
+}
+
 function controls(r,admin,group) {
-  const action=(name,zh,en,fields="")=>financeForm(admin,"/api/admin/withdrawal",hidden("id",r.id)+hidden("action",name)+
+  const action=(name,zh,en,fields="")=>financeForm(admin,"/api/admin/withdrawal",hidden("id",r.id)+hidden("attempt",r.attempt)+hidden("action",name)+
     fields+submit(zh,en));
   const note=input("note",["处理依据（请勿填写密钥）","Evidence or reason (no secrets)"]);
   const review=admin.permissions.includes("withdrawals.review");
@@ -89,7 +161,7 @@ function controls(r,admin,group) {
       action("register","登记交易哈希","Register hash",input("tx",["原交易哈希","Transaction hash"]));
     if(r.status==="processing") html+=action("uncertain","转入待核查","Flag as uncertain",note);
   }
-  if(r.status==="checking"&&(!r.tx||r.note==="failed")) html+=action("resolve","确认未转出并释放","Close and release",note+
+  if(!r.delivered&&r.status==="checking"&&(!r.tx||r.note==="failed")) html+=action("resolve","确认未转出并释放","Close and release",note+
     '<label><input type="checkbox" required name="final" value="yes">'+words("已核查原交易或托管记录，确认未转出且已不可能执行","Verified no payout occurred and execution is no longer possible")+'</label>');
   return html;
 }
@@ -138,7 +210,8 @@ async function history(context,admin,user,groups) {
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/15)));
   const team=admin&&total?await reviewTeam(db):[];
   const {results}=await db.prepare(`SELECT w.*,u.username,u.email,
-    (SELECT actor FROM withdrawal_events WHERE withdrawal=w.id AND status='approved' LIMIT 1) approver,
+    (SELECT actor FROM withdrawal_events WHERE withdrawal=w.id AND status='approved' ORDER BY id DESC LIMIT 1) approver,
+    (SELECT ref FROM payout_return_events WHERE withdrawal=w.id) return_ref,
     (SELECT actor FROM payout_reviews WHERE withdrawal=w.id AND stage='attest') attested,
     (SELECT actor FROM payout_reviews WHERE withdrawal=w.id AND stage='countersign') signed,
     (SELECT reason FROM payout_reviews WHERE withdrawal=w.id AND stage='attest') evidence`+filter+
@@ -146,6 +219,8 @@ async function history(context,admin,user,groups) {
   let html='<form method="get">'+(admin?input("q",["申请号、UID、用户名或邮箱","Request, UID, name or email"],"text",{optional:true,value:search}):"")+
     select("status",["状态","Status"],admin?{active:["待处理","Active"],...states}:states,status,["全部","All"],false)+submit("筛选","Filter")+"</form>";
 
+  const cases=admin&&results.length?(await db.prepare("SELECT * FROM payout_cases WHERE withdrawal IN ("+
+    results.map(()=>"?").join(",")+") ORDER BY id DESC").bind(...results.map(r=>r.id)).all()).results:[];
   for (const r of results) {
     const address=a=>displayAddress(r.network,a);
     html+='<article class="payout-record"><h2>'+(admin?'<a href="?id='+r.id+'">#'+r.id+'</a>':"#"+r.id)+' <span class="state-tag" data-tone="'+(r.status==="paid"?"confirmed":r.status==="released"?"closed":"review")+'">'+words(...states[r.status])+"</span></h2>"+
@@ -155,16 +230,23 @@ async function history(context,admin,user,groups) {
       "<p>"+words("提现网络","Network")+" · "+words(...networks[r.network])+"</p>"+
       '<div class="payout-amount">'+item("申请金额","Requested",amount(r.amount))+item("手续费","Fee",amount(r.status==="released"?0:r.fee))+
       (r.status==="released" ? item("已释放","Released",amount(r.amount)) :
-        r.status==="paid" ? item("链上确认到账","Confirmed payout",amount(r.amount-r.fee)) :
+        r.status==="paid" ? item("链上确认到账","Confirmed payout",amount(r.note==="excess_reviewed"?r.delivered+r.actual_micros:r.amount-r.fee)) :
         item("预计净到账","Estimated net",amount(r.amount-r.fee)))+"</div>"+item("收款地址","Recipient",await address(r.recipient))+
       item("测试代币合约","Test token contract",await address(r.token))+
+      (admin&&r.attempt>1?item("出款轮次","Attempt",String(r.attempt)):"")+
+      (admin&&["approved","processing"].includes(r.status)?item("本次应付净额","Outstanding net",amount(r.amount-r.fee-r.delivered)):"")+
+      (admin&&r.status==="checking"&&r.tx?'<p class="operator-warning">'+words("保持预留，禁止重复转账。核对原交易后按审批结果处理。","Keep funds held. Do not resend. Verify the original transaction before acting.")+"</p>":"")+
+      (admin&&r.delivered?item("此前已到账","Previously received",amount(r.delivered)):"")+
+      (admin&&r.actual_recipient?item("链上实际收款地址","Actual on-chain recipient",await address(r.actual_recipient)):"")+
+      (admin&&r.actual_micros?item("本次链上金额","On-chain amount",amount(r.actual_micros)):"")+
+      (admin&&["short","excess"].includes(r.note)?item("金额差异","Difference",amount(Math.abs(r.actual_micros-(r.amount-r.fee-r.delivered)))):"")+
       (admin&&r.suggested?item("领取时建议钱包","Suggested at claim",await address(r.suggested)):"")+
       (admin&&r.actual_sender?item("实际出款钱包","Actual sender",await address(r.actual_sender)):"")+
       (admin&&r.evidence?item("核查依据","Review evidence",escape(r.evidence)):"")+
       (admin&&r.status==="processing"?words("转账前核对上方授权列表。同网络任一有效授权钱包均可，净额只转一次。","Check the authorized list above. Send the net amount once from any active wallet on this network."):"")+
       (r.tx?item("交易哈希","Transaction",r.tx):"")+
       (r.confirmed_block?item("确认区块","Block",r.confirmed_block):"");
-    if(Object.hasOwn(reasons,r.note)&&!r.operator) html+="<p>"+words(...reasons[r.note])+"</p>";
+    if(Object.hasOwn(reasons,r.note)&&(!r.operator||["approved","paid","broadcast"].includes(r.status))) html+="<p>"+words(...reasons[r.note])+"</p>";
     const historyURL=new URL(url);
     historyURL.search=new URLSearchParams({id:r.id,history:"1"});
     const expanded=admin && url.searchParams.get("history")==="1";
@@ -175,7 +257,11 @@ async function history(context,admin,user,groups) {
       "<p><time>"+stamp(e.occurred)+"</time>"+words(...states[e.status])+
       (admin?" · "+words("操作人","Operator")+" "+(e.actor?escape(e.actor_name)+" "+uid(e.actor,"A"):e.actor_name==="系统"?words("系统","System"):escape(e.actor_name))+
         (e.note?" · "+words("备注","Note")+" "+escape(e.note):"")+(e.tx?" · "+words("交易哈希","Transaction hash")+" "+escape(e.tx):""):"")+"</p>").join("")+(admin?pager(historyURL,historyPage,events.results[0]?.total||0,10):"")+"</details>";
-    if(admin) html+=operatorNotice(r,admin,team)+controls(r,admin,groups.get(r.network));
+    if(admin){
+      const history=cases.filter(c=>c.withdrawal===r.id);
+      html+=operatorNotice(r,admin,team)+await recoveryPanel(r,admin,history);
+      if(!history.some(c=>!c.decision)) html+=controls(r,admin,groups.get(r.network));
+    }
     html+="</article>";
   }
   return html+(total?"":words("暂无提现记录","No withdrawals"))+pager(url,n,total,15);
