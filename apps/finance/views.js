@@ -1,3 +1,4 @@
+import { wallets } from "./wallets.js";
 import { parameters, units } from "../admin/parameters.js";
 import { escape,form,hidden,input,submit,words } from "../ui/layout.js";
 import { select } from "../listings/views.js";
@@ -13,6 +14,8 @@ const states={
 };
 const networks={TRC20:["TRC20 · Nile","TRC20 · Nile"],BEP20:["BEP20 · BSC Testnet","BEP20 · BSC Testnet"]};
 const reasons={
+  unauthorized:["出款地址未获授权，保持预留，切勿重转","Unauthorized sender. Held for review. Do not resend."],
+  reviewed:["已双人复核并链上确认","Confirmed after dual review"],
   mismatch:["链上信息不匹配","Transfer mismatch"],configuration:["核对网络配置","Check network configuration"],
   waiting:["等待最终确认","Awaiting finality"],unavailable:["回执暂不可用","Receipt unavailable"],
   confirmed:["链上已确认","Confirmed on chain"],failed:["链上交易失败","Failed on chain"],
@@ -29,15 +32,48 @@ function summary(r,admin){
     item("累计手续费","Fees",amount(r.fees))+'</section>';
 }
 
-function controls(r,admin) {
+async function walletPanel(context,admin,groups) {
+  let html="<details><summary>"+words("出款钱包管理","Payout wallets")+"</summary>";
+  for(const c of configurations(context.env)){
+    const list=await wallets(context.db,c);
+    const options={};
+    html+="<h3>"+words(...networks[c.network])+"</h3>";
+    for(const w of list){
+      const address=await displayAddress(c.network,w.address);
+      const label=w===list[0]?["默认","Default"]:["已授权","Authorized"];
+      options[w.address]=label.map(v=>v+" · "+address);
+      html+=item(...label,address);
+      if(admin.owner&&w.id) html+=form("/api/admin/payout-wallet",hidden("network",c.network)+hidden("action","revoke")+
+        hidden("id",w.id)+hidden("address",address)+submit("撤销授权","Revoke"),"data-release");
+    }
+    groups.set(c.network,{...c,options});
+    if(admin.owner) html+=form("/api/admin/payout-wallet",hidden("network",c.network)+hidden("action","add")+
+      input("address",["授权钱包公开地址（勿填私钥）","Public address only (never a private key)"])+
+      select("preferred",["用途","Usage"],{"0":["备用","Additional"],"1":["优先作为默认","Prefer as default"]},"0")+
+      submit("授权出款钱包","Authorize wallet"),"data-release");
+  }
+  return html+"</details>";
+}
+
+function controls(r,admin,group) {
   const action=(name,zh,en,fields="")=>form("/api/admin/withdrawal",hidden("id",r.id)+hidden("action",name)+
     fields+submit(zh,en),"data-release");
   const note=input("note",["处理依据（请勿填写密钥）","Evidence or reason (no secrets)"]);
   const review=admin.permissions.includes("withdrawals.review");
   const manage=admin.permissions.includes("withdrawals.manage");
   if(r.status==="pending"&&review) return action("approve","审核通过","Approve")+action("reject","驳回并释放","Reject and release",note);
+  if(r.status==="checking"&&r.note==="unauthorized"&&r.handler!==admin.id){
+    if(r.attested===admin.id||r.signed) return "";
+    if(r.attested?!admin.owner:!review) return "";
+    return form("/api/admin/payout-review",hidden("id",r.id)+hidden("stage",r.attested?"countersign":"attest")+
+      hidden("sender",r.actual_sender)+hidden("tx",r.tx)+hidden("block",r.confirmed_block)+
+      input("reason",["平台出款依据（勿填密钥）","Evidence of platform payout (no secrets)"])+
+      '<label><input type="checkbox" name="verified" value="yes" required>'+words("已独立核实平台实际出款及收款人到账","Independently verified platform payment and receipt")+'</label>'+
+      (r.attested?submit("复核并等待链上复验","Countersign for recheck"):submit("提交核查依据","Submit review")),"data-release");
+  }
   if(!manage) return "";
-  if(r.status==="approved") return action("claim","领取后再转账","Claim before sending");
+  if(r.status==="approved") return group?.token===r.token?action("claim","领取出款任务","Claim payout",
+    select("suggested",["建议出款钱包","Suggested wallet"],group.options,Object.keys(group.options)[0])):words(...reasons.configuration);
   let html="";
   if(["processing","checking"].includes(r.status)&&!r.tx&&admin.id===r.handler){
     html+="<strong>"+words("仅核查原交易，切勿重复转账。","Check the original transaction. Never send twice.")+"</strong>"+
@@ -49,7 +85,7 @@ function controls(r,admin) {
   return html;
 }
 
-async function history(context,admin,user) {
+async function history(context,admin,user,groups) {
   const {db,url}=context;
   const search=(url.searchParams.get("q")||"").trim().slice(0,100);
   const status=url.searchParams.get("status")||"";
@@ -60,7 +96,10 @@ async function history(context,admin,user) {
   const args=[user?.id??0,status,search,admin?url.searchParams.get("id")||"":""];
   const {total}=await db.prepare("SELECT count(*) total"+filter).bind(...args).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/15)));
-  const {results}=await db.prepare("SELECT w.*,u.username,u.email"+filter+
+  const {results}=await db.prepare(`SELECT w.*,u.username,u.email,
+    (SELECT actor FROM payout_reviews WHERE withdrawal=w.id AND stage='attest') attested,
+    (SELECT actor FROM payout_reviews WHERE withdrawal=w.id AND stage='countersign') signed,
+    (SELECT reason FROM payout_reviews WHERE withdrawal=w.id AND stage='attest') evidence`+filter+
     " ORDER BY w.created DESC,w.id DESC LIMIT 15 OFFSET ?5").bind(...args,(n-1)*15).all();
   let html='<form method="get">'+(admin?input("q",["申请号、UID、用户名或邮箱","Request, UID, name or email"],"text",{optional:true,value:search}):"")+
     select("status",["状态","Status"],admin?{active:["待处理","Active"],...states}:states,status,["全部","All"],false)+submit("筛选","Filter")+"</form>";
@@ -77,7 +116,10 @@ async function history(context,admin,user) {
         r.status==="paid" ? item("链上确认到账","Confirmed payout",amount(r.amount-r.fee)) :
         item("预计净到账","Estimated net",amount(r.amount-r.fee)))+"</div>"+item("收款地址","Recipient",await address(r.recipient))+
       item("测试代币合约","Test token contract",await address(r.token))+
-      (admin?item("指定出款钱包","Source wallet",await address(r.sender)):"")+
+      (admin&&r.suggested?item("领取时建议钱包","Suggested at claim",await address(r.suggested)):"")+
+      (admin&&r.actual_sender?item("实际出款钱包","Actual sender",await address(r.actual_sender)):"")+
+      (admin&&r.evidence?item("核查依据","Review evidence",escape(r.evidence)):"")+
+      (admin&&r.status==="processing"?words("转账前核对上方授权列表。同网络任一有效授权钱包均可，净额只转一次。","Check the authorized list above. Send the net amount once from any active wallet on this network."):"")+
       (r.tx?item("交易哈希","Transaction",r.tx):"")+
       (r.confirmed_block?item("确认区块","Block",r.confirmed_block):"");
     if(Object.hasOwn(reasons,r.note)&&!r.operator) html+="<p>"+words(...reasons[r.note])+"</p>";
@@ -91,7 +133,7 @@ async function history(context,admin,user) {
       "<p><time>"+stamp(e.occurred)+"</time>"+words(...states[e.status])+
       (admin?" · "+words("操作人","Operator")+" "+(e.actor?escape(e.actor_name)+" "+uid(e.actor,"A"):e.actor_name==="系统"?words("系统","System"):escape(e.actor_name))+
         (e.note?" · "+words("备注","Note")+" "+escape(e.note):"")+(e.tx?" · "+words("交易哈希","Transaction hash")+" "+escape(e.tx):""):"")+"</p>").join("")+(admin?pager(historyURL,historyPage,events.results[0]?.total||0,10):"")+"</details>";
-    if(admin) html+=controls(r,admin);
+    if(admin) html+=controls(r,admin,groups.get(r.network));
     html+="</article>";
   }
   return html+(total?"":words("暂无提现记录","No withdrawals"))+pager(url,n,total,15);
@@ -166,6 +208,8 @@ export async function financePage(context,user,admin) {
     "SELECT coalesce(sum(available),0) available,coalesce(sum(reserved),0) reserved,coalesce(sum(withdrawn),0) withdrawn,coalesce(sum(fees),0) fees FROM funds WHERE ?1=0")
     .bind(user?.id??0).first();
   let html=summary(row,admin);
+  const groups=new Map();
+  if(admin) html+=await walletPanel(context,admin,groups);
   if(user) {
     const config=await parameters(db);
     const fee=units(config.withdraw_fee);
@@ -186,6 +230,6 @@ export async function financePage(context,user,admin) {
   if(user&&view==="activity") return page(["资金中心","Balance"],html+await activity(context,user));
   const showCredits=url.searchParams.get("view")==="credits"||(user&&!url.searchParams.has("view")&&!url.searchParams.has("status"));
   if(showCredits) html+="<h2>"+words("收入与退款","Credits and refunds")+"</h2>"+await credits(context,user);
-  if(url.searchParams.get("view")!=="credits") html+="<h2>"+words("提现记录","Withdrawals")+"</h2>"+await history(context,admin,user);
+  if(url.searchParams.get("view")!=="credits") html+="<h2>"+words("提现记录","Withdrawals")+"</h2>"+await history(context,admin,user,groups);
   return page(user?["资金中心","Balance"]:["资金与提现管理","Funds and withdrawals"],html,!!admin);
 }

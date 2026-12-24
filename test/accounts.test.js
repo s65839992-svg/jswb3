@@ -71,7 +71,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -818,7 +818,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await sender(processPath,{body:{id:ref,action:"approve"},status:403});
   await reviewer(processPath,{body:{id:ref,action:"approve"}});
   await reviewer(processPath,{body:{id:ref,action:"claim"},status:403});
-  assert.match(await (await sender("/admin/withdrawals")).text(),/领取后再转账/);
+  assert.match(await (await sender("/admin/withdrawals")).text(),/领取出款任务/);
   await sender(processPath,{body:{id:ref,action:"claim"}});
   await process7("claim",{},409);
   await sender(processPath,{body:{id:ref,action:"uncertain",note:"timeout"}});
@@ -826,6 +826,13 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await funds()).reserved,2510000);
   await process7("resolve",{note:"no outstanding authorization",final:"yes"});
   assert.deepEqual(await funds(),before7);
+  const walletPath="/api/admin/payout-wallet",reviewPath="/api/admin/payout-review";
+  const alternate="0x"+"e".repeat(40);
+  const addWallet={network:"BEP20",address:alternate,action:"add",preferred:"0"};
+  await sender(walletPath,{body:addWallet,status:403});
+  await owner(walletPath,{body:addWallet});
+  await owner(walletPath,{body:addWallet,status:409});
+  await user(apply,{body:{...request7(),recipient:alternate},status:409});
   for (const config of chains) {
     const {network,token,address}=config;
     const body={...request7(),network,recipient:await displayAddress(network,address7)};
@@ -857,14 +864,26 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     for(const bad of [{data:word(1)},{address:address7},{topics:[transfer.topics[0],word(1),word(address7)]},{topics:[transfer.topics[0],word(address),word(1)]}]) {
       logs=[{...transfer,...bad}];
       await reconcile(payoutEnv);
-      assert.equal((await last()).note,"mismatch");
+      assert.equal((await last()).note,bad.topics?.[1]===word(1)?"unauthorized":"mismatch");
       assert.equal((await funds()).reserved,2510000);
     }
     await process7("resolve",{note:"not proven",final:"yes"},409);
-    logs=[transfer];
+    const second={...transfer,topics:[transfer.topics[0],word(alternate),word(address7)]};
+    logs=[transfer,second];
+    await reconcile(payoutEnv);
+    assert.equal((await last()).note,"mismatch");
+    logs=[second];
+    if(network==="TRC20"){
+      await reconcile(payoutEnv);
+      assert.equal((await last()).note,"unauthorized");
+      logs=[transfer];
+    } else {
+      assert.equal((await last()).suggested,address);
+    }
     await reconcile(payoutEnv);
     await reconcile(payoutEnv);
     assert.equal((await last()).status,"paid");
+    assert.equal((await last()).actual_sender,network==="BEP20"?alternate:address);
     assert.equal((await funds()).reserved,0);
   }
   assert.match(await (await user("/my/balance?status=paid")).text(),/链上确认到账/);
@@ -901,6 +920,31 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await db.prepare("SELECT count(*) n FROM withdrawal_events WHERE status='paid' AND actor IS NULL").first()).n,2);
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='withdraw_paid'").first()).n,2);
 
+  const walletId=(await db.prepare("SELECT id FROM payout_wallets WHERE address=?").bind(alternate).first()).id;
+  await owner(walletPath,{body:{...addWallet,id:String(walletId),action:"revoke"}});
+  await user(apply,{body:request7()});
+  const rid=String((await last()).id);
+  await reviewer(processPath,{body:{id:rid,action:"approve"}});
+  await sender(processPath,{body:{id:rid,action:"claim",suggested:alternate},status:409});
+  await sender(processPath,{body:{id:rid,action:"claim"}});
+  const testTx="0x"+"8".repeat(64);
+  await sender(processPath,{body:{id:rid,action:"register",tx:testTx}});
+  failed=false;
+  blockTime=(await last()).started;
+  logs=[{address:chain.token,topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(alternate),word(address7)],data:word(10000n*10n**12n)}];
+  await reconcile(payoutEnv);
+  assert.equal((await last()).note,"unauthorized");
+  const payoutReview={id:rid,stage:"attest",tx:testTx,sender:alternate,block:"101",verified:"yes",reason:"synthetic receipt"};
+  await sender(reviewPath,{body:payoutReview,status:403});
+  await owner(reviewPath,{body:{...payoutReview,stage:"countersign"},status:409});
+  await reviewer(reviewPath,{body:payoutReview});
+  await reconcile(payoutEnv);
+  assert.equal((await last()).status,"checking");
+  assert.match(await (await owner("/admin/withdrawals?id="+rid)).text(),/复核并等待链上复验/);
+  await owner(reviewPath,{body:{...payoutReview,stage:"countersign"}});
+  await reconcile(payoutEnv);
+  assert.equal((await last()).note,"reviewed");
+  assert.equal((await funds()).reserved,0);
   await user("/api/matches/quote",{body:{id:3,price:24}});
   await oauth("/api/matches/confirm",{body:{id:3,revision:1}});
   const exp = await db.prepare("SELECT * FROM orders WHERE match_id=3").first();
@@ -1386,7 +1430,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",quoteVersion:"16",parametersVersion:"15" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

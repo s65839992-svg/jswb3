@@ -3,7 +3,11 @@ import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
 import { requireAdmin } from "../worker/auth/admin.js";
 import { listingId } from "../listings/service.js";
-import { configurations,displayAddress,payoutReceipt } from "../orders/chain.js";
+import { configurations,payoutReceipt } from "../orders/chain.js";
+
+import { destination } from "./destination.js";
+import { wallets } from "./wallets.js";
+export { destination };
 
 export function micros(input,fee) {
   requireCondition(typeof input==="string" && /^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(input),400,"amount_invalid");
@@ -11,21 +15,6 @@ export function micros(input,fee) {
   const amount=Number(whole+fraction.padEnd(6,"0"));
   requireCondition(amount>fee,400,"amount_invalid");
   return amount;
-}
-
-export async function destination(network,input) {
-  const address=clean(input,64);
-  if(network==="BEP20") {
-    requireCondition(/^0x[\da-f]{40}$/i.test(address),400,"address_invalid");
-    return address.toLowerCase();
-  }
-  const alphabet="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-  requireCondition(/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address),400,"address_invalid");
-  let value=0n;
-  for(const char of address) value=value*58n+BigInt(alphabet.indexOf(char));
-  const hex="0x"+value.toString(16).slice(2,-8);
-  requireCondition(/^0x[\da-f]{40}$/.test(hex)&&await displayAddress(network,hex)===address,400,"address_invalid");
-  return hex;
 }
 
 export async function apply(context,body) {
@@ -46,7 +35,7 @@ export async function apply(context,body) {
   const db=context.db;
   const row=await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee)
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8 FROM funds f JOIN users u ON f.id=u.id
-    WHERE u.id=?1 AND u.frozen=0 AND f.available>=?7 AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
+    WHERE NOT EXISTS(SELECT 1 FROM payout_wallets WHERE network=?3 AND token=?4 AND address=?6 AND revoked IS NULL) AND u.id=?1 AND u.frozen=0 AND f.available>=?7 AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
     ON CONFLICT(applicant,submission) DO NOTHING RETURNING id`)
     .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee).first();
   if (!row) {
@@ -77,15 +66,26 @@ export async function handle(context,body) {
     requireCondition(/^0x[0-9a-f]{64}$/.test(tx),400,"invalid");
   }
   await requireAdmin(context,"finance.read");
-  const row=await context.db.prepare(`UPDATE withdrawals SET status=?1,operator=?2,note=?3,updated=unixepoch(),
+  let suggested=null, walletId=null;
+  if(action==="claim"){
+    const request=await context.db.prepare("SELECT network,token,recipient FROM withdrawals WHERE id=?").bind(listingId(body.id)).first();
+    const config=configurations(context.env).find(c=>c.network===request?.network&&c.token===request.token);
+    requireCondition(config,409,"chain_unavailable");
+    const choices=await wallets(context.db,config);
+    suggested=body.suggested||choices[0].address;
+    walletId=choices.find(w=>w.address===suggested)?.id;
+    requireCondition(walletId!==undefined&&!choices.some(w=>w.address===request.recipient),409,"withdraw_conflict");
+  }
+  const row=await context.db.prepare(`UPDATE withdrawals SET suggested=coalesce(?8,suggested),status=?1,operator=?2,note=?3,updated=unixepoch(),
       started=CASE WHEN ?1='processing' THEN unixepoch() ELSE started END,
       handler=CASE WHEN ?1='processing' THEN ?2 ELSE handler END,tx=coalesce(?4,tx),checked=0
     WHERE id=?5 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
+      AND (?9 IS NULL OR ?9=0 OR EXISTS(SELECT 1 FROM payout_wallets WHERE id=?9 AND revoked IS NULL AND address=?8))
       AND (?6!='processing' OR handler=?2)
       AND (?7!='resolve' OR tx IS NULL OR note='failed')
       AND (?1 NOT IN ('approved','processing') OR EXISTS(SELECT 1 FROM users WHERE id=applicant AND frozen=0))
       AND NOT EXISTS(SELECT 1 FROM withdrawals w WHERE w.network=withdrawals.network AND w.tx=?4)
-    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action).first();
+    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId).first();
   requireCondition(row,409,"withdraw_conflict");
   return json({ok:true,destination:"/admin/withdrawals"});
 }
@@ -100,13 +100,24 @@ export async function reconcile(env) {
     const config=configurations(env).find(c=>c.network===row.network);
     let result="configuration";
     if(config) {
-      try { result=await payoutReceipt(config,row); }
+      try { result=await payoutReceipt(config,row,await wallets(db,config)); }
       catch { result="unavailable"; }
     }
-    const paid=Number.isSafeInteger(result);
+    const receipt=typeof result==="object"?result:null;
+    // A countersignature cannot override a wrong chain, token, recipient, amount or block.
+    const exception=receipt?.walletId===null;
+    const reviewed=exception && await db.prepare(`SELECT 1 FROM payout_reviews
+      WHERE withdrawal=? AND tx=? AND sender=? AND block=? AND stage='countersign'`)
+      .bind(row.id,row.tx,receipt.sender,receipt.height).first();
+    const paid=receipt&&(!exception||reviewed);
     const state=paid?"paid":result==="waiting"&&row.status==="broadcast"&&row.updated>Math.floor(Date.now()/1000)-1800?"broadcast":"checking";
+    const note=paid?(exception?"reviewed":"confirmed"):exception?"unauthorized":result;
+    // Check revocation again in the settlement statement, after the RPC round trip.
     await db.prepare(`UPDATE withdrawals SET status=?1,confirmed_block=?2,operator=NULL,note=?3,
-      updated=CASE WHEN status!=?1 THEN unixepoch() ELSE updated END,checked=unixepoch()
-      WHERE id=?4 AND status=?5 AND tx=?6`).bind(state,paid?result:null,paid?"confirmed":result,row.id,row.status,row.tx).run();
+      actual_sender=?4,verified_wallet=?5,updated=CASE WHEN status!=?1 THEN unixepoch() ELSE updated END,checked=unixepoch()
+      WHERE id=?6 AND status=?7 AND tx=?8 AND (?5 IS NULL OR EXISTS(
+        SELECT 1 FROM payout_wallets WHERE id=?5 AND revoked IS NULL AND address=?4
+          AND network=withdrawals.network AND token=withdrawals.token))`)
+      .bind(state,receipt?.height??null,note,receipt?.sender??null,receipt?.walletId||null,row.id,row.status,row.tx).run();
   }
 }

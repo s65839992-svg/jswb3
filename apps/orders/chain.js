@@ -179,10 +179,10 @@ export async function scanAll(env) {
 }
 
 // Read-only verification. Never infer a failed payment from missing RPC data.
-export async function payoutReceipt(config, row) {
-  const {network,token,address,rpc}=config;
+export async function payoutReceipt(config, row, wallets) {
+  const {network,token,rpc}=config;
   const call=async(method,...params)=>(await post(rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
-  if (network!==row.network || address!==row.sender || token!==row.token ||
+  if (network!==row.network || token!==row.token ||
       quantity(await call("eth_chainId"))!==networks[network]) return "configuration";
   const receipt=await call("eth_getTransactionReceipt",row.tx);
   const height=quantity(receipt.blockNumber);
@@ -199,21 +199,27 @@ export async function payoutReceipt(config, row) {
   if (decimals<6||decimals>36) return "configuration";
   const amount=BigInt(row.amount-row.fee)*10n**BigInt(decimals-6);
   const topic=a=>"0x"+a.slice(2).padStart(64,"0");
+  const allowed=wallets.filter(w=>w.added<=quantity(block.timestamp)&&w.address!==row.recipient);
   if (status===0) {
     // A failed receipt has no Transfer event. Only a matching direct token call
     // can support manual release. Unknown calldata must remain on hold.
     const tx=await call("eth_getTransactionByHash",row.tx);
     const input="0xa9059cbb"+topic(row.recipient).slice(2)+amount.toString(16).padStart(64,"0");
     if (tx.hash?.toLowerCase()!==row.tx || tx.blockHash!==block.hash ||
-        quantity(tx.blockNumber)!==height || tx.from?.toLowerCase()!==address ||
+        quantity(tx.blockNumber)!==height || !allowed.some(w=>w.address===tx.from?.toLowerCase()) ||
         tx.to?.toLowerCase()!==token || quantity(tx.value)!==0 ||
         tx.input?.toLowerCase()!==input) return "mismatch";
     return "failed";
   }
-  const outgoing=receipt.logs.filter(l=>!l.removed && l.address?.toLowerCase()===token &&
-    l.topics?.length===3 && l.topics[0]?.toLowerCase()===transfer && l.topics[1]?.toLowerCase()===topic(address));
-  const log=outgoing[0];
-  if (outgoing.length!==1 || log.topics[2]?.toLowerCase()!==topic(row.recipient) ||
+  // A single unambiguous token transfer is required, including for manual review.
+  const transfers=receipt.logs.filter(l=>!l.removed && l.address?.toLowerCase()===token &&
+    l.topics?.[0]?.toLowerCase()===transfer);
+  const log=transfers[0];
+  if (transfers.length!==1 || log.topics.length!==3 || !/^0x0{24}[0-9a-f]{40}$/i.test(log.topics[1]) ||
+      log.topics[2]?.toLowerCase()!==topic(row.recipient) ||
       !hashPattern.test(log.data?.toLowerCase()) || BigInt(log.data)!==amount) return "mismatch";
-  return height;
+  const sender="0x"+log.topics[1].slice(-40).toLowerCase();
+  if([row.recipient,token,hex(0).padEnd(42,"0")].includes(sender)) return "mismatch";
+  const wallet=allowed.find(w=>w.address===sender);
+  return {height,sender,walletId:wallet?.id??null};
 }

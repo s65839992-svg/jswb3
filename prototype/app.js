@@ -565,6 +565,11 @@ function paged(items,draw,empty='没有匹配记录。',size=adminPageSize){
  return `<div data-paged><div>${items.length?items.map((item,index)=>`<div data-page-item="${Math.floor(index/size)+1}" ${index>=size?'hidden':''}>${draw(item,index)}</div>`).join(''):`<p class="muted">${empty}</p>`}</div><div class="actions divider pager" aria-label="分页"><button type="button" data-act="page|prev" disabled>上一页</button>${size===10?`<small>${language==="en"?items.length+" records":"共 "+items.length+" 条"}</small>`:""}<small data-page-count data-page="1" data-total="${total}">1 / ${total}</small><button type="button" data-act="page|next" ${total===1?'disabled':''}>下一页</button></div></div>`;
 }
 const filterableAdminLists=['listings','orders','cases','ledger','deposits','transfers'];
+function payoutWalletDemo(){
+ const list=state.payoutWallets||['Nile · A','Nile · B','BSC Testnet · A'];
+ const edit=currentAdmin()?.roleId==='R-001'?form('payoutDemo',select('网络','network',['Nile','BSC Testnet'])+field('演示钱包代号','alias','required maxlength="12"')+select('操作','change',['授权','设为默认','撤销授权']),'保存演示配置'):'';
+ return panel('出款钱包管理',rows(['Nile','BSC Testnet'].map(n=>[n,list.filter(v=>v.startsWith(n+' · ')).map(safe).join(' / ')]))+'<p>每组首项为默认钱包。同网络、同代币任一有效授权钱包均可出款。</p>'+edit);
+}
 function adminList(key){
  const def=adminLists[key];
  const placeholder=key==='users'?'搜索 UID、用户名、邮箱号':'搜索编号、UID、用户名或邮箱号';
@@ -572,7 +577,7 @@ function adminList(key){
  const choices=publishTypes.map(([,label])=>label);
  const type=['listings','orders'].includes(key)?`<select id="admin-type" aria-label="订单类型">${options(['全部类型',...new Set([...choices,...(key==='orders'?['担保订单']:[]),...def.source().map(row=>adminOrderType(key,row))])])}</select>`:'';
  const create=key==='admins' ||key==='roles'?link('/admin/'+key+'/new','+ 新增','btn primary'):'';
- return title(def.label,'',create)+(key==='transfers'?balanceHolders():'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
+ return title(def.label,'',create)+(key==='transfers'?balanceHolders()+payoutWalletDemo():'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
 }
 const adminOrderType=(key,row)=>key==='orders'?(getItem(row.source)?.type||row.listingType||row.type):row.type;
 function adminRows(key,query,status='全部状态',type='全部类型'){
@@ -674,7 +679,7 @@ function transferDetail(x,admin=false){
   '已广播':['确认链上成功','记录广播结果待核查'],
   '广播结果待核查':['确认链上成功','确认未转出且原交易无法执行','记录广播结果待核查']
  };
- if(admin&&transitions[x.status]) return `<div class="split">${details}${panel('客服处理',`<p>广播结果不明时保持预留并查询原交易。</p>`+form('transfer',select('处理结果','choice',transitions[x.status])+field('原交易哈希 / 托管单号','tx','value="'+safe(x.tx||'')+'"')+area('处理依据','note','required'),'记录处理结果',x.id))}</div>`;
+ if(admin&&transitions[x.status]) return `<div class="split">${details}${panel('客服处理',`<p>领取建议钱包仅供参考，以链上实际转出地址为准。</p><p>未授权地址继续预留，须由出款人以外的两人核查、复核并重新查链。</p>`+form('transfer',select('处理结果','choice',transitions[x.status])+field('原交易哈希 / 托管单号','tx','value="'+safe(x.tx||'')+'"')+area('处理依据','note','required'),'记录处理结果',x.id))}</div>`;
  return '<div class="payout-detail">'+orderBadge(x.status)+'<h2>'+safe(x.id)+' · '+money(x.amount)+' USDT</h2>'+details+'</div>';
 }
 const contactChannels=['QQ','微信','邮箱','Telegram','WhatsApp'];
@@ -1215,6 +1220,14 @@ app.addEventListener('submit',async e=>{
    else{setOrder(target.id,{status:x.previous||'履约中'});}
   }
   audit(id+' → '+x.status);save();render();flash('裁决已记录');
+ }else if(action==='payoutDemo'){
+  if(currentAdmin()?.roleId!=='R-001'||!v.alias.trim())return;
+  const list=state.payoutWallets||['Nile · A','Nile · B','BSC Testnet · A'];
+  const item=v.network+' · '+v.alias.trim();
+  if(v.change==='授权'&&!list.includes(item))list.push(item);
+  if(v.change==='设为默认'&&list.includes(item))list.unshift(...list.splice(list.indexOf(item),1));
+  if(v.change==='撤销授权'&&list.includes(item)&&v.alias.trim()!=='A')list.splice(list.indexOf(item),1);
+  state.payoutWallets=list;save();render();
  }else if(action==='transfer'){
   const x=state.transfers.find(w=>w.id===id);
   if(!x||['已确认','已释放'].includes(x.status))return;

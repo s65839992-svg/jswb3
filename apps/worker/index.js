@@ -1,3 +1,4 @@
+import { manageWallet, reviewSender } from "../finance/wallets.js";
 import { socialLogin, socialOptions } from "./auth/social.js";
 import { security, reprice } from "../admin/edits.js";
 import { parameters, parameterPage, saveParameters } from "../admin/parameters.js";
@@ -55,6 +56,8 @@ const post = {
   "/api/admin/review":review,
   "/api/admin/correction":correct,
   "/api/admin/withdrawal":handle,
+  "/api/admin/payout-wallet":manageWallet,
+  "/api/admin/payout-review":reviewSender,
   "/api/orders/deliver":deliver,
   "/api/orders/confirm":confirmDelivery,
   "/api/orders/dispute":dispute,
@@ -90,12 +93,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version','parameters_version','quote_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version','parameters_version','quote_version','payout_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,quoteVersion:versions.quote_version,parametersVersion:versions.parameters_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,payoutVersion:versions.payout_version,quoteVersion:versions.quote_version,parametersVersion:versions.parameters_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
