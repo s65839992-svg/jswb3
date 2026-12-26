@@ -245,7 +245,7 @@ async function history(context,admin,user,groups) {
       (admin&&r.evidence?item("核查依据","Review evidence",escape(r.evidence)):"")+
       (admin&&r.status==="processing"?words("转账前核对上方授权列表。同网络任一有效授权钱包均可，净额只转一次。","Check the authorized list above. Send the net amount once from any active wallet on this network."):"")+
       (r.tx?item("交易哈希","Transaction",r.tx):"")+
-      (r.confirmed_block?item("确认区块","Block",r.confirmed_block):"");
+      (r.confirmed_block?r.note==="unavailable"?item("上次确认区块（待复验）","Previous block (recheck pending)",r.confirmed_block):item("确认区块","Block",r.confirmed_block):"");
     if(Object.hasOwn(reasons,r.note)&&(!r.operator||["approved","paid","broadcast"].includes(r.status))) html+="<p>"+words(...reasons[r.note])+"</p>";
     const historyURL=new URL(url);
     historyURL.search=new URLSearchParams({id:r.id,history:"1"});

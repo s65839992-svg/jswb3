@@ -1,5 +1,7 @@
 # 原型验收差异清单
 
+> 复验节点暂不可用时，区块号明确标注为上次确认，禁止据此认定本次已核销。预留和改价仅优化查询，PRD v0.30 金额及角色规则不变。 [验收记录](batch-16-staging.md)
+
 > [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
 
 > [PRD v0.29](https://docs.google.com/document/d/1cmZJzzyfDwxkrqGJdqt66NUWwd-o-Fs4/edit) · 提现审核人与领取人必须是不同账号。超级管理员可审核、可最终复核，审核后不可领取同一申请。

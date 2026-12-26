@@ -71,3 +71,47 @@ test("0018 preserves a held mismatched payout and excludes it from manual attrib
   assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
 });
+
+test("0018 snapshot restores holds, retired payout hashes and exactly one settlement",t=>{
+  const dir=mkdtempSync(tmpdir()+"/jswb3-recovery-");
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  for(const f of readdirSync("migrations").sort().filter(f=>f.endsWith(".sql")&&f<"0019"))
+    db.exec(readFileSync("migrations/"+f,"utf8"));
+  db.exec(`
+    INSERT INTO users(id,email,registration_method,created_at) VALUES(145,'delivered+jswb5-snapshot@resend.dev','email',1);
+    INSERT INTO staging_credits(user_id,amount,reference) VALUES(145,10000000,'fixture');
+    INSERT INTO admin_roles(id,name,permissions) VALUES(81,'fixture','[]');
+    INSERT INTO admins(id,username,password_hash,totp_ciphertext,last_totp_step,role_id)
+      VALUES(81,'fixture1','disabled','disabled',1,81),(82,'fixture2','disabled','disabled',1,81),(83,'fixture3','disabled','disabled',1,81);
+    INSERT INTO withdrawals(id,applicant,submission,network,token,sender,recipient,amount,fee,status,tx,note,handler,started,confirmed_block,actual_recipient,actual_micros,transfer_index)
+      VALUES(1,145,'one','BEP20','token','base','customer',5000000,2500000,'checking','old','returned',81,1,100,'base',2500000,7),
+            (2,145,'two','BEP20','token','base','customer',5000000,2500000,'broadcast','second','',81,1,NULL,NULL,NULL,NULL);
+    INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
+      VALUES('BEP20','old',7,100,2,'token','base','2500000000000000000','unassigned',18,2500000);
+    INSERT INTO payout_cases(withdrawal,attempt,network,tx,handler,started,expected,kind,resolution,evidence,reviewer)
+      VALUES(1,1,'BEP20','old',81,1,2500000,'returned','retry','fixture',82);
+    UPDATE withdrawals SET status='paid',confirmed_block=102 WHERE id=2;
+  `);
+  const snapshot=d=>d.prepare("SELECT available,reserved,withdrawn,fees FROM funds WHERE id=145").get();
+  assert.deepEqual(Object.values(snapshot(db)),[0,5000000,5000000,2500000]);
+  const approve="UPDATE payout_cases SET decision='approve',decided=10,approver=83 WHERE withdrawal=1 AND decision IS NULL";
+  for(const phase of ["pending","approved"]){
+    if(phase==="approved") db.exec(approve);
+    const file=dir+"/"+phase+".sqlite";
+    db.prepare("VACUUM INTO ?").run(file);
+    const restored=new DatabaseSync(file);
+    try {
+      assert.deepEqual(snapshot(restored),snapshot(db));
+      if(phase==="pending") assert.equal(restored.prepare("SELECT count(*) n FROM payout_return_events").get().n,1);
+      assert.equal(restored.prepare(approve).run().changes,phase==="pending"?1:0);
+      assert.equal(restored.prepare(approve).run().changes,0);
+      assert.equal(restored.prepare("SELECT attempt FROM withdrawals WHERE status='approved' AND tx IS NULL").get().attempt,2);
+      assert.equal(restored.prepare("SELECT recovered FROM payout_links WHERE tx='old'").get().recovered,1);
+      assert.equal(restored.prepare("SELECT count(*) n FROM withdrawal_events WHERE status='paid'").get().n,1);
+      assert.deepEqual(snapshot(restored),snapshot(db));
+      assert.deepEqual(restored.prepare("PRAGMA foreign_key_check").all(),[]);
+      assert.equal(restored.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+    } finally { restored.close(); }
+  }
+});

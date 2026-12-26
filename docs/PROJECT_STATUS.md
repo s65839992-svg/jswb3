@@ -1,5 +1,7 @@
 # JSwb3 项目进度
 
+> 0019 为预留与改价添加精确金额索引。修复待审批异常占满出款扫描队列和临时故障丢失复验区块。#11、#12 已结清。下一项为新求购实付及重新交付，禁止复用历史付款。 [验收记录](batch-16-staging.md)
+
 > [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
 
 > [PRD v0.29](https://docs.google.com/document/d/1cmZJzzyfDwxkrqGJdqt66NUWwd-o-Fs4/edit) · 提现审核人与领取人必须是不同账号。超级管理员可审核、可最终复核，审核后不可领取同一申请。

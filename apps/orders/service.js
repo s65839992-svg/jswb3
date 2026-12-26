@@ -1,4 +1,4 @@
-import { observedAmounts } from "../orders/payment-slots.js";
+import { observedPayment } from "../orders/payment-slots.js";
 import { parameters } from "../admin/parameters.js";
 import { clean, emailAddress, json, now, requireCondition } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
@@ -100,7 +100,7 @@ export async function reserve(context,body) {
         SELECT 1 FROM orders WHERE network=?4 AND token=?5 AND address=?6 AND payable_amount=?7-discount
       ) AND NOT EXISTS (
         SELECT 1 FROM order_price_changes WHERE network=?4 AND token=?5 AND address=?6 AND retired_amount=?7-discount
-      ) AND ?7-discount NOT IN (${observedAmounts("?4","?5","?6")}) LIMIT 1)
+      ) AND NOT EXISTS (${observedPayment("?4","?5","?6","?7-amounts.discount")}) LIMIT 1)
       UPDATE orders SET coupon_discount=(SELECT discount FROM available),
         payable_amount=original_amount-(SELECT discount FROM available),
         network=?4,token=?5,address=?6,starts_at=unixepoch(),deadline=coalesce(deadline,unixepoch()+2700),state='pay'

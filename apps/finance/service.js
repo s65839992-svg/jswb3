@@ -107,10 +107,14 @@ export async function reconcile(env) {
   const db=env.DB;
   await db.prepare(`UPDATE withdrawals SET status='checking',note='timeout',operator=NULL,updated=unixepoch()
     WHERE status='processing' AND started<=unixepoch()-1800`).run();
-  const {results}=await db.prepare(`SELECT w.*,EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=w.id
-    AND c.attempt=w.attempt AND c.decision IS NULL AND c.kind='returned') AS pending_return
-    FROM withdrawals w WHERE status IN ('broadcast','checking')
-    AND tx IS NOT NULL AND NOT (status='checking' AND note='failed') ORDER BY checked,id LIMIT 4`).all();
+  // Open decisions freeze evidence. Only probe returned transfers in spare slots.
+  const {results}=await db.prepare(`SELECT w.*,c.id IS NOT NULL AS pending_return
+    FROM withdrawals w LEFT JOIN payout_cases c ON c.withdrawal=w.id
+      AND c.attempt=w.attempt AND c.decision IS NULL
+    WHERE w.status IN ('broadcast','checking') AND w.tx IS NOT NULL
+      AND NOT (w.status='checking' AND w.note='failed')
+      AND (c.id IS NULL OR c.kind='returned')
+    ORDER BY pending_return,w.checked,w.id LIMIT 4`).all();
   for(const row of results) {
     const config=configurations(env).find(c=>c.network===row.network);
     let result="configuration";
@@ -123,6 +127,12 @@ export async function reconcile(env) {
       if(row.note==="returned" && result!=="unavailable")
         console.log("payout check scheduled "+config.network+" "+(result?.issue==="returned"?"return verified":"changed"));
     }
+    if(row.pending_return){
+      await db.prepare(`UPDATE withdrawals SET checked=unixepoch() WHERE id=? AND attempt=? AND tx=?
+        AND EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=withdrawals.id AND c.decision IS NULL)`)
+        .bind(row.id,row.attempt,row.tx).run();
+      continue;
+    }
     const receipt=typeof result==="object"?result:null;
     // A countersignature cannot override a wrong chain, token, recipient, amount or block.
     const exception=receipt?.walletId===null&&!receipt.issue;
@@ -133,7 +143,7 @@ export async function reconcile(env) {
     const state=paid?"paid":result==="waiting"&&row.status==="broadcast"&&row.updated>Math.floor(Date.now()/1000)-1800?"broadcast":"checking";
     const note=receipt?.issue??(paid?(exception?"reviewed":"confirmed"):exception?"unauthorized":result);
     // Check revocation again in the settlement statement, after the RPC round trip.
-    await db.prepare(`UPDATE withdrawals SET status=?1,confirmed_block=?2,operator=NULL,note=?3,
+    await db.prepare(`UPDATE withdrawals SET status=?1,confirmed_block=CASE WHEN ?3='unavailable' THEN confirmed_block ELSE ?2 END,operator=NULL,note=?3,
       actual_sender=?4,verified_wallet=?5,actual_recipient=?9,actual_micros=?10,transfer_index=?11,updated=CASE WHEN status!=?1 THEN unixepoch() ELSE updated END,checked=unixepoch()
       WHERE id=?6 AND status=?7 AND tx=?8
       AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=withdrawals.id AND c.decision IS NULL)

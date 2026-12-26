@@ -72,7 +72,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -980,6 +980,15 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   logs=[{address:chain.token,topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(alternate),word(address7)],data:word(10000n*10n**12n)}];
   await reconcile(payoutEnv);
   assert.equal((await last()).note,"unauthorized");
+  receiptFailures=1;
+  await reconcile(payoutEnv);
+  const interrupted=await last();
+  assert.equal(interrupted.note,"unavailable");
+  assert.equal(interrupted.confirmed_block,101,"temporary outage discarded the original block");
+  assert.equal(interrupted.actual_sender,null);
+  assert.equal(interrupted.status,"checking");
+  assert.equal((await funds()).reserved,2510000);
+  await reconcile(payoutEnv);
   const payoutReview={expectedAdmin:reviewUID,id:rid,stage:"attest",tx:testTx,sender:alternate,block:"101",verified:"yes",reason:"synthetic receipt"};
   await sender(reviewPath,{body:payoutReview,status:403});
   await owner(reviewPath,{body:{...payoutReview,expectedAdmin:ownerUID,stage:"countersign"},status:409});
@@ -1100,6 +1109,27 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       await owner("/api/admin/review",{body:{network:"BEP20",tx:original,index:"7",note:"blocked"},status:409});
     }
   }
+  // Four open investigations must not consume the entire scheduled scan.
+  for(let i=0;i<5;i++){
+    const sample=newTx();
+    await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee,status,tx,note,started)
+      SELECT applicant,?,network,token,sender,recipient,amount,fee,?,?,?,started FROM withdrawals WHERE id=?`)
+      .bind(sample,i<4?"checking":"broadcast",sample,i<4?"external":"",rid).run();
+    if(i<4) await db.prepare(`INSERT INTO payout_cases(withdrawal,attempt,network,tx,handler,started,expected,kind,resolution,evidence,reviewer)
+      SELECT w.id,1,w.network,w.tx,c.handler,w.started,w.amount-w.fee,'external','retry','fixture',c.reviewer
+      FROM withdrawals w JOIN payout_cases c ON c.id=1 WHERE w.tx=?`).bind(sample).run();
+  }
+  const beforeQueue=await funds();
+  blockTime=(await last()).started;
+  logs=[recoveryLog(address7,10000)];
+  logs[0].topics[1]=word(chain.address);
+  await reconcile(payoutEnv);
+  await reconcile(payoutEnv);
+  assert.equal((await last()).status,"paid","pending cases starved a confirmed payout");
+  assert.equal((await funds()).reserved,beforeQueue.reserved-2510000);
+  assert.equal((await funds()).fees,beforeQueue.fees+2500000);
+  assert.equal((await funds()).available,beforeQueue.available);
+  assert.equal(await db.prepare("SELECT count(*) n FROM payout_cases WHERE decision IS NULL").first("n"),4);
   logs=[];
   await user("/api/matches/quote",{body:{id:3,price:24}});
   await oauth("/api/matches/confirm",{body:{id:3,revision:1}});
@@ -1586,7 +1616,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",recoveryVersion:"18",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",paymentLookupVersion:"19",recoveryVersion:"18",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {
