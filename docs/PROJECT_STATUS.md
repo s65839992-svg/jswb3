@@ -1,6 +1,6 @@
 # JSwb3 项目进度
 
-> [PRD v0.31](https://docs.google.com/document/d/1y3kzd2Z1X2E-Ayh-t0NlOetwRosdBUyG/edit) · 0020 异常款处置。提现审核员逐笔申请，超级管理员审批。可提现余额入账、原路退款、人工补单互斥。仅预发，订单 #26 三笔异常款均走余额路径，待分岗验收。
+> [PRD v0.31](https://docs.google.com/document/d/1y3kzd2Z1X2E-Ayh-t0NlOetwRosdBUyG/edit) · 0020 异常款处置。提现审核员逐笔申请，超级管理员审批。可提现余额入账、原路退款、人工补单互斥。仅预发，订单 #26 三笔异常款分岗审批及余额入账验收通过，合计 149.25 USDT。原路退款与人工补单待独立预发样本。
 
 
 > 异常入账专项已补强。补单申请和批准分别实时核链，未知精度旧流水仅展示原始单位，预留及改价排除潜在冲突。预发暂无合规新补单样本。 [验收记录](batch-16-staging.md)
