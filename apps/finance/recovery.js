@@ -1,6 +1,6 @@
 import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
-import { configurations,payoutReceipt } from "../orders/chain.js";
+import { configurations,payoutReceipt,payoutFailure } from "../orders/chain.js";
 import { listingId } from "../listings/service.js";
 import { wallets } from "./wallets.js";
 
@@ -25,7 +25,8 @@ async function verify(env,db,row,proposal) {
   try {
     result=await payoutReceipt(config,replace?{...row,tx:proposal.replacement}:row,list,true);
   } catch(error) {
-    const code=/ HTTP 429$/.test(error.message)?"payout_limit":"payout_rpc";
+    console.warn("payout check approval "+config.network+" "+payoutFailure(error));
+    const code=/ HTTP 429$/.test(payoutFailure(error))?"payout_limit":"payout_rpc";
     requireCondition(false,503,code);
   }
   requireCondition(result!=="configuration",409,"payout_config");

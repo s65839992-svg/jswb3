@@ -36,6 +36,11 @@ export async function displayAddress(network, address) {
 // Only controlled labels and numeric codes may enter Worker logs. Provider URLs can contain credentials.
 class ScanFailure extends Error {}
 
+// Do not log provider URLs, arbitrary exception messages, addresses or transaction data.
+export function payoutFailure(error) {
+  return error instanceof ScanFailure ? error.message : "unexpected response";
+}
+
 async function post(url, data) {
   const method = data.method ?? "getnowblock";
   let response;

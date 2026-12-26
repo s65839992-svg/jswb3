@@ -3,7 +3,7 @@ import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { listingId } from "../listings/service.js";
-import { configurations,payoutReceipt } from "../orders/chain.js";
+import { configurations,payoutReceipt,payoutFailure } from "../orders/chain.js";
 
 import { destination } from "./destination.js";
 import { wallets } from "./wallets.js";
@@ -114,7 +114,12 @@ export async function reconcile(env) {
     let result="configuration";
     if(config) {
       try { result=await payoutReceipt(config,row,await wallets(db,config)); }
-      catch { result="unavailable"; }
+      catch(error) {
+        console.warn("payout check scheduled "+config.network+" "+payoutFailure(error));
+        result="unavailable";
+      }
+      if(row.note==="returned" && result!=="unavailable")
+        console.log("payout check scheduled "+config.network+" "+(result?.issue==="returned"?"return verified":"changed"));
     }
     const receipt=typeof result==="object"?result:null;
     // A countersignature cannot override a wrong chain, token, recipient, amount or block.
