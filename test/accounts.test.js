@@ -1423,6 +1423,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(await state(e2),"pay");
     assert.deepEqual(await snapshot(e2),baseline);
     await owner(correction,{body:{...body,action:"approve"}});
+    await owner(correction,{body:{...body,action:"approve"},status:409});
+    await owner(correction,{body,status:409});
     await scan(db,chain);
     // A normal payment wins while the earlier correction awaits approval.
     const e3=await sample("B16-E3");
@@ -1494,13 +1496,23 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
         const claim={...approval,action:"claim",expectedAdmin:senderUID};
         await race(sender,claim);
         await sender(api,{body:{...claim,action:"register",hash},status:409});
-        await race(sender,{...claim,action:"register",hash:newTx()});
+        const registration={...claim,action:"register",hash:newTx()};
+        await race(sender,registration);
         blockTime=(await item()).started;
         logs=[recoveryLog("0x"+word(424242).slice(-40),amount)];
         logs[0].topics[1]=word(chain.address);
         await reconcileRefunds(payoutEnv);
         await reconcileRefunds(payoutEnv);
         assert.equal((await item()).state,"refunded");
+        await sender(api,{body:claim,status:409});
+        await sender(api,{body:registration,status:409});
+        await sender(api,{body:{...registration,hash:newTx()},status:409});
+        await owner(api,{body:approval,status:409});
+        for(const next of ["refund","credit"])
+          await reviewer(api,{body:{...req,kind:next,previous:approval.id},status:409});
+        assert.equal((await item()).refund_tx,registration.hash);
+        assert.equal(await db.prepare("SELECT count(*) n FROM deposit_history WHERE action_id=? AND state='refunded'")
+          .bind(approval.id).first("n"),1);
       }
       assert.deepEqual(await funds(),{...beforeCredit,available:beforeCredit.available+42123456});
     }
