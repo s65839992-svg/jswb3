@@ -185,7 +185,7 @@ export async function scanAll(env) {
 }
 
 // Read-only verification. Never infer a failed payment from missing RPC data.
-export async function payoutReceipt(config, row, wallets, retryOnce=false) {
+export async function payoutReceipt(config, row, wallets, retryOnce=false, probeArchive=false) {
   const {network,token,rpc}=config;
   // One shared retry budget per approval, only for read-only RPC requests.
   const read=async(url,data)=>{
@@ -202,14 +202,33 @@ export async function payoutReceipt(config, row, wallets, retryOnce=false) {
   if (network!==row.network || token!==row.token ||
       quantity(await call("eth_chainId"))!==networks[network]) return "configuration";
   let receipt,fromBlock=false;
-  try {
-    receipt=await call("eth_getTransactionReceipt",row.tx);
-  } catch(error) {
-    // Only an already observed BSC transaction has a trusted block locator.
-    // The saved evidence is never itself used as a replacement for a live receipt.
-    if(network!=="BEP20" || error.message!=="eth_getTransactionReceipt RPC missing result" ||
-       !Number.isSafeInteger(row.confirmed_block) || row.confirmed_block<1) throw error;
-    const all=await call("eth_getBlockReceipts",hex(row.confirmed_block));
+  const known=network==="BEP20" && Number.isSafeInteger(row.confirmed_block) && row.confirmed_block>0;
+  const archive=async()=>{
+    // Public testnet only. Never forward secrets, addresses, hashes or admin inputs.
+    const lookup=async(method,params)=>(await post("https://bsc-testnet.drpc.org",
+      {method,params,id:1,jsonrpc:"2.0"})).result;
+    if(quantity(await lookup("eth_chainId",[]))!==97) throw new ScanFailure("Wrong archive network");
+    const receipts=await lookup("eth_getBlockReceipts",[hex(row.confirmed_block)]);
+    console.log("payout check BEP20 archive read");
+    return receipts;
+  };
+  let all;
+  if(probeArchive && known){
+    all=await archive();
+  } else {
+    try {
+      receipt=await call("eth_getTransactionReceipt",row.tx);
+    } catch(error) {
+      if(!known || error.message!=="eth_getTransactionReceipt RPC missing result") throw error;
+      try {
+        all=await call("eth_getBlockReceipts",hex(row.confirmed_block));
+      } catch(blockError) {
+        if(blockError.message!=="eth_getBlockReceipts RPC missing result") throw blockError;
+        all=await archive();
+      }
+    }
+  }
+  if(all!==undefined){
     if(!Array.isArray(all)) throw new ScanFailure("Invalid block receipts");
     const hits=all.filter(r=>r?.transactionHash?.toLowerCase()===row.tx);
     if(hits.length!==1 || quantity(hits[0].blockNumber)!==row.confirmed_block) return "mismatch";

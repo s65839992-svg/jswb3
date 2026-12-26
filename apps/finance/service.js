@@ -107,13 +107,15 @@ export async function reconcile(env) {
   const db=env.DB;
   await db.prepare(`UPDATE withdrawals SET status='checking',note='timeout',operator=NULL,updated=unixepoch()
     WHERE status='processing' AND started<=unixepoch()-1800`).run();
-  const {results}=await db.prepare(`SELECT * FROM withdrawals WHERE status IN ('broadcast','checking')
+  const {results}=await db.prepare(`SELECT w.*,EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=w.id
+    AND c.attempt=w.attempt AND c.decision IS NULL AND c.kind='returned') AS pending_return
+    FROM withdrawals w WHERE status IN ('broadcast','checking')
     AND tx IS NOT NULL AND NOT (status='checking' AND note='failed') ORDER BY checked,id LIMIT 4`).all();
   for(const row of results) {
     const config=configurations(env).find(c=>c.network===row.network);
     let result="configuration";
     if(config) {
-      try { result=await payoutReceipt(config,row,await wallets(db,config)); }
+      try { result=await payoutReceipt(config,row,await wallets(db,config),false,!!row.pending_return); }
       catch(error) {
         console.warn("payout check scheduled "+config.network+" "+payoutFailure(error));
         result="unavailable";

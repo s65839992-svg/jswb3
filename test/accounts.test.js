@@ -43,7 +43,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     bindings: fixture,
     outboundService: async request => {
       const url = new URL(request.url);
-      if (url.hostname === "bsc.example") return globalThis.fetch(request.url,{body:await request.text()});
+      if (["bsc.example","bsc-testnet.drpc.org"].includes(url.hostname)) return globalThis.fetch(request.url,{body:await request.text()});
       if (url.hostname === "api.resend.com") {
         const mail = await request.json();
         assert.equal(mail.from,"JSwb3 <staging@example.test>");
@@ -504,7 +504,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   let blockTime = Math.floor(Date.now()/1000)-2;
   let failed = false;
   let failedCall;
-  let receiptFailures=0, blockMode="", blockTx;
+  let receiptFailures=0, blockMode="", blockTx, archiveReads=0;
   let wrongChain = false;
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     const tron = String(url).includes("nile");
@@ -513,6 +513,11 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     if(blockMode && method==="eth_getTransactionReceipt") return Response.json({result:null});
     if(blockMode && method==="eth_getBlockReceipts"){
       assert.deepEqual(params,["0x65"]);
+      if(blockMode.startsWith("archive")){
+        if(!String(url).includes("bsc-testnet.drpc.org")) return Response.json({result:null});
+        archiveReads++;
+        if(blockMode==="archiveMissing") return Response.json({result:null});
+      }
       const item={transactionHash:blockTx,transactionIndex:"0x0",blockNumber:"0x65",blockHash,status:"0x1",logs};
       return Response.json({result:blockMode==="duplicate"?[item,item]:[item]});
     }
@@ -1055,9 +1060,16 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
         assert.equal((await last()).attempt,1);
         assert.equal((await funds()).reserved,2510000);
       }
-      blockMode="valid";
+      blockMode="archiveMissing";
+      await owner(recoveryPath,{body:approval,status:503});
+      assert.equal((await last()).attempt,1);
+      blockMode="archiveValid";
+      await reconcile(payoutEnv);
+      assert.equal((await last()).attempt,1);
+      assert.equal(archiveReads,2);
     }
     await owner(recoveryPath,{body:approval});
+    if(kind==="returned") assert.equal(archiveReads,3);
     blockMode="";
     await owner(recoveryPath,{body:approval,status:409});
     assert.equal((await last()).attempt,2);
