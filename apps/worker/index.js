@@ -259,6 +259,7 @@ export default {
     const pathname = url.pathname;
     const context = { request, url, env, db: env.DB };
     try {
+      if (pathname==="/auth/apple/callback" && request.method==="POST") return await socialLogin(context,"apple","callback");
       if (pathname==="/api/orders/evidence" && request.method==="POST") return await upload(context);
       const file=/^\/admin\/evidence\/(\d+)\/(\d)$/.exec(pathname);
       if (file && request.method==="GET") return await picture(context,listingId(file[1]),Number(file[2]));

@@ -1,5 +1,8 @@
 # JSwb3 项目进度
 
+> [PRD v0.34](https://docs.google.com/document/d/1h1iBpv8pTP_isqWP6b14PYiJFqYWlt-l/edit) · Apple ID 共享已验证邮箱可登录原账户。隐藏邮箱不推断真实地址。旧版空账户仅在重新授权后按严格条件迁移登录关联，保留记录并撤销旧会话。Google 规则不变。
+
+
 > [PRD v0.33](https://docs.google.com/document/d/1o1czi49poFslm0yoDFKp1vgpi7d4OWs9/edit) · 快捷登录依次为 Google、Apple ID、Telegram、GitHub、X。Apple ID 使用服务端 ES256 自动签名。Google 已验证的 Gmail 或同域 Workspace 邮箱可匹配已有账户。用户本人完成真实授权，勿记录授权码或密钥。
 
 

@@ -1,10 +1,10 @@
-import { appleSettings, appleSecret } from "./apple.js";
+import { appleSettings, appleSecret, appleEmail, appleLinks } from "./apple.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { digest, randomToken } from "./crypto.js";
 import { cookie, cookieValue, destination, limit, now, redirect, requireCondition, sessionCookie } from "./http.js";
 
 const providers = {
-  apple: { name: "Apple ID", authorize: "https://appleid.apple.com/auth/authorize",
+  apple: { name: "Apple ID", scope: "email", authorize: "https://appleid.apple.com/auth/authorize",
     token: "https://appleid.apple.com/auth/token", issuer: "https://appleid.apple.com",
     keys: createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys")) },
   telegram: { name: "Telegram", authorize: "https://oauth.telegram.org/auth",
@@ -51,7 +51,7 @@ async function subjectFor(provider, cfg, code, verifier) {
       algorithms: provider === "apple" ? ["RS256"] : ["RS256", "ES256", "EdDSA"],
     });
     if (provider === "apple" && payload.nonce !== await digest(verifier)) return null;
-    return payload.sub;
+    return provider==="apple" ? {subject:payload.sub,email:appleEmail(payload)} : payload.sub;
   }
   if (!data.access_token) return null;
   headers.Authorization = "Bearer " + data.access_token;
@@ -66,6 +66,11 @@ export async function socialLogin(context, provider, action) {
   requireCondition(cfg, 503, "social_unavailable");
   const { id, uri, callback } = cfg;
   const key = "jswb3_" + provider;
+  // Apple sends a cross-site POST. Only this short-lived callback cookie is cross-site.
+  const flowCookie=(value,seconds)=>{
+    const raw=cookie(url,key,value,seconds,callback);
+    return provider==="apple"?raw.replace("SameSite=Lax","SameSite=None"):raw;
+  };
   // Bind each one-use state to the browser, app and callback, even for non-PKCE providers.
   const stateKey = (state, browser) => digest(JSON.stringify([uri, id, state, browser]));
   if (action === "start") {
@@ -79,7 +84,7 @@ export async function socialLogin(context, provider, action) {
       // Never expose or persist the probe. The exchange signs a fresh client secret.
       try { await appleSecret(cfg.secret,id); }
       catch { requireCondition(false,503,"social_unavailable"); }
-      params.set("response_mode", "query");
+      params.set("response_mode", "form_post");
       params.set("nonce", await digest(verifier));
     }
     if (cfg.pkce) {
@@ -92,27 +97,40 @@ export async function socialLogin(context, provider, action) {
         verifier, destination(url.searchParams.get("next")), now() + 600),
     ]);
     return redirect(cfg.authorize + "?" + params,
-      { "Set-Cookie": cookie(url, key, browser, 600, callback) });
+      { "Set-Cookie": flowCookie(browser,600) });
   }
-  const state = url.searchParams.get("state"), browser = cookieValue(request, key);
+  let params=url.searchParams;
+  if(provider==="apple"){
+    requireCondition(request.method==="POST" && /^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get("Content-Type")||""),400,"oauth_state");
+    requireCondition(Number(request.headers.get("Content-Length")||0)<=16384,400,"oauth_state");
+    const text=await request.text();
+    requireCondition(text.length<=16384,400,"oauth_state");
+    params=new URLSearchParams(text);
+    requireCondition(params.getAll("state").length===1 && params.getAll("code").length===1,400,"oauth_state");
+  }
+  const state = params.get("state"), browser = cookieValue(request, key);
   requireCondition(state && browser, 400, "oauth_state");
   const flow = await db.prepare("DELETE FROM oauth_states WHERE state = ? AND expires_at > ? RETURNING verifier, destination")
     .bind(await stateKey(state, browser), now()).first();
-  const code = url.searchParams.get("code");
-  requireCondition(flow && code && !url.searchParams.has("error"), 400, "oauth_state");
-  let subject;
+  const code = params.get("code");
+  requireCondition(flow && code && !params.has("error"), 400, "oauth_state");
+  let subject,verified=null;
   try {
-    subject = await subjectFor(provider, cfg, code, flow.verifier);
+    const result=await subjectFor(provider,cfg,code,flow.verifier);
+    if(provider==="apple" && result) ({subject,email:verified}=result);
+    else subject=result;
   } catch {
     requireCondition(false, 502, "oauth_failed");
   }
   requireCondition(typeof subject === "string" && subject.trim() && subject.length <= 255, 502, "oauth_failed");
 
-  // For these providers never infer account ownership from a provider email or display name.
+  // Only verified Apple claims can link a mailbox in this flow.
   await db.batch([
+    ...appleLinks(db,subject,verified),
     db.prepare(`INSERT INTO users(registration_method, created_at)
-      SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM oauth_identities WHERE provider = ? AND subject = ?)`)
-      .bind(provider, now(), provider, subject),
+      SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM oauth_identities WHERE provider = ? AND subject = ?)
+        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
+      .bind(provider, now(), provider, subject,verified),
     db.prepare("INSERT INTO oauth_identities SELECT ?, ?, last_insert_rowid() WHERE changes() = 1").bind(provider, subject),
   ]);
   const user = await db.prepare(`SELECT users.id, users.frozen FROM oauth_identities
@@ -120,6 +138,6 @@ export async function socialLogin(context, provider, action) {
   requireCondition(user && !user.frozen, 403, "credentials");
   const headers = new Headers({ Location: destination(flow.destination), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   headers.append("Set-Cookie", await sessionCookie(context, "user", user.id));
-  headers.append("Set-Cookie", cookie(url, key, "", 0, callback));
+  headers.append("Set-Cookie", flowCookie("",0));
   return new Response(null, { status: 303, headers });
 }

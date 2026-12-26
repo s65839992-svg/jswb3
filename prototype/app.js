@@ -298,7 +298,7 @@ function publish(kind){
 const codeInput=()=>field('邮箱验证码','code','inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="演示验证码 123456"');
 function authPage(){
  const inputs=field('邮箱','email','required','email')+`<div class="actions full" role="group" aria-label="邮箱验证">${btn('邮箱验证码','login-mode|code','primary')}${btn('密码','login-mode|password')}</div><div class="stack full" data-credential="code">${codeInput()}<div>${btn('获取演示验证码','otp')}</div></div><div class="full" data-credential="password" hidden>${field('密码','password','disabled autocomplete="current-password"','password')}</div>`;
- return `<div class="center">${title('邮箱登录 / 注册','已验证的 Gmail 或 Google Workspace 邮箱可登录同邮箱账户。')}${panel('',form('login',inputs,'继续')+`<div class="divider"><div class="actions">${oauthProviders.map(x=>btn(x,'oauth|'+x)).join('')}</div><small>第三方授权为演示操作。</small></div>`)}</div>`;
+ return `<div class="center">${title('邮箱登录 / 注册','Apple ID 共享的已验证邮箱、Gmail 或同域 Google Workspace 邮箱可登录已有账户。隐藏邮箱不会匹配真实地址。')}${panel('',form('login',inputs,'继续')+`<div class="divider"><div class="actions">${oauthProviders.map(x=>btn(x,'oauth|'+x)).join('')}</div><small>第三方授权为演示操作。</small></div>`)}</div>`;
 }
 const invalidEscrowEmail='您输入的买家/商家邮箱不存在，请输入正确的邮箱。';
 function escrowPerson(email=''){

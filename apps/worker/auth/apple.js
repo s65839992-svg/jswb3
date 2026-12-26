@@ -37,3 +37,37 @@ export async function appleSecret({team,kid,pem},id) {
     .setIssuer(team).setSubject(id).setAudience("https://appleid.apple.com")
     .setIssuedAt(issued).setExpirationTime(issued+300).sign(key);
 }
+
+// Only claims returned by jwtVerify are passed here. Never trust the HTML form's user field.
+export function appleEmail(payload) {
+  if (![true,"true"].includes(payload.email_verified) || typeof payload.email!=="string") return null;
+  const address=payload.email.trim().toLowerCase();
+  if(address.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return null;
+  // A relay alias cannot establish ownership of the mailbox behind it.
+  if([true,"true"].includes(payload.is_private_email) || address.endsWith("@privaterelay.appleid.com")) return null;
+  return address;
+}
+
+export function appleLinks(db,subject,email){
+  if(!email) return [];
+  const target=`SELECT u.id FROM users u WHERE u.email=?2 AND u.frozen=0
+    AND NOT EXISTS(SELECT 1 FROM oauth_identities i WHERE i.provider='apple' AND i.user_id=u.id)`;
+  return [
+    db.prepare(`UPDATE oauth_identities SET user_id=(${target})
+      WHERE provider='apple' AND subject=?1 AND EXISTS(${target})
+        AND user_id IN (SELECT a.id FROM users a WHERE a.frozen=0 AND a.registration_method='apple'
+          AND a.email IS NULL AND a.username='' AND a.account_label='' AND a.password_hash IS NULL
+          AND (SELECT count(*) FROM oauth_identities WHERE user_id=a.id)=1
+          AND NOT EXISTS(SELECT 1 FROM orders WHERE buyer=a.id OR seller=a.id)
+          AND NOT EXISTS(SELECT 1 FROM invitations WHERE creator=a.id OR recipient=a.id)
+          AND NOT EXISTS(SELECT 1 FROM listings WHERE owner_id=a.id)
+          AND NOT EXISTS(SELECT 1 FROM listing_matches WHERE matcher_id=a.id)
+          AND NOT EXISTS(SELECT 1 FROM staging_credits WHERE user_id=a.id)
+          AND NOT EXISTS(SELECT 1 FROM withdrawals WHERE applicant=a.id)
+          AND NOT EXISTS(SELECT 1 FROM deposit_actions WHERE beneficiary=a.id)
+          AND NOT EXISTS(SELECT 1 FROM settlements WHERE beneficiary=a.id))`).bind(subject,email),
+    db.prepare(`INSERT INTO oauth_identities(provider,subject,user_id)
+      SELECT 'apple',?1,id FROM (${target})
+      WHERE NOT EXISTS(SELECT 1 FROM oauth_identities WHERE provider='apple' AND subject=?1)`).bind(subject,email)
+  ];
+}

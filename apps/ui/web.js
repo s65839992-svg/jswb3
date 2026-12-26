@@ -20,7 +20,7 @@ export function loginPage(next, googleEnabled, providers = []) {
       ${form("/api/user/login", emailInput() + input("password", password, "password", { autocomplete: "current-password" }) +
         hidden("method", "password") + returnTo + submit("登录", "Sign in"))}</section></div>
       <section><h2>${words("快捷登录", "Social sign-in")}</h2>
-      <p>${words("已验证的 Gmail 或 Google Workspace 邮箱可登录同邮箱账户。新账户发布前需验证邮箱。", "Verified Gmail or Google Workspace addresses can sign in to matching accounts. New accounts must verify an email before publishing.")}</p>
+      <p>${words("Apple ID 共享的已验证邮箱、Gmail 或同域 Google Workspace 邮箱可登录已有账户。隐藏邮箱不会匹配真实地址。新账户发布前需验证邮箱。", "Verified shared Apple, Gmail or same-domain Workspace emails can sign in to matching accounts. Hidden addresses do not identify your real email. New accounts must verify an email before publishing.")}</p>
       <div class="social-options">${options.map(({ key, name, enabled }) => enabled
         ? `<a class="btn" href="/auth/${key}/start?next=${encodeURIComponent(next)}">${name}</a>`
         : `<button type="button" disabled>${name}<small>${words("暂不可用", "Unavailable")}</small></button>`

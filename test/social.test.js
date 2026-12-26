@@ -21,6 +21,7 @@ test("Four social providers use separate identities and one-use browser-bound ca
   bindings.APPLE_TEAM_ID="ABCDE12345";
   bindings.APPLE_KEY_ID="12345ABCDE";
   bindings.APPLE_PRIVATE_KEY=(await exportPKCS8(signing.privateKey)).replaceAll("\n","\\n");
+  let claims={},appleSub="123";
   let params, invalid = false, badNonce=false, signed=0;
   const runtime = new Miniflare(convertV4MiniflareOptions({
     modules: true, scriptPath: ".cloudflare/output/v1/workers/default/bundle/index.js",
@@ -44,9 +45,9 @@ test("Four social providers use separate identities and one-use browser-bound ca
         signed++;
       }
       if (id === "apple" || id === "telegram") {
-        const id_token = await new SignJWT({ nonce: badNonce?"wrong":params.get("nonce") }).setProtectedHeader({ alg: "RS256", kid: "test" })
+        const id_token = await new SignJWT({ ...claims, nonce: badNonce?"wrong":params.get("nonce") }).setProtectedHeader({ alg: "RS256", kid: "test" })
           .setIssuedAt().setExpirationTime("5m").setAudience(invalid ? "other" : id)
-          .setIssuer(url.origin).setSubject("123").sign(privateKey);
+          .setIssuer(url.origin).setSubject(id==="apple"?appleSub:"123").sign(privateKey);
         return Response.json({ id_token });
       }
       return Response.json({ access_token: randomToken() });
@@ -73,7 +74,7 @@ test("Four social providers use separate identities and one-use browser-bound ca
   }
   for (const name of names) {
     assert.ok(login.includes("/auth/" + name + "/start"));
-    async function run(expected) {
+    async function run(expected,matched=false) {
       const path = "/auth/" + name;
       const start = await get(path + "/start?next=%2Fpublish");
       assert.equal(start.status, 303);
@@ -81,13 +82,26 @@ test("Four social providers use separate identities and one-use browser-bound ca
       const cookie = start.headers.get("Set-Cookie").split(";")[0];
       const callback = path + "/callback?code=demo&state=" + params.get("state");
       assert.equal((await get(callback)).status, 400);
-      const response = await get(callback, cookie);
+      const submit=()=> name!=="apple"?get(callback,cookie):runtime.dispatchFetch(origin+path+"/callback",{
+        method:"POST",headers:{Cookie:cookie,"Content-Type":"application/x-www-form-urlencoded",Origin:"https://appleid.apple.com"},
+        body:new URLSearchParams({code:"demo",state:params.get("state"),user:JSON.stringify({email:"untrusted@example.test"})}).toString(),
+        redirect:"manual"
+      });
+      if(name==="apple"){
+        assert.equal(params.get("scope"),"email");
+        assert.equal(params.get("response_mode"),"form_post");
+        assert.match(start.headers.get("Set-Cookie"),/SameSite=None; Secure/);
+      }
+      const response = await submit();
       assert.equal(response.status, expected, name);
-      assert.equal((await get(callback, cookie)).status, 400);
+      assert.equal((await submit()).status, 400);
       if (expected === 303) {
         assert.equal(response.headers.get("Location"), "/publish");
         const session = response.headers.getSetCookie()[0].split(";")[0];
-        assert.equal((await get("/api/user/publish-eligibility", session)).status, 403);
+        const profile=await get("/api/user/publish-eligibility",session);
+        assert.equal(profile.status,matched?200:403);
+        if(matched) assert.equal((await profile.json()).uid,matched);
+        return session;
       }
     }
     if (["apple", "telegram"].includes(name)) {
@@ -100,14 +114,43 @@ test("Four social providers use separate identities and one-use browser-bound ca
       await run(502);
       badNonce=false;
     }
+    const oldSession=await run(303);
     await run(303);
-    await run(303);
+    if(name==="apple"){
+      await db.prepare("INSERT INTO users(email,registration_method,created_at) VALUES ('original@example.test','email',unixepoch()),('other@example.test','email',unixepoch())").run();
+      claims={email:"ORIGINAL@example.test",email_verified:"true",is_private_email:"false"};
+      await run(303,"U00146");
+      assert.equal((await get("/api/user/publish-eligibility",oldSession)).status,401);
+      assert.equal(await db.prepare("SELECT count(*) n FROM apple_link_history").first("n"),1);
+      claims={};
+      await run(303,"U00146");
+      appleSub="fresh";
+      claims={email:"other@example.test",email_verified:true};
+      await db.prepare("UPDATE users SET frozen=1 WHERE id=147").run();
+      await run(403);
+      await db.prepare("UPDATE users SET frozen=0 WHERE id=147").run();
+      await run(303,"U00147");
+      appleSub="conflict";
+      await run(403);
+      appleSub="relay";
+      claims.is_private_email=true;
+      await run(303);
+      appleSub="unverified";
+      claims={email:"original@example.test",email_verified:false};
+      await run(303);
+      await db.prepare("UPDATE users SET username='protected' WHERE id=(SELECT user_id FROM oauth_identities WHERE provider='apple' AND subject='unverified')").run();
+      await db.prepare("INSERT INTO users(email,registration_method,created_at) VALUES ('protected@example.test','email',unixepoch())").run();
+      claims={email:"protected@example.test",email_verified:true};
+      await run(303);
+      assert.equal(await db.prepare("SELECT count(*) n FROM apple_link_history").first("n"),1);
+      claims={};
+    }
     await db.prepare("UPDATE users SET frozen=1 WHERE registration_method=?").bind(name).run();
     await run(403);
   }
-  assert.equal(signed,5);
-  assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, names.length);
-  assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, names.length);
+  assert.equal(signed,13);
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, names.length+5);
+  assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, names.length+3);
 });
 
 test("Apple signing accepts equivalent PKCS8 encodings and rejects malformed keys",async()=>{

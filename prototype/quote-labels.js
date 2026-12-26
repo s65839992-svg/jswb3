@@ -25,4 +25,4 @@ english.set("出款异常处理演示","Payout recovery demo");
 
 english.set("异常款处置演示","Deposit actions demo");
 english.set("预发人工补单验收","Staging payment correction");
-english.set("已验证的 Gmail 或 Google Workspace 邮箱可登录同邮箱账户。","Verified Gmail or Google Workspace addresses can sign in to matching accounts.");
+english.set("Apple ID 共享的已验证邮箱、Gmail 或同域 Google Workspace 邮箱可登录已有账户。隐藏邮箱不会匹配真实地址。","Verified shared Apple, Gmail or same-domain Workspace emails can sign in to matching accounts. Hidden addresses do not identify your real email.");
