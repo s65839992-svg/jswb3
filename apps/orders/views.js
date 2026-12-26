@@ -255,6 +255,8 @@ export async function ledger({db,url,manager}) {
     (row.withdrawal?(manager.permissions.includes("finance.read")?
       '<a href="/admin/withdrawals?id='+row.withdrawal+'">'+words("关联提现","Withdrawal")+" #"+row.withdrawal+"</a>":
       line("关联提现","Withdrawal","#"+row.withdrawal)):manager.owner && manager.permissions.includes("payments.correct")?correctionPanel(row):"")+
+    (row.reviewed&&manager.permissions.includes("finance.read")&&!row.withdrawal&&row.status!=="credited"?
+      '<a class="btn" href="/admin/deposits?id='+row.ref+'">'+words("异常款处置","Deposit actions")+"</a>":"")+
     (row.reviewed?line("复核时间","Reviewed at",stamp(row.reviewed))+line("复核人","Reviewer",uid(row.reviewer,"A"))+line("复核备注","Review note",row.note||"—"):
       !row.withdrawal&&manager.permissions.includes("payments.review")&&!["credited","pending"].includes(row.status)?
         form("/api/admin/review",hidden("network",row.network)+hidden("tx",row.tx)+hidden("index",row.event_index)+

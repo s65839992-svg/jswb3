@@ -72,7 +72,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -538,7 +538,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       eth_getBlockByNumber:()=>({number:params[0]==="finalized"?hex(solid):params[0],hash:blockHash,transactions:blockMode==="wrong"?[]:[blockTx],timestamp:hex(blockTime)}),
       eth_getLogs:()=>logs,
       eth_getTransactionByHash:()=>failedCall,
-      eth_getTransactionReceipt:()=>({blockNumber:"0x65",transactionHash:params[0],blockHash,status:failed?"0x0":"0x1",logs}),
+      eth_getTransactionReceipt:()=>({from:"0x"+word(424242).slice(-40),to:chains[0].token,blockNumber:"0x65",transactionHash:params[0],blockHash,status:failed?"0x0":"0x1",logs}),
     };
     return Response.json({result:responses[method]()});
   });
@@ -1445,6 +1445,44 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       assert.equal(await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(order.id).first("n"),1);
     }
     t.diagnostic("E1/E2/E3: seven transfers, four reviews, one approved and one stale correction, three credits, zero balance changes");
+    const api="/api/admin/deposit";
+    const {reconcileRefunds}=await import("../apps/finance/deposits.js");
+    const beforeCredit=await funds();
+    for(const [kind,amount] of [["credit",42123456],["refund",41234567]]){
+      const hash=newTx();
+      blockTime=Math.floor(Date.now()/1000);
+      logs=[{...recoveryLog(chain.address,amount),blockNumber:"0x65",blockHash,transactionHash:hash}];
+      logs[0].topics[1]=word(424242);
+      await scan(db,chain);
+      const ref=String(await db.prepare("SELECT rowid ref FROM chain_events WHERE tx=?").bind(hash).first("ref"));
+      await reviewOnly({network:chain.network,tx:hash,index:"7",note:"isolated event review"});
+      const req={action:"request",kind,ref,tx:hash,index:"7",previous:"0",expectedAdmin:reviewUID,
+        beneficiary:"U00145",reason:"synthetic attribution",verified:"yes"};
+      await reviewer("/admin/deposits?id="+ref);
+      await sender(api,{body:{...req,expectedAdmin:senderUID},status:403});
+      const race=async(client,body)=>assert.deepEqual((await Promise.all([1,2].map(()=>client(api,{body,status:[200,409]})))).map(r=>r.status).sort(),[200,409]);
+      await race(reviewer,req);
+      const item=()=>db.prepare("SELECT * FROM deposit_actions WHERE tx=?").bind(hash).first();
+      const approval={...req,id:String((await item()).id),action:"approve",expectedAdmin:ownerUID};
+      await owner("/admin/deposits?id="+ref);
+      await race(owner,approval);
+      await reviewer(api,{body:{...req,kind:kind==="credit"?"refund":"credit"},status:409});
+      if(kind==="credit"){
+        assert.equal((await item()).state,"credited");
+      }else{
+        const claim={...approval,action:"claim",expectedAdmin:senderUID};
+        await race(sender,claim);
+        await sender(api,{body:{...claim,action:"register",hash},status:409});
+        await race(sender,{...claim,action:"register",hash:newTx()});
+        blockTime=(await item()).started;
+        logs=[recoveryLog("0x"+word(424242).slice(-40),amount)];
+        logs[0].topics[1]=word(chain.address);
+        await reconcileRefunds(payoutEnv);
+        await reconcileRefunds(payoutEnv);
+        assert.equal((await item()).state,"refunded");
+      }
+      assert.deepEqual(await funds(),{...beforeCredit,available:beforeCredit.available+42123456});
+    }
     logs=[];
   }
   // Cross a page boundary with the same seller and category.
@@ -1742,7 +1780,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",paymentLookupVersion:"19",recoveryVersion:"18",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",depositVersion:"20",paymentLookupVersion:"19",recoveryVersion:"18",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

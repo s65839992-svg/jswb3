@@ -90,6 +90,7 @@ async function record(db, config, event) {
         WHEN ?9 THEN 'credited' ELSE 'pending' END
     FROM (SELECT 1) LEFT JOIN orders o ON o.network=?1 AND o.token=?6 AND o.address=?7
       AND o.payable_amount=?10
+      AND NOT EXISTS(SELECT 1 FROM deposit_actions d WHERE d.network=?1 AND d.refund_tx=?2)
       AND NOT EXISTS (SELECT 1 FROM payout_links l WHERE l.network=?1 AND l.tx=?2)
     WHERE true
     ON CONFLICT(network,tx,event_index) DO UPDATE SET
@@ -290,13 +291,23 @@ export async function payoutReceipt(config, row, wallets, retryOnce=false, probe
 
 // Manual correction is exceptional: verify the exact event again at both steps.
 // Multiple transfers in the same transaction are distinguished by log index.
-export async function verifyIncoming(env,event) {
+export async function verifyIncoming(env,event,identify=false) {
   const config=configurations(env).find(c=>c.network===event.network &&
     c.token===event.token && c.address===event.address);
   if(!config || !hashPattern.test(event.tx) || event.block_height<config.start) return false;
   const call=async(method,...params)=>(await post(config.rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
   if(quantity(await call("eth_chainId"))!==networks[event.network]) return false;
-  const receipt=await call("eth_getTransactionReceipt",event.tx);
+  let receipt;
+  try { receipt=await call("eth_getTransactionReceipt",event.tx); }
+  catch(error){
+    if(!identify || event.network!=="BEP20" || error.message!=="eth_getTransactionReceipt RPC missing result") throw error;
+    const archive=async(method,params)=>(await post("https://bsc-testnet.drpc.org",{method,params,id:1,jsonrpc:"2.0"})).result;
+    if(quantity(await archive("eth_chainId",[]))!==97) return false;
+    const items=await archive("eth_getBlockReceipts",[hex(event.block_height)]);
+    const matched=items.filter(r=>r.transactionHash?.toLowerCase()===event.tx);
+    if(matched.length!==1) return false;
+    receipt=matched[0];
+  }
   if(receipt.transactionHash?.toLowerCase()!==event.tx || quantity(receipt.status)!==1 ||
     quantity(receipt.blockNumber)!==event.block_height || !hashPattern.test(receipt.blockHash)) return false;
   const entries=receipt.logs.filter(log=>quantity(log.logIndex)===event.event_index);
@@ -315,6 +326,11 @@ export async function verifyIncoming(env,event) {
     quantity((await call("eth_getBlockByNumber","finalized",false)).number);
   if(!Number.isSafeInteger(solid) || solid<event.block_height) return false;
   const decimals=quantity(await call("eth_call",{to:event.token,data:"0x313ce567"},"latest"));
-  return decimals===event.decimals && decimals>=6 && decimals<=36 &&
+  const valid=decimals===event.decimals && decimals>=6 && decimals<=36 &&
     BigInt(event.amount)===BigInt(event.final_micros)*10n**BigInt(decimals-6);
+  if(!identify || !valid) return valid;
+  const sender="0x"+entry.topics[1].slice(-40).toLowerCase();
+  if([config.address,config.token,hex(0).padEnd(42,"0")].includes(sender)) return false;
+  return {sender,direct:receipt.from?.toLowerCase()===sender && receipt.to?.toLowerCase()===event.token};
+
 }

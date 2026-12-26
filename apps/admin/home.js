@@ -9,6 +9,7 @@ export const modules = {
   listings:["listings.manage","发布管理","Listings"],
   orders:["orders.read","交易订单","Orders"],
   disputes:["disputes.manage","退款与仲裁","Disputes"],
+  deposits:["finance.read","异常款处置","Deposit actions"],
   payments:["payments.read","入账记录","Deposits"],
   withdrawals:["finance.read","资金与提现","Withdrawals"],
   words:["settings.manage","敏感词","Restricted words"],

@@ -268,8 +268,9 @@ async function history(context,admin,user,groups) {
 }
 
 async function credits({db,url},user) {
-  const where=` FROM (SELECT beneficiary,credit,posted,order_id,reason FROM settlements
-    UNION ALL SELECT user_id,amount,created,NULL,'fixture' FROM staging_credits) c
+  const where=` FROM (SELECT beneficiary,credit,posted,order_id,reason,NULL AS action_id FROM settlements
+    UNION ALL SELECT user_id,amount,created,NULL,'fixture',NULL FROM staging_credits
+    UNION ALL SELECT beneficiary,micros,posted,NULL,'deposit',id FROM deposit_actions WHERE state='credited') c
     JOIN users u ON u.id=c.beneficiary LEFT JOIN orders o ON o.id=c.order_id
     LEFT JOIN users b ON b.id=o.buyer LEFT JOIN users s ON s.id=o.seller
     WHERE (?1=0 OR c.beneficiary=?1) AND (?2='' OR instr(lower(u.email),lower(?2)) OR instr(lower(u.username),lower(?2))
@@ -282,11 +283,11 @@ async function credits({db,url},user) {
   const {total}=await db.prepare("SELECT count(*) total"+where).bind(...args).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
   const {results}=await db.prepare(`SELECT c.*,u.username,u.email,o.buyer,o.seller,b.username bn,b.email be,s.username sn,s.email se`+
-    where+" ORDER BY posted DESC,order_id DESC,beneficiary DESC LIMIT 20 OFFSET ?3").bind(...args,(n-1)*20).all();
-  const names={confirmed:["买家确认放款","Buyer confirmation"],timeout:["到期放款","Auto release"],refund:["全额退款","Refund"],fixture:["预发测试额度","Test fixture"]};
+    where+" ORDER BY posted DESC,order_id DESC,beneficiary DESC,action_id DESC LIMIT 20 OFFSET ?3").bind(...args,(n-1)*20).all();
+  const names={deposit:["异常款转入可提现余额","Deposit credit"],confirmed:["买家确认放款","Buyer confirmation"],timeout:["到期放款","Auto release"],refund:["全额退款","Refund"],fixture:["预发测试额度","Test fixture"]};
   return (user?"":'<form method="get">'+hidden("view","credits")+input("q",["UID、用户名或邮箱","UID, name or email"],"text",{value:q,optional:true})+submit("查询","Search")+"</form>")+
     (total?"":words("暂无入账","No credits"))+results.map(r=>'<article><p>'+words("入账原因","Reason")+" · "+words(...names[r.reason])+"</p><p>"+words("入账金额","Credit")+" · "+amount(r.credit)+"</p><p>"+words("入账时间","Posted")+" · "+stamp(r.posted)+"</p>"+
-      (user?(r.order_id?orderLink(r.order_id):""):identity("入账人","Beneficiary",r.beneficiary,r.username,r.email)+
+      (r.action_id?item("处置编号","Action","#"+r.action_id):"")+(user?(r.order_id?orderLink(r.order_id):""):identity("入账人","Beneficiary",r.beneficiary,r.username,r.email)+
         (r.order_id?item("订单编号","Order ID","#"+r.order_id)+identity("买家","Buyer",r.buyer,r.bn,r.be)+identity("商家","Seller",r.seller,r.sn,r.se):""))+"</article>").join("")+pager(url,n,total);
 }
 

@@ -21,6 +21,7 @@ export async function review(context,body) {
   const statement=context.db.prepare(`INSERT OR IGNORE INTO payment_reviews
     SELECT network,tx,event_index,?,unixepoch(),? FROM chain_events
     WHERE network=? AND tx=? AND event_index=? AND status NOT IN ('credited','pending')
+      AND NOT EXISTS(SELECT 1 FROM deposit_actions d WHERE d.network=chain_events.network AND d.refund_tx=chain_events.tx)
       AND NOT EXISTS(SELECT 1 FROM payout_links l WHERE l.network=chain_events.network AND l.tx=chain_events.tx)`)
     .bind(admin.id,note.trim(),network,tx,index);
   return commit(context,admin,statement,"payment.review",[network,tx,index].join("/"));

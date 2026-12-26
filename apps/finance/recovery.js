@@ -67,6 +67,8 @@ export async function recover(context,body) {
       SELECT id,attempt,network,tx,confirmed_block,actual_sender,actual_recipient,actual_micros,transfer_index,
         handler,started,amount-fee-delivered,note,?6,?7,?8,?2 FROM withdrawals w
       WHERE w.id=?1 AND ${eligible} AND ${linked}
+        AND NOT EXISTS(SELECT 1 FROM deposit_actions d WHERE d.network=w.network AND
+          (d.refund_tx=?7 OR (d.tx=?7 AND d.state<>'rejected')))
         AND NOT EXISTS(SELECT 1 FROM withdrawals x WHERE x.network=w.network AND x.tx=?7)
         AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.network=w.network AND c.tx=?7 AND c.decision='approve')
       ON CONFLICT DO NOTHING RETURNING id`).bind(...args,body.resolution,replacement,reason).first();
@@ -83,6 +85,7 @@ export async function recover(context,body) {
           AND w.actual_micros IS payout_cases.micros AND w.transfer_index IS payout_cases.event_index
           AND NOT EXISTS(SELECT 1 FROM withdrawals x WHERE x.network=w.network AND x.tx=payout_cases.replacement)
           AND NOT EXISTS(SELECT 1 FROM payout_cases x WHERE x.network=w.network AND x.tx=payout_cases.replacement AND x.decision='approve')
+          AND NOT EXISTS(SELECT 1 FROM deposit_actions d WHERE d.network=w.network AND d.refund_tx=payout_cases.replacement)
           AND NOT EXISTS(SELECT 1 FROM chain_events x WHERE x.network=w.network AND x.tx=payout_cases.replacement))))
       RETURNING id`).bind(...args,body.action,reason,proposal.id).first();
   }

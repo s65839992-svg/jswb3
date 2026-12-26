@@ -5,6 +5,8 @@ import { security, reprice } from "../admin/edits.js";
 import { parameters, parameterPage, saveParameters } from "../admin/parameters.js";
 import { correct, settings, save, review, configured } from "../admin/operations.js";
 import { homePage } from "../web/home.js";
+import { depositAction,reconcileRefunds } from "../finance/deposits.js";
+import { depositPage } from "../finance/deposit-page.js";
 import {apply,handle,reconcile} from "../finance/service.js";
 import {financePage} from "../finance/views.js";
 import {deliver,confirmDelivery,dispute,decide,settleDue,upload,picture} from "../orders/fulfillment.js";
@@ -58,6 +60,7 @@ const post = {
   "/api/admin/correction":correct,
   "/api/admin/withdrawal":handle,
   "/api/admin/payout-wallet":manageWallet,
+  "/api/admin/deposit":depositAction,
   "/api/admin/payout-case":recover,
   "/api/admin/payout-review":reviewSender,
   "/api/orders/deliver":deliver,
@@ -95,12 +98,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version','parameters_version','quote_version','payout_version','recovery_version','payment_lookup_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version','parameters_version','quote_version','payout_version','recovery_version','payment_lookup_version','deposit_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,paymentLookupVersion:versions.payment_lookup_version,recoveryVersion:versions.recovery_version,payoutVersion:versions.payout_version,quoteVersion:versions.quote_version,parametersVersion:versions.parameters_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,depositVersion:versions.deposit_version,paymentLookupVersion:versions.payment_lookup_version,recoveryVersion:versions.recovery_version,payoutVersion:versions.payout_version,quoteVersion:versions.quote_version,parametersVersion:versions.parameters_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
@@ -157,6 +160,7 @@ async function page(context, pathname) {
     if(key==="listings") return render(context,listingIndex("admin",await listListings(context,"admin")));
     if(key==="disputes") return render(context,await casesPage(context));
     if(key==="withdrawals") return render(context,await financePage(context,null,manager));
+    if(key==="deposits") return render(context,await depositPage(context));
     if(key==="payments") return render(context,await ledger(context));
     if(key==="parameters") return render(context,await parameterPage(context));
     if(key==="settings"||key==="words") return render(context,await settings(context));
@@ -245,6 +249,7 @@ export default {
     await expireUnreserved(env.DB);
     await scanAll(env);
     await reconcile(env);
+    await reconcileRefunds(env);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));
   },
 

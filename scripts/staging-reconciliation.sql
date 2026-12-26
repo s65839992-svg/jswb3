@@ -1,4 +1,4 @@
--- Read-only D1 snapshot for staging 0019+. No identities, hashes or addresses.
+-- Read-only D1 snapshot for staging 0020+. No identities, hashes or addresses.
 -- Counts of missing precision and open exceptions are evidence gaps, not credits.
 WITH credits AS (
  SELECT e.*,o.payable_amount,o.network expected_network,o.address expected_address,o.token expected_token,o.state
@@ -7,6 +7,11 @@ WITH credits AS (
  SELECT * FROM withdrawals WHERE status='paid'
 )
 SELECT
+ (SELECT count(*) FROM deposit_actions WHERE state='credited') deposit_credits,
+ (SELECT count(*) FROM deposit_actions WHERE state='refunded') refunds,
+ (SELECT count(*) FROM deposit_actions WHERE state='checking') refunds_checking,
+ (SELECT count(*) FROM deposit_actions d WHERE state NOT IN ('pending','rejected') AND NOT EXISTS
+   (SELECT 1 FROM disposable_deposits e WHERE e.network=d.network AND e.tx=d.tx AND e.event_index=d.event_index AND e.final_micros=d.micros)) deposit_conflicts,
  (SELECT count(*) FROM chain_events) events,
  (SELECT count(*) FROM credits) credits,
  (SELECT count(*) FROM credits WHERE decimals IS NULL OR final_micros IS NULL) legacy_credits,

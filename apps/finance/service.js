@@ -94,6 +94,8 @@ export async function handle(context,body) {
       AND (?7!='resolve' OR (delivered=0 AND (tx IS NULL OR note='failed')))
       AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=withdrawals.id AND c.decision IS NULL)
       AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.network=withdrawals.network AND c.tx=?4 AND c.decision='approve')
+      AND NOT EXISTS(SELECT 1 FROM deposit_actions d WHERE d.network=withdrawals.network AND
+        (d.refund_tx=?4 OR (d.tx=?4 AND d.state<>'rejected')))
       AND NOT EXISTS(SELECT 1 FROM payment_corrections c WHERE c.network=withdrawals.network AND c.tx=?4)
       AND NOT EXISTS(SELECT 1 FROM chain_events e WHERE e.network=withdrawals.network AND e.tx=?4 AND e.order_id IS NOT NULL)
       AND (?1 NOT IN ('approved','processing') OR EXISTS(SELECT 1 FROM users WHERE id=applicant AND frozen=0))

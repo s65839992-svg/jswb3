@@ -1,5 +1,11 @@
 // Stable event keys stay in the audit trail. Labels are for display and search only.
 export const auditLabels = {
+  "deposit.request":["申请异常款处置","Request deposit action"],
+  "deposit.credited":["批准异常款入账","Approve deposit credit"],
+  "deposit.approved":["批准原路退款","Approve refund"],
+  "deposit.rejected":["驳回异常款处置","Reject deposit action"],
+  "deposit.processing":["领取原路退款","Claim refund"],
+  "deposit.broadcast":["登记退款交易","Register refund"],
   "parameters.update":["修改系统参数","Update system parameters"],
   "user.email": ["修改用户邮箱", "Change user email"],
   "user.password": ["重置用户密码", "Reset user password"],
