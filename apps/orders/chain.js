@@ -287,3 +287,34 @@ export async function payoutReceipt(config, row, wallets, retryOnce=false, probe
     :raw<amount?"short":raw>amount?"excess":null;
   return {height,sender,recipient,micros,issue,index:log.logIndex==null?null:quantity(log.logIndex),walletId:wallet?.id??null};
 }
+
+// Manual correction is exceptional: verify the exact event again at both steps.
+// Multiple transfers in the same transaction are distinguished by log index.
+export async function verifyIncoming(env,event) {
+  const config=configurations(env).find(c=>c.network===event.network &&
+    c.token===event.token && c.address===event.address);
+  if(!config || !hashPattern.test(event.tx) || event.block_height<config.start) return false;
+  const call=async(method,...params)=>(await post(config.rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
+  if(quantity(await call("eth_chainId"))!==networks[event.network]) return false;
+  const receipt=await call("eth_getTransactionReceipt",event.tx);
+  if(receipt.transactionHash?.toLowerCase()!==event.tx || quantity(receipt.status)!==1 ||
+    quantity(receipt.blockNumber)!==event.block_height || !hashPattern.test(receipt.blockHash)) return false;
+  const entries=receipt.logs.filter(log=>quantity(log.logIndex)===event.event_index);
+  const entry=entries[0];
+  if(entries.length!==1 || entry.removed || entry.address?.toLowerCase()!==event.token ||
+    entry.transactionHash?.toLowerCase()!==event.tx || entry.blockHash!==receipt.blockHash ||
+    quantity(entry.blockNumber)!==event.block_height || entry.topics?.length!==3 ||
+    entry.topics[0]?.toLowerCase()!==transfer || !/^0x0{24}[0-9a-f]{40}$/i.test(entry.topics[1]) ||
+    entry.topics[2]?.toLowerCase()!=="0x"+event.address.slice(2).padStart(64,"0") ||
+    !hashPattern.test(entry.data?.toLowerCase()) || BigInt(entry.data).toString()!==event.amount) return false;
+  const block=await call("eth_getBlockByNumber",hex(event.block_height),false);
+  if(block.hash!==receipt.blockHash || quantity(block.number)!==event.block_height ||
+    quantity(block.timestamp)!==event.block_time) return false;
+  const solid=event.network==="TRC20"?
+    (await post(new URL("/walletsolidity/getnowblock",config.rpc),{})).block_header?.raw_data?.number:
+    quantity((await call("eth_getBlockByNumber","finalized",false)).number);
+  if(!Number.isSafeInteger(solid) || solid<event.block_height) return false;
+  const decimals=quantity(await call("eth_call",{to:event.token,data:"0x313ce567"},"latest"));
+  return decimals===event.decimals && decimals>=6 && decimals<=36 &&
+    BigInt(event.amount)===BigInt(event.final_micros)*10n**BigInt(decimals-6);
+}

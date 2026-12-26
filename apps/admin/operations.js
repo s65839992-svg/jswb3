@@ -1,3 +1,4 @@
+import { verifyIncoming } from "../orders/chain.js";
 import { requireAdmin } from "../worker/auth/admin.js";
 import { json, requireCondition, now } from "../worker/auth/http.js";
 import { escape, words, form, input, hidden, submit } from "../ui/layout.js";
@@ -107,17 +108,33 @@ export async function correct(context,body) {
   requireCondition([network,tx,index].every(v=>typeof v==="string"&&v.length>0&&v.length<=100)&&
     Number.isSafeInteger(Number(target))&&Number(target)>0&&["request","approve"].includes(action),400,"invalid");
   const args=[network,tx,index,Number(target),admin.id];
-  const eligible=" FROM correctable WHERE network=?1 AND tx=?2 AND event_index=?3 AND target=?4 AND NOT EXISTS(SELECT 1 FROM payout_links l WHERE l.network=?1 AND l.tx=?2)";
   const {db}=context;
-  let statement;
-  if(action==="request"){
-    requireCondition(typeof proof==="string"&&proof.trim().length>0&&proof.length<=500,400,"invalid");
-    statement=db.prepare(`INSERT OR IGNORE INTO payment_corrections
-      SELECT network,tx,event_index,target,status,?6,?5,unixepoch(),NULL,NULL`+eligible).bind(...args,proof.trim());
-  } else {
-    statement=db.prepare(`UPDATE payment_corrections SET approved=unixepoch(),approver=?5
+  const request=action==="request";
+  if(request) requireCondition(typeof proof==="string"&&proof.trim().length>0&&proof.length<=500,400,"invalid");
+  const source=` FROM correctable a JOIN chain_events e USING(network,tx,event_index)
+    WHERE a.network=?1 AND a.tx=?2 AND a.event_index=?3 AND a.target=?4`;
+  const event=await db.prepare("SELECT e.*"+source+`
+    AND (SELECT count(*) FROM payment_corrections c WHERE c.network=?1 AND c.tx=?2 AND c.event_index=?3
+      AND c.target=?4 AND c.approved IS NULL)=?5`).bind(...args.slice(0,4),request?0:1).first();
+  requireCondition(event,409,"conflict");
+  let valid;
+  try { valid=await verifyIncoming(context.env,event); }
+  catch { requireCondition(false,503,"correction_rpc"); }
+  requireCondition(valid,409,"correction_evidence");
+  requireCondition((await requireAdmin(context,"payments.correct")).id===admin.id,403,"forbidden");
+  // Bind the live evidence to the atomic write, not just the preflight query.
+  const eligible=source+`
+    AND e.block_height=?6 AND e.block_time=?7 AND e.amount=?8 AND e.decimals=?9
+    AND e.token=?10 AND e.address=?11 AND e.final_micros=?12 AND e.status=?13
+    AND EXISTS(SELECT 1 FROM admins u JOIN admin_roles r ON r.id=u.role_id
+      WHERE u.id=?5 AND u.enabled=1 AND r.id=1 AND EXISTS(
+        SELECT 1 FROM json_each(r.permissions) WHERE value='payments.correct'))`;
+  args.push(event.block_height,event.block_time,event.amount,event.decimals,event.token,event.address,event.final_micros,event.status);
+  const statement=request?
+    db.prepare(`INSERT OR IGNORE INTO payment_corrections
+      SELECT a.network,a.tx,a.event_index,a.target,a.status,?14,?5,unixepoch(),NULL,NULL`+eligible).bind(...args,proof.trim()):
+    db.prepare(`UPDATE payment_corrections SET approved=unixepoch(),approver=?5
       WHERE network=?1 AND tx=?2 AND event_index=?3 AND target=?4 AND approved IS NULL
-      AND EXISTS(SELECT 1`+eligible+" AND status=payment_corrections.original_status)").bind(...args);
-  }
+      AND EXISTS(SELECT 1`+eligible+" AND a.status=payment_corrections.original_status)").bind(...args);
   return commit(context,admin,statement,"correction."+action,[network,tx,index,target].join("/"));
 }

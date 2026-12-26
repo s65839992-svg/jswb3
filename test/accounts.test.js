@@ -504,6 +504,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   let blockTime = Math.floor(Date.now()/1000)-2;
   let failed = false;
   let failedCall;
+  let duringReceipt;
   let receiptFailures=0, blockMode="", blockTx, archiveReads=0;
   let wrongChain = false;
   t.mock.method(globalThis,"fetch",async (url,options)=>{
@@ -520,6 +521,11 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       }
       const item={transactionHash:blockTx,transactionIndex:"0x0",blockNumber:"0x65",blockHash,status:"0x1",logs};
       return Response.json({result:blockMode==="duplicate"?[item,item]:[item]});
+    }
+    if(method==="eth_getTransactionReceipt" && duringReceipt){
+      const once=duringReceipt;
+      duringReceipt=null;
+      await once();
     }
     if(method==="eth_getTransactionReceipt" && receiptFailures>0){
       receiptFailures--;
@@ -1188,18 +1194,52 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   };
   assert.match(await (await owner("/admin/payments?status=exception&q="+tx)).text(),/申请补单/);
   assert.doesNotMatch(await (await owner("/admin/payments?status=exception&q=not-a-test-transfer")).text(),/申请补单/);
+  const challengeReceipt=async body=>{
+    const saved=logs;
+    logs=[];
+    await owner(correction,{body,status:409});
+    logs=[{...saved[0],data:word(BigInt(manual.payable_amount+1)*10n**12n)}];
+    await owner(correction,{body,status:409});
+    logs=[saved[0],saved[0]];
+    await owner(correction,{body,status:409});
+    logs=[{...saved[0],removed:true}];
+    await owner(correction,{body,status:409});
+    logs=saved;
+    const mark=value=>db.prepare("UPDATE listing_matches SET payment_evidence_at=? WHERE id=?").bind(value,manual.match_id).run();
+    duringReceipt=()=>mark(1);
+    await owner(correction,{body,status:409});
+    assert.equal(duringReceipt,null);
+    await mark(null);
+    solid=100;
+    await owner(correction,{body,status:409});
+    solid=101;
+    wrongChain=true;
+    await owner(correction,{body,status:409});
+    wrongChain=false;
+    receiptFailures=1;
+    await owner(correction,{body,status:503});
+    assert.equal(receiptFailures,0);
+    assert.equal(await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first("state"),"pay");
+  };
+  await challengeReceipt(request12);
   await rejectMismatch(request12);
   await owner(correction,{body:request12});
   await owner(correction,{body:request12,status:409});
   const approve12={...request12,action:"approve"};
   await sender(correction,{body:approve12,status:403});
   await reviewer(correction,{body:approve12,status:403});
+  await challengeReceipt(approve12);
   await rejectMismatch(approve12);
+  const correctionBalances=()=>db.prepare("SELECT * FROM funds WHERE id IN (?,?) ORDER BY id").bind(manual.buyer,manual.seller).all().then(r=>r.results);
+  const beforeApproval=await correctionBalances();
   const prior=await funds();
-  await owner(correction,{body:approve12});
+  const approvalAttempts=await Promise.all([1,2].map(()=>owner(correction,{body:approve12,status:[200,409]})));
+  assert.deepEqual(approvalAttempts.map(r=>r.status).sort(),[200,409]);
   await owner(correction,{body:approve12,status:409});
   await scan(db,chain);
   assert.deepEqual(await funds(),prior);
+  assert.deepEqual(await correctionBalances(),beforeApproval);
+  assert.equal(await db.prepare("SELECT count(*) n FROM settlements WHERE order_id=?").bind(manual.id).first("n"),0);
   assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first()).state,"paid");
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(manual.id).first()).n,1);
   assert.match(await (await owner("/admin/orders?id="+manual.id+"&q=U00145&status=paid")).text(),/已核销/);
@@ -1322,6 +1362,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,order_id,status,decimals,final_micros)
       SELECT network,?,?,101,deadline+1,token,address,?,id,'late',18,payable_amount FROM orders WHERE id=?`)
       .bind(tx,index,String(BigInt(target.payable_amount)*10n**12n),target.id).run();
+    blockTime=await db.prepare("SELECT deadline+1 AS t FROM orders WHERE id=?").bind(target.id).first("t");
+    logs=[{...recoveryLog(chain.address,target.payable_amount),blockNumber:"0x65",blockHash,transactionHash:tx,logIndex:hex(index)}];
     const request={...body12,index:String(index),target:target.id};
     await owner(correction,{body:request});
     if(state!=="pay") await db.prepare("UPDATE orders SET state=? WHERE id=?").bind(state,target.id).run();
@@ -1559,8 +1601,15 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
       VALUES(?,?,301,101,unixepoch()-3600,?,?,'10000000000000000','unassigned',18,10000)`)
       .bind(chain.network,tx,chain.token,chain.address).run();
-    for(const confirmed of [true,false]) {
-      if(!confirmed) await db.prepare("UPDATE chain_events SET final_micros=NULL WHERE tx=? AND event_index=301").bind(tx).run();
+    for(const precision of ["final","pending","unknown"]) {
+      if(precision!=="final") await db.prepare("UPDATE chain_events SET final_micros=NULL,decimals=? WHERE tx=? AND event_index=301")
+        .bind(precision==="pending"?18:null,tx).run();
+      if(precision==="unknown"){
+        const ref=await db.prepare("SELECT rowid ref FROM chain_events WHERE tx=? AND event_index=301").bind(tx).first("ref");
+        const page=await (await owner("/admin/payments?id="+ref)).text();
+        assert.match(page,/代币精度未知/);
+        assert.doesNotMatch(page,/申请补单/);
+      }
       const tiny={...inv,revision:String(revision),amount:"0.01",submission:randomToken(16)};
       await user("/api/orders/invite",{body:tiny});
       const tinyId=await db.prepare("SELECT id FROM invitations WHERE submission=?").bind(tiny.submission).first("id");

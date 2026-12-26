@@ -222,7 +222,6 @@ function correctionPanel(row) {
 }
 
 function transferAmount(row) {
-  if(row.decimals==null) return row.payable_amount?money(row.payable_amount)+" USDT":row.amount+" (raw)";
   const digits=row.amount.padStart(row.decimals+1,"0");
   return digits.slice(0,-row.decimals)+"."+digits.slice(-row.decimals).replace(/0+$/,"").padEnd(2,"0")+" USDT";
 }
@@ -249,7 +248,8 @@ export async function ledger({db,url,manager}) {
   const rows=results.map(row=>"<article><h2><a href='?id="+row.ref+"'>#"+row.ref+"</a> · "+(row.withdrawal?words(...(row.recovered?names.returned:["提现异常核查中","Payout under investigation"])):words(...names[row.status]))+"</h2>"+
     line("入账时间","Transfer time",stamp(row.block_time))+
     line("网络与交易","Network and transaction",row.network+" · "+row.tx+" #"+row.event_index)+
-    line("金额","Amount",transferAmount(row))+line("最小单位","Raw units",row.amount)+
+    (row.decimals==null?words("代币精度未知，仅展示原始单位","Token precision unknown. Raw units only."):line("金额","Amount",transferAmount(row)))+
+    line("最小单位","Raw units",row.amount)+
     line("订单","Order",row.order_id??"—")+
     (row.buyer&&row.status==="credited"?line("买家 UID","Buyer UID",uid(row.buyer))+line("买家用户名","Buyer username",row.username||"—")+line("买家邮箱","Buyer email",row.email||"—"):"")+
     (row.withdrawal?(manager.permissions.includes("finance.read")?

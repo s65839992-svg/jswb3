@@ -17,6 +17,8 @@ const messages = {
   match_type:["请先选择联系方式类型","Choose a contact type first"],
   invite_same:["请检查买家/商家邮箱是否正确，请输入正确的邮箱。","Check the buyer and merchant emails and enter the correct addresses."],
   invite_invalid: ["您输入的买家/商家邮箱不存在，请输入正确的邮箱。", "The buyer or merchant email was not found. Enter the correct email address."],
+  correction_rpc:["无法读取链上凭证，补单未生效。请稍后刷新再核对。","Unable to read receipt. No correction applied. Refresh and recheck later."],
+  correction_evidence:["凭证与链上记录不符或未最终确认，补单未生效。","Evidence differs or is not final. No correction applied."],
   payout_config:["网络或代币配置不匹配，审批未生效，请核查配置。","Network or token configuration mismatch. Approval not applied."],
   payout_limit:["测试网节点限流，审批未生效。请稍后刷新重试，勿转账。","RPC rate limited. Approval not applied. Refresh later. Do not transfer."],
   payout_rpc:["未能读取有效链上凭证，审批未生效。请稍后刷新重试，勿转账。","Unable to read chain evidence. Approval not applied. Refresh later. Do not transfer."],

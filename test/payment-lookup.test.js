@@ -18,7 +18,7 @@ test("0019 indexed payment lookup agrees with the original exclusion set",t=>{
       AND (final_micros IS NOT NULL OR (decimals IS NOT NULL AND length(amount)>decimals-6
         AND substr(amount,length(amount)-(decimals-6)+1)=substr('000000000000000000000000000000',1,decimals-6)))
   ) AS free`);
-  const sql="SELECT NOT EXISTS ("+observedPayment("'BEP20'","'token'","'base'","?")+") AS free";
+  const sql="SELECT NOT EXISTS ("+observedPayment("'BEP20'","'token'","'base'","?1")+") AS free";
   const samples=Array.from({length:60},(_,i)=>(i+1)*1000000+Number(i%3===2));
   function measure(stmt){
     const times=[];
@@ -34,8 +34,9 @@ test("0019 indexed payment lookup agrees with the original exclusion set",t=>{
   const migration=readFileSync("migrations/0019_payment_lookup.sql","utf8");
   db.exec("BEGIN;"+migration+"ROLLBACK;");
   db.exec(migration);
-  assert.match(db.prepare("EXPLAIN QUERY PLAN "+sql).all(1).map(r=>r.detail).join(" "),/SEARCH .*chain_event_amount_lookup.*<expr>=/);
-  const indexed=db.prepare(sql);
+  assert.match(db.prepare("EXPLAIN QUERY PLAN "+sql).all({"1":1}).map(r=>r.detail).join(" "),/SEARCH .*chain_event_amount_lookup.*<expr>=/);
+  const query=db.prepare(sql);
+  const indexed={get:n=>query.get({"1":n})};
   const after=measure(indexed);
   assert.deepEqual(after.result,before.result);
   assert.deepEqual(after.result,samples.map(n=>Number(n%1000000!==0)));
@@ -45,6 +46,12 @@ test("0019 indexed payment lookup agrees with the original exclusion set",t=>{
       VALUES('BEP20',?,0,1,1,'token','base',?,'unassigned',?)`).run("extra"+i,raw,decimals);
     assert.equal(indexed.get(i+6).free,expected);
   }
+  for(const [i,raw] of ["11","12"+"0".repeat(12),"13"+"0".repeat(30)].entries()){
+    db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status)
+      VALUES('BEP20',?,0,1,1,'token','base',?,'unassigned')`).run("unknown"+i,raw);
+    assert.equal(indexed.get(i+11).free,0,"legacy raw transfer must exclude a possible exact match");
+  }
+  assert.equal(indexed.get(14).free,1);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
   assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
 });
