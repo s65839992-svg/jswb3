@@ -511,6 +511,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     const tron = String(url).includes("nile");
     const {method,params} = JSON.parse(options.body);
     if (!method) return Response.json({block_header:{raw_data:{number:solid}}});
+    if(blockMode==="limited" && method==="eth_getTransactionReceipt") return new Response(null,{status:429});
     if(blockMode && method==="eth_getTransactionReceipt") return Response.json({result:null});
     if(blockMode && method==="eth_getBlockReceipts"){
       assert.deepEqual(params,["0x65"]);
@@ -1474,7 +1475,18 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       const approval={...req,id:String((await item()).id),action:"approve",expectedAdmin:ownerUID};
       assert.match(await pageFor(owner),kind==="credit"?/批准并计入余额/:/批准原路退款/);
       assert.doesNotMatch(await pageFor(reviewer),/name="beneficiary"/);
+      if(kind==="credit"){
+        blockTx=hash;
+        blockMode="archiveMissing";
+        await owner(api,{body:approval,status:503});
+        blockMode="duplicate";
+        await owner(api,{body:approval,status:409});
+        assert.equal((await item()).state,"pending");
+        assert.deepEqual(await funds(),beforeCredit);
+        blockMode="limited";
+      }
       await race(owner,approval);
+      blockMode="";
       await reviewer(api,{body:{...req,kind:kind==="credit"?"refund":"credit"},status:409});
       if(kind==="credit"){
         assert.equal((await item()).state,"credited");

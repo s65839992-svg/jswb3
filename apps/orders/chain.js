@@ -295,15 +295,34 @@ export async function verifyIncoming(env,event,identify=false) {
   const config=configurations(env).find(c=>c.network===event.network &&
     c.token===event.token && c.address===event.address);
   if(!config || !hashPattern.test(event.tx) || event.block_height<config.start) return false;
-  const call=async(method,...params)=>(await post(config.rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
+  const resilient=identify && event.network==="BEP20";
+  const transient=error=>error instanceof ScanFailure &&
+    / (HTTP (429|5[0-9]{2})|timeout|transport( type error)?|RPC (-32005|missing result))$/.test(error.message);
+  // Retry reads only. A conflicting receipt or network is never retried.
+  const call=async(method,...params)=>{
+    const read=async()=>(await post(config.rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
+    try {return await read();}
+    catch(error){
+      if(!resilient || !transient(error) || method==="eth_getTransactionReceipt") throw error;
+      return read();
+    }
+  };
   if(quantity(await call("eth_chainId"))!==networks[event.network]) return false;
   let receipt;
   try { receipt=await call("eth_getTransactionReceipt",event.tx); }
   catch(error){
-    if(!identify || event.network!=="BEP20" || error.message!=="eth_getTransactionReceipt RPC missing result") throw error;
+    if(!resilient || !transient(error)) throw error;
+    // Only the public block height goes to the BSC testnet archive.
     const archive=async(method,params)=>(await post("https://bsc-testnet.drpc.org",{method,params,id:1,jsonrpc:"2.0"})).result;
-    if(quantity(await archive("eth_chainId",[]))!==97) return false;
-    const items=await archive("eth_getBlockReceipts",[hex(event.block_height)]);
+    let items;
+    try {
+      if(quantity(await archive("eth_chainId",[]))!==97) return false;
+      items=await archive("eth_getBlockReceipts",[hex(event.block_height)]);
+    } catch(failure){
+      if(!transient(failure)) throw failure;
+      items=await call("eth_getBlockReceipts",hex(event.block_height));
+    }
+    if(!Array.isArray(items)) throw new ScanFailure("Invalid block receipts");
     const matched=items.filter(r=>r.transactionHash?.toLowerCase()===event.tx);
     if(matched.length!==1) return false;
     receipt=matched[0];

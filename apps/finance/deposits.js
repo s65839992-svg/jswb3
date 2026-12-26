@@ -1,6 +1,6 @@
 import { clean,json,requireCondition,uid } from "../worker/auth/http.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
-import { configurations,payoutReceipt,verifyIncoming } from "../orders/chain.js";
+import { configurations,payoutFailure,payoutReceipt,verifyIncoming } from "../orders/chain.js";
 import { listingId } from "../listings/service.js";
 import { wallets } from "./wallets.js";
 
@@ -13,7 +13,10 @@ const sourceAllowed=`NOT EXISTS(SELECT 1 FROM payout_wallets p WHERE p.network=e
 async function proof(context,event,kind){
   let result;
   try { result=await verifyIncoming(context.env,event,true); }
-  catch { requireCondition(false,503,"deposit_rpc"); }
+  catch(error){
+    console.warn("deposit proof",event.network,payoutFailure(error));
+    requireCondition(false,503,"deposit_rpc");
+  }
   requireCondition(result && (kind!=="refund" || result.direct),409,"deposit_proof");
   return result.sender;
 }
