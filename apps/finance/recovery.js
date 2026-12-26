@@ -23,7 +23,7 @@ async function verify(env,db,row,proposal) {
   const replace=proposal.resolution==="replace";
   let result;
   try {
-    result=await payoutReceipt(config,replace?{...row,tx:proposal.replacement}:row,list,true);
+    result=await payoutReceipt(config,replace?{...row,tx:proposal.replacement,confirmed_block:null}:row,list,true);
   } catch(error) {
     console.warn("payout check approval "+config.network+" "+payoutFailure(error));
     const code=/ HTTP 429$/.test(payoutFailure(error))?"payout_limit":"payout_rpc";

@@ -201,9 +201,29 @@ export async function payoutReceipt(config, row, wallets, retryOnce=false) {
   const call=async(method,...params)=>(await read(rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
   if (network!==row.network || token!==row.token ||
       quantity(await call("eth_chainId"))!==networks[network]) return "configuration";
-  const receipt=await call("eth_getTransactionReceipt",row.tx);
+  let receipt,fromBlock=false;
+  try {
+    receipt=await call("eth_getTransactionReceipt",row.tx);
+  } catch(error) {
+    // Only an already observed BSC transaction has a trusted block locator.
+    // The saved evidence is never itself used as a replacement for a live receipt.
+    if(network!=="BEP20" || error.message!=="eth_getTransactionReceipt RPC missing result" ||
+       !Number.isSafeInteger(row.confirmed_block) || row.confirmed_block<1) throw error;
+    const all=await call("eth_getBlockReceipts",hex(row.confirmed_block));
+    if(!Array.isArray(all)) throw new ScanFailure("Invalid block receipts");
+    const hits=all.filter(r=>r?.transactionHash?.toLowerCase()===row.tx);
+    if(hits.length!==1 || quantity(hits[0].blockNumber)!==row.confirmed_block) return "mismatch";
+    receipt=hits[0];
+    fromBlock=true;
+  }
   const height=quantity(receipt.blockNumber);
   const block=await call("eth_getBlockByNumber",hex(height),false);
+  if(fromBlock){
+    const index=quantity(receipt.transactionIndex);
+    if(!Array.isArray(block.transactions)||block.transactions[index]?.toLowerCase()!==row.tx ||
+       block.transactions.filter(tx=>tx.toLowerCase()===row.tx).length!==1) return "mismatch";
+    console.log("payout check BEP20 block receipt located");
+  }
   if (!hashPattern.test(block.hash)||block.hash!==receipt.blockHash||quantity(block.number)!==height||
       receipt.transactionHash?.toLowerCase()!==row.tx||quantity(block.timestamp)<row.started) return "mismatch";
   const solid=network==="TRC20"?

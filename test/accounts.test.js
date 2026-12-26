@@ -504,12 +504,18 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   let blockTime = Math.floor(Date.now()/1000)-2;
   let failed = false;
   let failedCall;
-  let receiptFailures=0;
+  let receiptFailures=0, blockMode="", blockTx;
   let wrongChain = false;
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     const tron = String(url).includes("nile");
     const {method,params} = JSON.parse(options.body);
     if (!method) return Response.json({block_header:{raw_data:{number:solid}}});
+    if(blockMode && method==="eth_getTransactionReceipt") return Response.json({result:null});
+    if(blockMode && method==="eth_getBlockReceipts"){
+      assert.deepEqual(params,["0x65"]);
+      const item={transactionHash:blockTx,transactionIndex:"0x0",blockNumber:"0x65",blockHash,status:"0x1",logs};
+      return Response.json({result:blockMode==="duplicate"?[item,item]:[item]});
+    }
     if(method==="eth_getTransactionReceipt" && receiptFailures>0){
       receiptFailures--;
       return new Response(null,{status:429});
@@ -518,7 +524,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       eth_chainId:()=>wrongChain?"0x1":tron?"0xcd8690dc":"0x61",
       eth_call:()=>word(tron?6:18),
       eth_blockNumber:()=>"0x65",
-      eth_getBlockByNumber:()=>({number:params[0]==="finalized"?hex(solid):params[0],hash:blockHash,timestamp:hex(blockTime)}),
+      eth_getBlockByNumber:()=>({number:params[0]==="finalized"?hex(solid):params[0],hash:blockHash,transactions:blockMode==="wrong"?[]:[blockTx],timestamp:hex(blockTime)}),
       eth_getLogs:()=>logs,
       eth_getTransactionByHash:()=>failedCall,
       eth_getTransactionReceipt:()=>({blockNumber:"0x65",transactionHash:params[0],blockHash,status:failed?"0x0":"0x1",logs}),
@@ -1041,8 +1047,18 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await owner(recoveryPath,{body:approval,status:409});
     assert.equal((await funds()).reserved,2510000);
     logs=resolution==="replace"?[recoveryLog(address7,10000)]:originalLogs;
-    if(kind==="returned") receiptFailures=1;
+    if(kind==="external" && resolution==="retry") receiptFailures=1;
+    if(kind==="returned"){
+      blockTx=original;
+      for(blockMode of ["wrong","duplicate"]){
+        await owner(recoveryPath,{body:approval,status:409});
+        assert.equal((await last()).attempt,1);
+        assert.equal((await funds()).reserved,2510000);
+      }
+      blockMode="valid";
+    }
     await owner(recoveryPath,{body:approval});
+    blockMode="";
     await owner(recoveryPath,{body:approval,status:409});
     assert.equal((await last()).attempt,2);
     if(resolution==="retry"||resolution==="supplement"){
