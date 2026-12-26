@@ -1449,6 +1449,32 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     }
     t.diagnostic("E1/E2/E3: seven transfers, four reviews, one approved and one stale correction, three credits, zero balance changes");
     const api="/api/admin/deposit";
+    // A new early receipt exercises both competing manual paths.
+    {
+      const order=await sample("B16-E4");
+      const before=await snapshot(order);
+      const {body,event}=await deposit(order,order.payable_amount,order.starts_at-1);
+      assert.equal(event.status,"early");
+      await reviewOnly(body);
+      const ref=String(await db.prepare("SELECT rowid ref FROM chain_events WHERE tx=?").bind(body.tx).first("ref"));
+      const race=async action=>{
+        const replies=await Promise.all([1,2].map(()=>owner(correction,{body:{...body,action},status:[200,409]})));
+        assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+      };
+      await race("request");
+      assert.equal(await state(order),"pay");
+      for(const kind of ["credit","refund"]) await reviewer(api,{body:{action:"request",kind,ref,tx:body.tx,
+        index:"7",previous:"0",expectedAdmin:reviewUID,beneficiary:"U00145",reason:"isolated conflict",verified:"yes"},status:409});
+      await race("approve");
+      await scan(db,chain);
+      assert.equal(await state(order),"paid");
+      assert.deepEqual(await snapshot(order),before);
+      assert.equal(await settlement(order.id),null);
+      assert.equal(await db.prepare("SELECT count(*) n FROM payment_corrections WHERE target=? AND approved IS NOT NULL").bind(order.id).first("n"),1);
+      assert.equal(await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(order.id).first("n"),1);
+      assert.equal(await db.prepare("SELECT count(*) n FROM deposit_actions WHERE tx=?").bind(body.tx).first("n"),0);
+      t.diagnostic("E4: concurrent correction request and approval, one delivery notice, no deposit action or settlement");
+    }
     const {reconcileRefunds}=await import("../apps/finance/deposits.js");
     const beforeCredit=await funds();
     for(const [kind,amount] of [["credit",42123456],["refund",41234567]]){
