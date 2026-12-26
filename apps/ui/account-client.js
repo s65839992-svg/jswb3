@@ -1,6 +1,8 @@
 "use strict";
 
 const messages = {
+  withdraw_self_claim:["你已审核本单，请由其他有出款权限的管理员领取。","You approved this request. Another authorized payout operator must claim it."],
+  admin_changed:["当前登录账号与页面不一致。请刷新页面，核对账号后再操作。","The signed-in account changed. Refresh and verify the account."],
   price_conflict:["订单或付款状态已变化，或暂时无法生成新付款金额。请刷新后核对。","Order changed or no new payment amount is available. Refresh and check."],
   price_invalid:["请修改本金或费用，金额最多 6 位小数。商家承担时费用不得超过本金。","Change principal or fee. Use up to 6 decimals. Seller fee cannot exceed principal."],
   match_contact:["请填写联系方式，最多 120 个字符。","Enter your contact details (up to 120 characters)."],
@@ -15,6 +17,16 @@ const messages = {
   match_type:["请先选择联系方式类型","Choose a contact type first"],
   invite_same:["请检查买家/商家邮箱是否正确，请输入正确的邮箱。","Check the buyer and merchant emails and enter the correct addresses."],
   invite_invalid: ["您输入的买家/商家邮箱不存在，请输入正确的邮箱。", "The buyer or merchant email was not found. Enter the correct email address."],
+  deposit_rpc:["链上凭证暂不可用，处置未生效，请稍后重试。","Receipt unavailable. No action taken. Retry later."],
+  deposit_proof:["凭证或原转出地址未通过验证，请暂停处置。","Receipt or source verification failed. Stop and investigate."],
+  deposit_conflict:["状态已变化、用户不可用或交易被占用，请刷新核查，切勿重转。","State changed, user unavailable or transfer locked. Refresh. Never resend."],
+  correction_rpc:["无法读取链上凭证，补单未生效。请稍后刷新再核对。","Unable to read receipt. No correction applied. Refresh and recheck later."],
+  correction_evidence:["凭证与链上记录不符或未最终确认，补单未生效。","Evidence differs or is not final. No correction applied."],
+  payout_config:["网络或代币配置不匹配，审批未生效，请核查配置。","Network or token configuration mismatch. Approval not applied."],
+  payout_limit:["测试网节点限流，审批未生效。请稍后刷新重试，勿转账。","RPC rate limited. Approval not applied. Refresh later. Do not transfer."],
+  payout_rpc:["未能读取有效链上凭证，审批未生效。请稍后刷新重试，勿转账。","Unable to read chain evidence. Approval not applied. Refresh later. Do not transfer."],
+  payout_waiting:["原交易尚未最终确认，请保持预留。","Original transaction not final. Keep the hold."],
+  payout_evidence:["链上复验与原凭证不一致，请暂停出款并核查。","On-chain evidence differs. Suspend payout and investigate."],
   chain_unavailable: ["测试网暂不可用或金额已被占用，请稍后重试。", "Network or amount unavailable. Try again later."],
   invalid: ["请检查输入。", "Check your input."],
   invalid_email: ["请输入有效邮箱。", "Enter a valid email address."],
@@ -172,7 +184,15 @@ function validateListing(form) {
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
-  if (form.hasAttribute("data-release") && !confirm(localize("请核对订单，提交后无法撤销。确认继续？","This action is final. Continue?"))) { event.preventDefault(); return; }
+  if (form.hasAttribute("data-release")) {
+    event.preventDefault();
+    const action=event.submitter?.textContent.trim()||"";
+    const ref=form.elements.namedItem("id")?.value;
+    const warning=form.elements.namedItem("action")?.value==="claim"
+      ?Array.from(form.closest("article")?.querySelectorAll(".operator-warning")||[],p=>p.textContent):[];
+    const context=form.dataset.operator?[form.dataset.operator,action+(ref?" #"+ref:""),...warning]:[];
+    if(!confirm([...context,localize("请核对信息，提交后无法撤销。确认继续？","This action is final. Continue?")].join("\n"))) return;
+  }
   event.preventDefault();
   if(form.hasAttribute("data-parameters")&&!confirm(localize("确认保存系统参数？已有订单、邀请及提现申请保持原规则。","Save parameters? Existing orders, invitations and withdrawals retain their terms.")))return;
   if(form.dataset.api==="/api/admin/role" && form.elements.id.value==="1" &&

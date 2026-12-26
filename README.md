@@ -1,15 +1,27 @@
 # JSwb3
 
+> [PRD v0.31](https://docs.google.com/document/d/1y3kzd2Z1X2E-Ayh-t0NlOetwRosdBUyG/edit) · 0020 异常款处置。提现审核员逐笔申请，超级管理员审批。可提现余额入账、原路退款、人工补单互斥。仅预发，订单 #26 三笔异常款均走余额路径，待分岗验收。
+
+
+> [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
+
+> [PRD v0.29](https://docs.google.com/document/d/1cmZJzzyfDwxkrqGJdqt66NUWwd-o-Fs4/edit) · 提现审核人与领取人必须是不同账号。超级管理员可审核、可最终复核，审核后不可领取同一申请。
+
+> [PRD v0.28](https://docs.google.com/document/d/1MZmc4KXpDKAvNNqil4e1N5EH_hQQ_a90/edit) · 后台显示登录身份、角色及权限。提现领取前提示同人审核及例外复核缺员风险。切换账号后须刷新旧的资金操作页面。
+
+> 第 16 批更新 · [PRD v0.27](https://docs.google.com/document/d/1MdQRVIsEEPZgb16AOJt59lhCTd3SR3DP/edit)。独立提现 #4 已在 BSC Testnet 结清。0017 增加多钱包与双人复核，建议钱包不限制核销，实际以转账事件为准。见[验收与限制](docs/batch-16-staging.md)。
+
 JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮合、履约、售后及资金管理，支持中英文 Web 和 H5。
 
-## 第 15 批进展
+## 第 16 批进展
 
-第 1～14 批已合并至 `85424a7`。第 15 批在 [草稿 PR #16](https://github.com/s65839992-svg/jswb3/pull/16) 中开发，仅部署到[预发环境](https://jswb3-staging.bitmorgan.workers.dev/)。下方生产部署链路为规划。
+第 1～15 批已合并至 [PR #16](https://github.com/s65839992-svg/jswb3/pull/16)（d5815e9）。第 16 批在 `codex/jswb3-batch-16` 进行，见[发布前验收](docs/batch-16-staging.md)。仅限 staging，草稿 PR 暂不合并。
 
-本批需求基线为 [PRD v0.25](https://docs.google.com/document/d/15-gQIHCSqkZoiw6ghtbwNWijasV5fP63/edit)。开发或部署前，请在 [Google Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认并读取最新版本。
+本批需求基线为 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit)。开发或部署前，请在 [Google Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认并读取最新版本。
 
 | 版本 | 使用变化 | 原型示例 |
 | --- | --- | --- |
+| v0.26 | 新发布标题最多 80 字，购买 APP 按小时，购买账户预算为整数，求购协商价最多两位小数。分配付款金额时排除已观察的同链、代币和地址入账金额。 | [Web 报价](prototype/web-quote.png) · [H5 购买 APP](prototype/h5-publish-demand-app.png) |
 | v0.21 | 我的订单用绿色和灰色区分选中与未选中项。上架地区默认显示 8 个，展开后仍为每行 4 个。提现记录突出净到账金额，担保最低金额提示移到本金输入框下方。 | [订单](prototype/web-orders.png) |
 | v0.22 | 担保邀请和挂单交易分别按每页 10 条分页，翻页保留筛选条件。担保交易、个人中心和订单列表统一邀请卡片。商品与需求详情共用客服布局。 | [担保邀请](prototype/h5-invitations.png) |
 | v0.23 | 官方客服使用浅绿底、双列布局，提供复制和联系操作。可直达的渠道生成链接，其余显示联系指引。统一前后台下拉箭头内边距和按钮间距，修复个人余额对比度与后台余额卡片边框。 | [资金中心](prototype/h5-wallet.png) |
@@ -26,7 +38,7 @@ JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮
 
 [第 15 批预发记录](docs/batch-15-staging.md) 覆盖 v0.21～v0.23。[v0.25 预发流水线](https://github.com/s65839992-svg/jswb3/actions/runs/50955189567) 的构建、部署和验证均通过。6 项本地测试通过。浏览器加载预发脚本，结合本地测试页面和模拟用户，完成 6 类页面、2 种语言、4 档宽度共 48 组检查。
 
-仍需用真实管理员会话复核新版用户列表、在邮箱中核对发件人及正文渲染，并在实体手机验证客服客户端跳转。邮件样例和浏览器预览仅覆盖模板展示。
+预发管理员已只读复核新版用户列表、角色、参数、资金、入账和审计。求购取消闭环已通过，五封业务通知获服务商投递确认，买家 Gmail 实收两封。仍需核对商家收件与客户端正文渲染，并在实体手机验证客服客户端跳转。邮件样例和浏览器预览仅覆盖模板展示。
 
 ## 仓库目录
 

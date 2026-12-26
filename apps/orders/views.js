@@ -222,7 +222,6 @@ function correctionPanel(row) {
 }
 
 function transferAmount(row) {
-  if(row.decimals==null) return row.payable_amount?money(row.payable_amount)+" USDT":row.amount+" (raw)";
   const digits=row.amount.padStart(row.decimals+1,"0");
   return digits.slice(0,-row.decimals)+"."+digits.slice(-row.decimals).replace(/0+$/,"").padEnd(2,"0")+" USDT";
 }
@@ -233,27 +232,33 @@ export async function ledger({db,url,manager}) {
   const q=(url.searchParams.get("q")||"").trim().slice(0,100);
   const from=` FROM chain_events e LEFT JOIN orders o ON o.id=e.order_id
     LEFT JOIN users u ON u.id=o.buyer LEFT JOIN payment_reviews r ON r.network=e.network AND r.tx=e.tx AND r.event_index=e.event_index
+    LEFT JOIN payout_links l ON l.network=e.network AND l.tx=e.tx
     LEFT JOIN payment_corrections c ON c.network=e.network AND c.tx=e.tx AND c.event_index=e.event_index
-    WHERE (?1='' OR e.status=?1 OR (?1='requested' AND c.requested IS NOT NULL AND c.approved IS NULL) OR (?1='exception' AND e.status NOT IN ('credited','pending') AND r.reviewed IS NULL))
+    WHERE (?1='' OR (?1='returned' AND l.recovered=1) OR e.status=?1 OR (?1='requested' AND c.requested IS NOT NULL AND c.approved IS NULL) OR (?1='exception' AND e.status NOT IN ('credited','pending') AND r.reviewed IS NULL AND l.withdrawal IS NULL))
     AND (?2='' OR e.rowid=?2)
     AND (?3='' OR e.rowid=?3 OR e.order_id=?3 OR instr(lower(e.tx),lower(?3))
       OR (e.status='credited' AND (upper(?3)=printf('U%05d',u.id) OR instr(lower(u.username),lower(?3)) OR instr(lower(u.email),lower(?3)))))`;
   const {total}=await db.prepare("SELECT count(*) total"+from).bind(status,id,q).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
-  const {results}=await db.prepare("SELECT e.*,e.rowid ref,r.reviewed,r.reviewer,r.note,c.target,c.approved,c.requested,c.applicant,c.approver,c.proof,EXISTS(SELECT 1 FROM correctable a WHERE a.network=e.network AND a.tx=e.tx AND a.event_index=e.event_index) eligible,o.payable_amount,u.id buyer,u.username,u.email"+from+
+  const {results}=await db.prepare("SELECT e.*,e.rowid ref,l.withdrawal,l.recovered,r.reviewed,r.reviewer,r.note,c.target,c.approved,c.requested,c.applicant,c.approver,c.proof,EXISTS(SELECT 1 FROM correctable a WHERE a.network=e.network AND a.tx=e.tx AND a.event_index=e.event_index) eligible,o.payable_amount,u.id buyer,u.username,u.email"+from+
     " ORDER BY e.block_time DESC,e.network,e.tx,e.event_index LIMIT 20 OFFSET ?4").bind(status,id,q,(n-1)*20).all();
-  const names={requested:["补单待批准","Awaiting approval"],exception:["待复核异常","Open exceptions"],credited:["已核销","Credited"],pending:["待确认","Pending"],late:["迟付","Late"],
+  const names={returned:["出款异常回流","Returned payouts"],requested:["补单待批准","Awaiting approval"],exception:["待复核异常","Open exceptions"],credited:["已核销","Credited"],pending:["待确认","Pending"],late:["迟付","Late"],
     duplicate:["重复付款","Duplicate"],early:["提前付款","Early"],unassigned:["金额不符或归属不明","Unassigned or wrong amount"]};
   const filters='<form method="get">'+input("q",["入账编号、订单号、交易哈希或买家","Deposit, order, hash or buyer"],"search",{optional:true,value:q})+select("status",["核销状态","Status"],names,status,["全部","All"],false)+submit("查询","Filter")+'</form>';
-  const rows=results.map(row=>"<article><h2><a href='?id="+row.ref+"'>#"+row.ref+"</a> · "+words(...names[row.status])+"</h2>"+
+  const rows=results.map(row=>"<article><h2><a href='?id="+row.ref+"'>#"+row.ref+"</a> · "+(row.withdrawal?words(...(row.recovered?names.returned:["提现异常核查中","Payout under investigation"])):words(...names[row.status]))+"</h2>"+
     line("入账时间","Transfer time",stamp(row.block_time))+
     line("网络与交易","Network and transaction",row.network+" · "+row.tx+" #"+row.event_index)+
-    line("金额","Amount",transferAmount(row))+line("最小单位","Raw units",row.amount)+
+    (row.decimals==null?words("代币精度未知，仅展示原始单位","Token precision unknown. Raw units only."):line("金额","Amount",transferAmount(row)))+
+    line("最小单位","Raw units",row.amount)+
     line("订单","Order",row.order_id??"—")+
     (row.buyer&&row.status==="credited"?line("买家 UID","Buyer UID",uid(row.buyer))+line("买家用户名","Buyer username",row.username||"—")+line("买家邮箱","Buyer email",row.email||"—"):"")+
-    (manager.owner && manager.permissions.includes("payments.correct")?correctionPanel(row):"")+
+    (row.withdrawal?(manager.permissions.includes("finance.read")?
+      '<a href="/admin/withdrawals?id='+row.withdrawal+'">'+words("关联提现","Withdrawal")+" #"+row.withdrawal+"</a>":
+      line("关联提现","Withdrawal","#"+row.withdrawal)):manager.owner && manager.permissions.includes("payments.correct")?correctionPanel(row):"")+
+    (row.reviewed&&manager.permissions.includes("finance.read")&&!row.withdrawal&&row.status!=="credited"?
+      '<a class="btn" href="/admin/deposits?id='+row.ref+'">'+words("异常款处置","Deposit actions")+"</a>":"")+
     (row.reviewed?line("复核时间","Reviewed at",stamp(row.reviewed))+line("复核人","Reviewer",uid(row.reviewer,"A"))+line("复核备注","Review note",row.note||"—"):
-      manager.permissions.includes("payments.review")&&!["credited","pending"].includes(row.status)?
+      !row.withdrawal&&manager.permissions.includes("payments.review")&&!["credited","pending"].includes(row.status)?
         form("/api/admin/review",hidden("network",row.network)+hidden("tx",row.tx)+hidden("index",row.event_index)+
         input("note",["复核说明","Review notes"])+submit("仅记录复核，不入账","Record review only, no credit"),"data-refresh"):"")+"</article>");
   return {...page(["链上入账","On-chain transfers"],filters+(rows.join("")||words("暂无记录","No records"))+pager(url,n,total)),admin:true};

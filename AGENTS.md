@@ -1,5 +1,10 @@
 # JSwb3 开发约定
 
+> [PRD v0.31](https://docs.google.com/document/d/1y3kzd2Z1X2E-Ayh-t0NlOetwRosdBUyG/edit) · 0020 异常款处置。提现审核员逐笔申请，超级管理员审批。可提现余额入账、原路退款、人工补单互斥。仅预发，订单 #26 三笔异常款均走余额路径，待分岗验收。
+
+
+> [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
+
 ## 从这里开始
 
 1. 确认 origin 为 [s65839992-svg/jswb3](https://github.com/s65839992-svg/jswb3)，检查当前分支、工作树和远端 main。保留已有改动。新分支通常用 `codex/` 前缀。
@@ -7,10 +12,11 @@
 3. 开发、部署前到 [Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认最新版。核对版本、修改时间和内容校验值。相同文件可复用已核实全文，聚焦相关章节。遇到新版先查规则变化，并更新基线。无法核实时说明限制。
 4. 业务规则、权限、订单状态按最新版 PRD 和用户明确确认的例外执行。交互看 Pages，布局看 Figma，订单优先看补充画面。冲突记入差异清单，尤其不要自行转换交付单位或修改金额精度。
 
-## 第 15 批维护要点
+## 第 16 批维护要点
 
-本批基线为 [PRD v0.25](https://docs.google.com/document/d/15-gQIHCSqkZoiw6ghtbwNWijasV5fP63/edit)。先看 [README](README.md) 的本批进展和待验收项。[预发记录](docs/batch-15-staging.md) 目前覆盖 v0.21～v0.23。继续本批时检查 `codex/jswb3-batch-15` 与[草稿 PR #16](https://github.com/s65839992-svg/jswb3/pull/16)，未经新授权不合并。
+第 1～15 批已合并至 [PR #16](https://github.com/s65839992-svg/jswb3/pull/16)（d5815e9）。第 16 批在 `codex/jswb3-batch-16` 进行，见[发布前验收](docs/batch-16-staging.md)。仅限 staging，草稿 PR 暂不合并。
 
+- **报价与支付**　[PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit) 规定新购买 APP 使用小时，购买账户预算用整数，标题最多 80 字。新报价使用整数 quote_cents，兼容旧 quote_usdt。部署须核对 quoteVersion 16。保留旧交付单位和预算。不得复用历史订单和异常款，独立提现 #4 经用户授权完成预发实测，禁止复用。多钱包按 PRD v0.27 执行，新增真实授权地址与签名由用户完成。
 - **账户与权限**　用户列表按 UID、用户名或邮箱搜索。保留系统 UID 和第三方绑定，历史 `account_label` 列停用。检查个人中心、后台编辑、搜索与 API，防止旧客户端重新写入或返回自填标识。用户名为空显示“未设置”，邮箱为空显示“未绑定”。分别验证只读、资料编辑和账号安全权限。
 - **快捷登录**　登录逻辑见 [认证目录](apps/worker/auth/)。维持 GitHub、Telegram 登录和发布前邮箱验证。X 暂不调用可能收费的接口。Apple ID、Google OAuth 继续挂起。QQ 和微信仅移除登录功能，保留客服渠道。Google Drive 文档授权与 Google 登录分开处理。
 - **页面与原型**　检查前后台中英文，覆盖 320、390、750 和 1440 像素宽度，关注长邮箱、哈希、空值和可见字段名。订单两类列表分别验证筛选、翻页和空结果。检查地区折叠与展开均为四列，客服两列及无法直达时的指引。改动交互时同步 [交互原型](prototype/app.js) 和 [Web／H5 图册](prototype/gallery.html)，截图使用演示数据。

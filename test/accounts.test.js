@@ -43,6 +43,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     bindings: fixture,
     outboundService: async request => {
       const url = new URL(request.url);
+      if (["bsc.example","bsc-testnet.drpc.org"].includes(url.hostname)) return globalThis.fetch(request.url,{body:await request.text()});
       if (url.hostname === "api.resend.com") {
         const mail = await request.json();
         assert.equal(mail.from,"JSwb3 <staging@example.test>");
@@ -71,7 +72,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -252,9 +253,12 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     { kind: "sell-app", ...app, price: "100" },
     { kind: "service", mode: "white", regions: ["CN","US","GB","JP","DE","FR","AU","KR"], custom: [], tracking: "none", days: "2", price: "23.50" },
     { kind: "sell-account", platform:"other", account: "new", hours: "4", price: "80" },
-    { kind: "buy-app", ...app, regions:["CN","US","GB","JP","DE","FR","AU","KR","CA"], min: "10", max: "12" },
-    { kind: "buy-account", platform:"other", account: "old", registration: "business", hours: "6", min: "5.25", max: "9.50" },
+    { kind: "buy-app", ...app, hours:"48", regions:["CN","US","GB","JP","DE","FR","AU","KR","CA"], min: "10", max: "12" },
+    { kind: "buy-account", platform:"other", account: "old", registration: "business", hours: "6", min: "5", max: "9" },
   ];
+  for(const invalid of [{...cases[3],hours:undefined},{...cases[4],min:"5.25"},{...cases[4],max:"9.50"},{...cases[0],title:"字".repeat(81)}]) {
+    await user("/api/listings",{body:{...common,...invalid,submission:randomToken(16)},status:400});
+  }
   const first = { ...common, ...cases[0], note: "Details <demo>", submission: randomToken(16) };
   await browser()("/api/listings", { body: first, status: 401 });
   await user("/api/listings", { body: { ...first, regions: [] }, status: 400 });
@@ -369,7 +373,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await (await owner("/api/admin/listings?q=U00145&status=cancelled")).json()).records.length,5);
 
   const demand = { ...common, ...cases[3], title: "Matching acceptance", note:"Order <snapshot>", submission: randomToken(16) };
-  const otherDemand = { ...demand, title: "Expiring demand", submission: randomToken(16) };
+  const otherDemand = { ...demand, title: "Expiring demand".padEnd(80,"需"), submission: randomToken(16) };
   await user("/api/listings", { body: demand, status: 201 });
   await user("/api/listings", { body: otherDemand, status: 201 });
   const { id: demandId } = await db.prepare("SELECT id FROM listings WHERE title = ?").bind(demand.title).first();
@@ -391,15 +395,16 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   await user("/api/listings/cancel", { body: { id: String(demandId) }, status: 409 });
   await oauth("/api/matches/quote", { body: { id: 1, price: 21 }, status: 409 });
   await user("/api/matches/quote", { body: { id: 1, price: 21 } });
-  await user("/api/matches/quote", { body: { id: 1, price: 22 } });
-  assert.match(await (await user("/my/orders?role=buyer&status=confirm&q=1")).text(),/22 USDT/);
-  assert.doesNotMatch(await (await user("/my/orders?role=seller&status=confirm")).text(),/22 USDT/);
+  for(const price of ["0","1.001","1e2","1000000000",["1"]]) await user("/api/matches/quote",{body:{id:1,price},status:400});
+  await user("/api/matches/quote", { body: { id: 1, price: "22.37" } });
+  assert.match(await (await user("/my/orders?role=buyer&status=confirm&q=1")).text(),/22\.37 USDT/);
+  assert.doesNotMatch(await (await user("/my/orders?role=seller&status=confirm")).text(),/22\.37 USDT/);
   assert.match(await (await oauth("/my/orders?match=1&lang=en")).text(),/Trade overview/);
   await user("/my/orders?match=99999",{status:404});
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 1 }, status: 409 });
   await user("/api/matches/confirm", { body: { id: 1, revision: 2 }, status: 409 });
   await oauth("/api/matches/confirm", { body: { id: 1, revision: 2 } });
-  assert.match(await (await oauth("/my/orders")).text(), /22 USDT/);
+  assert.match(await (await oauth("/my/orders")).text(), /22\.37 USDT/);
   assert.match(await (await user("/my/orders?tab=matches")).text(),/去付款/);
   assert.doesNotMatch(await (await oauth("/my/orders?tab=matches")).text(),/去付款/);
   await oauth("/api/matches/cancel", { body: { id: 1 }, status: 409 });
@@ -429,8 +434,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.match(buyerOrder,/more-regions/);
   assert.match(buyerOrder,/Order &lt;snapshot&gt;/);
   assert.doesNotMatch(await (await oauth("/orders/"+demandOrder.id)).text(),/@testPartner/);
-  assert.equal(demandOrder.principal,22000000);
-  assert.equal(demandOrder.fee,2200000);
+  assert.equal(demandOrder.principal,22370000);
+  assert.equal(demandOrder.fee,2237000);
   await anonymous("/orders/"+demandOrder.id,{status:303});
   await viewer("/admin/payments",{status:403});
   await owner("/admin/payments");
@@ -499,19 +504,41 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   let blockTime = Math.floor(Date.now()/1000)-2;
   let failed = false;
   let failedCall;
+  let duringReceipt;
+  let receiptFailures=0, blockMode="", blockTx, archiveReads=0;
   let wrongChain = false;
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     const tron = String(url).includes("nile");
     const {method,params} = JSON.parse(options.body);
     if (!method) return Response.json({block_header:{raw_data:{number:solid}}});
+    if(blockMode && method==="eth_getTransactionReceipt") return Response.json({result:null});
+    if(blockMode && method==="eth_getBlockReceipts"){
+      assert.deepEqual(params,["0x65"]);
+      if(blockMode.startsWith("archive")){
+        if(!String(url).includes("bsc-testnet.drpc.org")) return Response.json({result:null});
+        archiveReads++;
+        if(blockMode==="archiveMissing") return Response.json({result:null});
+      }
+      const item={transactionHash:blockTx,transactionIndex:"0x0",blockNumber:"0x65",blockHash,status:"0x1",logs};
+      return Response.json({result:blockMode==="duplicate"?[item,item]:[item]});
+    }
+    if(method==="eth_getTransactionReceipt" && duringReceipt){
+      const once=duringReceipt;
+      duringReceipt=null;
+      await once();
+    }
+    if(method==="eth_getTransactionReceipt" && receiptFailures>0){
+      receiptFailures--;
+      return new Response(null,{status:429});
+    }
     const responses = {
       eth_chainId:()=>wrongChain?"0x1":tron?"0xcd8690dc":"0x61",
       eth_call:()=>word(tron?6:18),
       eth_blockNumber:()=>"0x65",
-      eth_getBlockByNumber:()=>({number:params[0]==="finalized"?hex(solid):params[0],hash:blockHash,timestamp:hex(blockTime)}),
+      eth_getBlockByNumber:()=>({number:params[0]==="finalized"?hex(solid):params[0],hash:blockHash,transactions:blockMode==="wrong"?[]:[blockTx],timestamp:hex(blockTime)}),
       eth_getLogs:()=>logs,
       eth_getTransactionByHash:()=>failedCall,
-      eth_getTransactionReceipt:()=>({blockNumber:"0x65",transactionHash:params[0],blockHash,status:failed?"0x0":"0x1",logs}),
+      eth_getTransactionReceipt:()=>({from:"0x"+word(424242).slice(-40),to:chains[0].token,blockNumber:"0x65",transactionHash:params[0],blockHash,status:failed?"0x0":"0x1",logs}),
     };
     return Response.json({result:responses[method]()});
   });
@@ -567,8 +594,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   // Closing must wait for finalized coverage, even when the 45-minute clock has elapsed.
   const chain = chains.find(item=>item.network==="BEP20");
   logs=[];
-  const publishSale = async (revision="0") => {
-    await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16),payer:"seller"},status:201});
+  const publishSale = async (revision="0",listing=cases[1]) => {
+    await user("/api/listings",{body:{...common,...listing,submission:randomToken(16),payer:"seller"},status:201});
     const row = await db.prepare("SELECT max(id) AS id FROM listings").first();
     await oauth("/api/matches/start",{body:{contactType:"Telegram",contact:"test contact", revision,id:row.id}});
     const order = await db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT 1").first();
@@ -754,15 +781,16 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const newest=await db.prepare("SELECT max(id) id FROM listings").first();
   await oauth("/api/matches/start",{body:{contactType:"Telegram",contact:"test contact", id:newest.id}});
   const m=await db.prepare("SELECT max(id) id FROM listing_matches").first();
-  await user("/api/matches/quote",{body:{id:m.id,price:22}});
+  await user("/api/matches/quote",{body:{id:m.id,price:"22.01"}});
   await oauth("/api/matches/confirm",{body:{id:m.id,revision:1}});
   const bought=await db.prepare("SELECT id,seller FROM orders WHERE match_id=?").bind(m.id).first();
   await user("/api/orders/reserve",{body:{id:String(bought.id),network:chain.network}});
   await db.prepare("UPDATE orders SET state='paid',paid_at=unixepoch() WHERE id=?").bind(bought.id).run();
+  assert.equal(await db.prepare("SELECT due-paid_at AS span FROM fulfillment WHERE id=?").bind(bought.id).first("span"),48*3600);
   await oauth(delivered,{body:delivery(bought.id)});
   await user(confirm,{body:{id:String(bought.id)}});
   const income=await settlement(bought.id);
-  assert.equal(income.credit,22000000);
+  assert.equal(income.credit,22010000);
   assert.equal(income.beneficiary,bought.seller);
   assert.equal(income.credit+income.revenue,(await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(bought.id).first()).payable_amount);
   await user("/my/orders");
@@ -775,7 +803,14 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const request7=(amount="2.51")=>({network:"BEP20",recipient:address7,amount,submission:randomToken(16)});
   const funds=()=>db.prepare("SELECT * FROM funds WHERE id=145").first();
   const last=()=>db.prepare("SELECT * FROM withdrawals ORDER BY id DESC LIMIT 1").first();
-  const process7=async(action,fields={},status=200)=>owner(processPath,{body:{id:String((await last()).id),action,...fields},status});
+  const renderedActor=async client=>{
+    const html=await (await client("/admin/withdrawals")).text();
+    assert.match(html,/当前账号权限/);
+    return /name="expectedAdmin" value="(A[0-9]+)"/.exec(html)?.[1];
+  };
+  const adminUID=async name=>"A"+String(await db.prepare("SELECT id FROM admins WHERE username=?").bind(name).first("id")).padStart(5,"0");
+  const ownerUID=await adminUID("owner");
+  const process7=async(action,fields={},status=200)=>owner(processPath,{body:{expectedAdmin:ownerUID,id:String((await last()).id),action,...fields},status});
   async function financeActor(username,permission) {
     const client=browser();
     await owner("/api/admin/role",{body:{name:username,permissions:["finance.read",permission]}});
@@ -789,6 +824,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const reviewer=await financeActor("reviewer","withdrawals.review");
   const sender=await financeActor("sender","withdrawals.manage");
   for (const client of [reviewer,sender]) await client("/admin/evidence/1/1",{status:403});
+  const reviewUID=await adminUID("reviewer"),senderUID=await adminUID("sender");
+  const payoutAction=async(action,fields={},status=200)=>sender(processPath,{body:{
+    expectedAdmin:senderUID,id:String((await last()).id),action,...fields},status});
   const before7=await funds();
   await anonymous(apply,{body:request7(),status:401});
   await viewer("/admin/withdrawals",{status:403});
@@ -810,17 +848,34 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const ref=String((await last()).id);
   assert.match(await (await reviewer("/admin/withdrawals")).text(),/审核通过/);
   assert.doesNotMatch(await (await sender("/admin/withdrawals")).text(),/审核通过/);
-  await sender(processPath,{body:{id:ref,action:"approve"},status:403});
-  await reviewer(processPath,{body:{id:ref,action:"approve"}});
-  await reviewer(processPath,{body:{id:ref,action:"claim"},status:403});
-  assert.match(await (await sender("/admin/withdrawals")).text(),/领取后再转账/);
-  await sender(processPath,{body:{id:ref,action:"claim"}});
+  assert.equal(await renderedActor(reviewer),reviewUID);
+  assert.equal(await renderedActor(owner),ownerUID);
+  const stale=await owner(processPath,{body:{id:ref,expectedAdmin:reviewUID,action:"approve"},status:409});
+  assert.equal((await stale.json()).error,"admin_changed");
+  assert.equal((await last()).status,"pending");
+  await sender(processPath,{body:{expectedAdmin:senderUID,id:ref,action:"approve"},status:403});
+  await reviewer(processPath,{body:{expectedAdmin:reviewUID,id:ref,action:"approve"}});
+  await reviewer(processPath,{body:{expectedAdmin:reviewUID,id:ref,action:"claim"},status:403});
+  assert.match(await (await sender("/admin/withdrawals")).text(),/领取出款任务/);
+  assert.equal(await renderedActor(sender),senderUID);
+  assert.match(await (await owner("/admin/withdrawals")).text(),/没有其他超级管理员可最终复核/);
+  assert.doesNotMatch(await (await sender("/admin/withdrawals")).text(),/没有其他超级管理员可最终复核/);
+  await owner(processPath,{body:{id:ref,expectedAdmin:senderUID,action:"claim"},status:409});
+  assert.equal((await last()).status,"approved");
+  await sender(processPath,{body:{expectedAdmin:senderUID,id:ref,action:"claim"}});
   await process7("claim",{},409);
-  await sender(processPath,{body:{id:ref,action:"uncertain",note:"timeout"}});
+  await sender(processPath,{body:{expectedAdmin:senderUID,id:ref,action:"uncertain",note:"timeout"}});
   await process7("resolve",{note:"missing attestation"},400);
   assert.equal((await funds()).reserved,2510000);
   await process7("resolve",{note:"no outstanding authorization",final:"yes"});
   assert.deepEqual(await funds(),before7);
+  const walletPath="/api/admin/payout-wallet",reviewPath="/api/admin/payout-review";
+  const alternate="0x"+"e".repeat(40);
+  const addWallet={expectedAdmin:ownerUID,network:"BEP20",address:alternate,action:"add",preferred:"0"};
+  await sender(walletPath,{body:addWallet,status:403});
+  await owner(walletPath,{body:addWallet});
+  await owner(walletPath,{body:addWallet,status:409});
+  await user(apply,{body:{...request7(),recipient:alternate},status:409});
   for (const config of chains) {
     const {network,token,address}=config;
     const body={...request7(),network,recipient:await displayAddress(network,address7)};
@@ -834,8 +889,17 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.match(await (await owner("/admin/withdrawals?q=U00145&status=pending")).text(),/审核通过/);
     await owner("/admin/withdrawals?view=credits");
     await process7("approve");
-    await process7("claim");
-    await process7("register",{tx});
+    const approvedPage=await (await owner("/admin/withdrawals?id="+pending.id)).text();
+    assert.match(approvedPage,/你是本单审核人，不能领取/);
+    assert.doesNotMatch(approvedPage,/value="claim"/);
+    const beforeDenied=await last();
+    const denied=await process7("claim",{},403);
+    assert.equal((await denied.json()).error,"withdraw_self_claim");
+    assert.deepEqual(await last(),beforeDenied);
+    assert.equal((await funds()).reserved,2510000);
+    assert.match(await (await sender("/admin/withdrawals?id="+pending.id)).text(),/领取出款任务/);
+    await payoutAction("claim");
+    await payoutAction("register",{tx:word(7111)});
     blockTime=(await last()).started;
     solid=100;
     failed=false;
@@ -852,14 +916,26 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     for(const bad of [{data:word(1)},{address:address7},{topics:[transfer.topics[0],word(1),word(address7)]},{topics:[transfer.topics[0],word(address),word(1)]}]) {
       logs=[{...transfer,...bad}];
       await reconcile(payoutEnv);
-      assert.equal((await last()).note,"mismatch");
+      assert.equal((await last()).note,bad.topics?.[1]===word(1)?"unauthorized":bad.topics?"external":bad.data&&network==="TRC20"?"short":"mismatch");
       assert.equal((await funds()).reserved,2510000);
     }
     await process7("resolve",{note:"not proven",final:"yes"},409);
-    logs=[transfer];
+    const second={...transfer,topics:[transfer.topics[0],word(alternate),word(address7)]};
+    logs=[transfer,second];
+    await reconcile(payoutEnv);
+    assert.equal((await last()).note,"mismatch");
+    logs=[second];
+    if(network==="TRC20"){
+      await reconcile(payoutEnv);
+      assert.equal((await last()).note,"unauthorized");
+      logs=[transfer];
+    } else {
+      assert.equal((await last()).suggested,address);
+    }
     await reconcile(payoutEnv);
     await reconcile(payoutEnv);
     assert.equal((await last()).status,"paid");
+    assert.equal((await last()).actual_sender,network==="BEP20"?alternate:address);
     assert.equal((await funds()).reserved,0);
   }
   assert.match(await (await user("/my/balance?status=paid")).text(),/链上确认到账/);
@@ -868,10 +944,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await funds()).available,before7.available-5020000);
   await user(apply,{body:request7()});
   await process7("approve");
-  await process7("claim");
-  await process7("register",{tx},409);
+  await payoutAction("claim");
+  await payoutAction("register",{tx:word(7111)},409);
   const failedHash="0x"+"9".repeat(64);
-  await process7("register",{tx:failedHash});
+  await payoutAction("register",{tx:failedHash});
   const currentPayout=await last();
   blockTime=currentPayout.started;
   failed=true;
@@ -896,6 +972,171 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   assert.equal((await db.prepare("SELECT count(*) n FROM withdrawal_events WHERE status='paid' AND actor IS NULL").first()).n,2);
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='withdraw_paid'").first()).n,2);
 
+  const walletId=(await db.prepare("SELECT id FROM payout_wallets WHERE address=?").bind(alternate).first()).id;
+  await owner(walletPath,{body:{...addWallet,id:String(walletId),action:"revoke"}});
+  await user(apply,{body:request7()});
+  const rid=String((await last()).id);
+  await process7("approve");
+  await sender(processPath,{body:{expectedAdmin:senderUID,id:rid,action:"claim",suggested:alternate},status:409});
+  await sender(processPath,{body:{expectedAdmin:senderUID,id:rid,action:"claim"}});
+  const testTx="0x"+"8".repeat(64);
+  await sender(processPath,{body:{expectedAdmin:senderUID,id:rid,action:"register",tx:testTx}});
+  failed=false;
+  blockTime=(await last()).started;
+  logs=[{address:chain.token,topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(alternate),word(address7)],data:word(10000n*10n**12n)}];
+  await reconcile(payoutEnv);
+  assert.equal((await last()).note,"unauthorized");
+  receiptFailures=1;
+  await reconcile(payoutEnv);
+  const interrupted=await last();
+  assert.equal(interrupted.note,"unavailable");
+  assert.equal(interrupted.confirmed_block,101,"temporary outage discarded the original block");
+  assert.equal(interrupted.actual_sender,null);
+  assert.equal(interrupted.status,"checking");
+  assert.equal((await funds()).reserved,2510000);
+  await reconcile(payoutEnv);
+  const payoutReview={expectedAdmin:reviewUID,id:rid,stage:"attest",tx:testTx,sender:alternate,block:"101",verified:"yes",reason:"synthetic receipt"};
+  await sender(reviewPath,{body:payoutReview,status:403});
+  await owner(reviewPath,{body:{...payoutReview,expectedAdmin:ownerUID,stage:"countersign"},status:409});
+  await owner(reviewPath,{body:{...payoutReview,expectedAdmin:ownerUID},status:403});
+  assert.match(await (await owner("/admin/withdrawals?id="+rid)).text(),/请等待提现审核员/);
+  await reviewer(reviewPath,{body:payoutReview});
+  await reconcile(payoutEnv);
+  assert.equal((await last()).status,"checking");
+  assert.match(await (await owner("/admin/withdrawals?id="+rid)).text(),/复核并等待链上复验/);
+  await owner(reviewPath,{body:{...payoutReview,expectedAdmin:ownerUID,stage:"countersign"}});
+  await reconcile(payoutEnv);
+  assert.equal((await last()).note,"reviewed");
+  assert.equal((await funds()).reserved,0);
+  // Recovery: independent approval never issues a transfer or creates a second hold.
+  const recoveryPath="/api/admin/payout-case";
+  const recoveryLog=(to,micros)=>({address:chain.token,logIndex:"0x7",topics:[
+    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(alternate),word(to)],
+    data:word(BigInt(micros)*10n**12n)});
+  let serial=9000;
+  const newTx=()=>word(++serial);
+  for(const [kind,resolution,to,part] of [
+    ["returned","retry",chain.address,10000],["external","retry","0x"+word(77).slice(-40),10000],
+    ["short","supplement",address7,4000],["excess","excess",address7,11000],
+    ["external","replace","0x"+"7".repeat(40),10000]
+  ]){
+    const baseline=await funds();
+    await user(apply,{body:request7()});
+    await process7("approve");
+    await payoutAction("claim");
+    const original=newTx(),replacement=newTx();
+    await payoutAction("register",{tx:original});
+    blockTime=(await last()).started;
+    logs=[recoveryLog(to,part)];
+    await reconcile(payoutEnv);
+    const exception=await last();
+    assert.equal(exception.note,kind);
+    assert.equal(exception.status,"checking");
+    const id=String(exception.id),url="/admin/withdrawals?id="+id;
+    const proposal={id,kind,attempt:"1",tx:original,expectedAdmin:reviewUID,action:"request",
+      resolution,verified:"yes",reason:"synthetic platform reconciliation",replacement};
+    if(kind==="returned"){
+      await reviewer(recoveryPath,{body:proposal,status:409});
+      await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
+        VALUES('BEP20',?,7,101,?,?,?,'10000000000000000','unassigned',18,10000)`)
+        .bind(original,blockTime,chain.token,chain.address).run();
+      assert.match(await (await reviewer(url)).text(),/申请重新出款/);
+      await owner("/api/admin/review",{body:{network:"BEP20",tx:original,index:"7",note:"conflict"},status:409});
+    }
+    await sender(recoveryPath,{body:{...proposal,expectedAdmin:senderUID},status:403});
+    await owner(recoveryPath,{body:{...proposal,expectedAdmin:ownerUID},status:403});
+    await reviewer(recoveryPath,{body:proposal});
+    await reviewer(recoveryPath,{body:proposal,status:409});
+    assert.match(await (await owner(url)).text(),/提交异常审批/);
+    const getId=async()=>String(await db.prepare("SELECT max(id) n FROM payout_cases").first("n"));
+    const approval={...proposal,caseId:await getId(),action:"approve",expectedAdmin:ownerUID};
+    await reviewer(recoveryPath,{body:{...approval,expectedAdmin:reviewUID},status:403});
+    if(kind==="returned"){
+      await owner(recoveryPath,{body:{...approval,action:"reject"}});
+      assert.equal((await last()).status,"checking");
+      await reviewer(recoveryPath,{body:proposal});
+      approval.caseId=await getId();
+      receiptFailures=2;
+      await owner(recoveryPath,{body:approval,status:503});
+      assert.equal(receiptFailures,0);
+      assert.equal((await last()).attempt,1);
+      assert.equal((await funds()).reserved,2510000);
+    }
+    const originalLogs=logs;
+    logs=[];
+    await owner(recoveryPath,{body:approval,status:409});
+    assert.equal((await funds()).reserved,2510000);
+    logs=resolution==="replace"?[recoveryLog(address7,10000)]:originalLogs;
+    if(kind==="external" && resolution==="retry") receiptFailures=1;
+    if(kind==="returned"){
+      blockTx=original;
+      for(blockMode of ["wrong","duplicate"]){
+        await owner(recoveryPath,{body:approval,status:409});
+        assert.equal((await last()).attempt,1);
+        assert.equal((await funds()).reserved,2510000);
+      }
+      blockMode="archiveMissing";
+      await owner(recoveryPath,{body:approval,status:503});
+      assert.equal((await last()).attempt,1);
+      blockMode="archiveValid";
+      await reconcile(payoutEnv);
+      assert.equal((await last()).attempt,1);
+      assert.equal(archiveReads,2);
+    }
+    await owner(recoveryPath,{body:approval});
+    if(kind==="returned") assert.equal(archiveReads,3);
+    blockMode="";
+    await owner(recoveryPath,{body:approval,status:409});
+    assert.equal((await last()).attempt,2);
+    if(resolution==="retry"||resolution==="supplement"){
+      assert.equal((await last()).status,"approved");
+      assert.equal((await funds()).reserved,2510000);
+      assert.equal((await last()).tx,null);
+      await payoutAction("claim",{},409);
+      await process7("claim",{attempt:"2"},403);
+      await payoutAction("claim",{attempt:"2"});
+      await payoutAction("register",{attempt:"2",tx:original},409);
+      await payoutAction("register",{attempt:"2",tx:replacement});
+      blockTime=(await last()).started;
+      logs=[recoveryLog(address7,10000-(resolution==="supplement"?part:0))];
+      logs[0].topics[1]=word(chain.address);
+    }
+    if(resolution==="replace") logs[0].topics[1]=word(chain.address);
+    await reconcile(payoutEnv);
+    await reconcile(payoutEnv);
+    assert.equal((await last()).status,"paid");
+    assert.equal((await funds()).reserved,0);
+    assert.equal((await funds()).fees,baseline.fees+2500000);
+    assert.equal((await funds()).available,baseline.available-2510000);
+    assert.equal(await db.prepare("SELECT count(*) n FROM withdrawal_events WHERE withdrawal=? AND status='paid'").bind(exception.id).first("n"),1);
+    assert.match(await (await owner(url)).text(),new RegExp(original));
+    if(kind==="returned"){
+      assert.match(await (await owner("/admin/payments?q="+original)).text(),/出款异常回流/);
+      await owner("/api/admin/review",{body:{network:"BEP20",tx:original,index:"7",note:"blocked"},status:409});
+    }
+  }
+  // Four open investigations must not consume the entire scheduled scan.
+  for(let i=0;i<5;i++){
+    const sample=newTx();
+    await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee,status,tx,note,started)
+      SELECT applicant,?,network,token,sender,recipient,amount,fee,?,?,?,started FROM withdrawals WHERE id=?`)
+      .bind(sample,i<4?"checking":"broadcast",sample,i<4?"external":"",rid).run();
+    if(i<4) await db.prepare(`INSERT INTO payout_cases(withdrawal,attempt,network,tx,handler,started,expected,kind,resolution,evidence,reviewer)
+      SELECT w.id,1,w.network,w.tx,c.handler,w.started,w.amount-w.fee,'external','retry','fixture',c.reviewer
+      FROM withdrawals w JOIN payout_cases c ON c.id=1 WHERE w.tx=?`).bind(sample).run();
+  }
+  const beforeQueue=await funds();
+  blockTime=(await last()).started;
+  logs=[recoveryLog(address7,10000)];
+  logs[0].topics[1]=word(chain.address);
+  await reconcile(payoutEnv);
+  await reconcile(payoutEnv);
+  assert.equal((await last()).status,"paid","pending cases starved a confirmed payout");
+  assert.equal((await funds()).reserved,beforeQueue.reserved-2510000);
+  assert.equal((await funds()).fees,beforeQueue.fees+2500000);
+  assert.equal((await funds()).available,beforeQueue.available);
+  assert.equal(await db.prepare("SELECT count(*) n FROM payout_cases WHERE decision IS NULL").first("n"),4);
+  logs=[];
   await user("/api/matches/quote",{body:{id:3,price:24}});
   await oauth("/api/matches/confirm",{body:{id:3,revision:1}});
   const exp = await db.prepare("SELECT * FROM orders WHERE match_id=3").first();
@@ -953,18 +1194,52 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   };
   assert.match(await (await owner("/admin/payments?status=exception&q="+tx)).text(),/申请补单/);
   assert.doesNotMatch(await (await owner("/admin/payments?status=exception&q=not-a-test-transfer")).text(),/申请补单/);
+  const challengeReceipt=async body=>{
+    const saved=logs;
+    logs=[];
+    await owner(correction,{body,status:409});
+    logs=[{...saved[0],data:word(BigInt(manual.payable_amount+1)*10n**12n)}];
+    await owner(correction,{body,status:409});
+    logs=[saved[0],saved[0]];
+    await owner(correction,{body,status:409});
+    logs=[{...saved[0],removed:true}];
+    await owner(correction,{body,status:409});
+    logs=saved;
+    const mark=value=>db.prepare("UPDATE listing_matches SET payment_evidence_at=? WHERE id=?").bind(value,manual.match_id).run();
+    duringReceipt=()=>mark(1);
+    await owner(correction,{body,status:409});
+    assert.equal(duringReceipt,null);
+    await mark(null);
+    solid=100;
+    await owner(correction,{body,status:409});
+    solid=101;
+    wrongChain=true;
+    await owner(correction,{body,status:409});
+    wrongChain=false;
+    receiptFailures=1;
+    await owner(correction,{body,status:503});
+    assert.equal(receiptFailures,0);
+    assert.equal(await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first("state"),"pay");
+  };
+  await challengeReceipt(request12);
   await rejectMismatch(request12);
   await owner(correction,{body:request12});
   await owner(correction,{body:request12,status:409});
   const approve12={...request12,action:"approve"};
   await sender(correction,{body:approve12,status:403});
   await reviewer(correction,{body:approve12,status:403});
+  await challengeReceipt(approve12);
   await rejectMismatch(approve12);
+  const correctionBalances=()=>db.prepare("SELECT * FROM funds WHERE id IN (?,?) ORDER BY id").bind(manual.buyer,manual.seller).all().then(r=>r.results);
+  const beforeApproval=await correctionBalances();
   const prior=await funds();
-  await owner(correction,{body:approve12});
+  const approvalAttempts=await Promise.all([1,2].map(()=>owner(correction,{body:approve12,status:[200,409]})));
+  assert.deepEqual(approvalAttempts.map(r=>r.status).sort(),[200,409]);
   await owner(correction,{body:approve12,status:409});
   await scan(db,chain);
   assert.deepEqual(await funds(),prior);
+  assert.deepEqual(await correctionBalances(),beforeApproval);
+  assert.equal(await db.prepare("SELECT count(*) n FROM settlements WHERE order_id=?").bind(manual.id).first("n"),0);
   assert.equal((await db.prepare("SELECT state FROM orders WHERE id=?").bind(manual.id).first()).state,"paid");
   assert.equal((await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(manual.id).first()).n,1);
   assert.match(await (await owner("/admin/orders?id="+manual.id+"&q=U00145&status=paid")).text(),/已核销/);
@@ -1087,6 +1362,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,order_id,status,decimals,final_micros)
       SELECT network,?,?,101,deadline+1,token,address,?,id,'late',18,payable_amount FROM orders WHERE id=?`)
       .bind(tx,index,String(BigInt(target.payable_amount)*10n**12n),target.id).run();
+    blockTime=await db.prepare("SELECT deadline+1 AS t FROM orders WHERE id=?").bind(target.id).first("t");
+    logs=[{...recoveryLog(chain.address,target.payable_amount),blockNumber:"0x65",blockHash,transactionHash:tx,logIndex:hex(index)}];
     const request={...body12,index:String(index),target:target.id};
     await owner(correction,{body:request});
     if(state!=="pay") await db.prepare("UPDATE orders SET state=? WHERE id=?").bind(state,target.id).run();
@@ -1096,6 +1373,126 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(finalOrder.state,state==="pay"?"paid":state);
     assert.equal(Boolean(finalOrder.paid_at),state==="pay");
     await owner(correction,{body:approve,status:409});
+  }
+  // New orders and distinct synthetic hashes. No staging events are imported.
+  {
+    const sample=label=>publishSale("0",{...cases[2],price:"50",hours:"24",title:label});
+    const deposit=async(order,micros,time)=>{
+      const hash=newTx();
+      blockTime=time;
+      logs=[{...recoveryLog(chain.address,micros),blockNumber:"0x65",blockHash,transactionHash:hash}];
+      await scan(db,chain);
+      await scan(db,chain);
+      const events=(await db.prepare("SELECT status,order_id,final_micros FROM chain_events WHERE network=? AND tx=?")
+        .bind(chain.network,hash).all()).results;
+      assert.equal(events.length,1);
+      assert.equal(events[0].final_micros,micros);
+      return {event:events[0],body:{network:chain.network,tx:hash,index:"7",action:"request",
+        target:order.id,proof:"isolated test receipt",note:"isolated event review"}};
+    };
+    const snapshot=order=>db.prepare("SELECT * FROM funds WHERE id IN (?,?) ORDER BY id")
+      .bind(order.buyer,order.seller).all().then(r=>r.results);
+    const state=order=>db.prepare("SELECT state FROM orders WHERE id=?").bind(order.id).first("state");
+    const reviewOnly=async body=>{
+      await viewer("/api/admin/review",{body,status:403});
+      const replies=await Promise.all([1,2].map(()=>owner("/api/admin/review",{body,status:[200,409]})));
+      assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+      assert.equal(await db.prepare("SELECT count(*) n FROM payment_reviews WHERE network=? AND tx=? AND event_index=7")
+        .bind(body.network,body.tx).first("n"),1);
+    };
+    const e1=await sample("B16-E1");
+    const baseline=await snapshot(e1);
+    for(const [delta,expected] of [[-1,"unassigned"],[1,"unassigned"],[0,"credited"],[0,"duplicate"]]){
+      const {event,body}=await deposit(e1,e1.payable_amount+delta,e1.starts_at);
+      assert.equal(event.status,expected);
+      assert.equal(event.order_id,delta?null:e1.id);
+      if(expected!=="credited") await reviewOnly(body);
+      else await owner("/api/admin/review",{body,status:409});
+      for(const action of ["request","approve"]) await owner(correction,{body:{...body,action},status:409});
+      assert.equal(await state(e1),delta?"pay":"paid");
+      assert.deepEqual(await snapshot(e1),baseline);
+    }
+    const e2=await sample("B16-E2");
+    const {event,body}=await deposit(e2,e2.payable_amount,e2.starts_at-1);
+    assert.equal(event.status,"early");
+    await reviewOnly(body);
+    assert.equal(await state(e2),"pay");
+    await owner(correction,{body:{...body,action:"approve"},status:409});
+    await owner(correction,{body});
+    assert.equal(await state(e2),"pay");
+    assert.deepEqual(await snapshot(e2),baseline);
+    await owner(correction,{body:{...body,action:"approve"}});
+    await scan(db,chain);
+    // A normal payment wins while the earlier correction awaits approval.
+    const e3=await sample("B16-E3");
+    const earlier=await deposit(e3,e3.payable_amount,e3.starts_at-1);
+    assert.equal(earlier.event.status,"early");
+    await owner(correction,{body:earlier.body});
+    const live=await deposit(e3,e3.payable_amount,e3.starts_at);
+    assert.equal(live.event.status,"credited");
+    await owner(correction,{body:{...earlier.body,action:"approve"},status:409});
+    const stale=await db.prepare(`SELECT e.status,c.approved FROM payment_corrections c
+      JOIN chain_events e USING(network,tx,event_index) WHERE c.target=?`).bind(e3.id).first();
+    assert.deepEqual(stale,{status:"early",approved:null});
+    const stalePage=await (await owner("/admin/payments?status=requested&q="+earlier.body.tx)).text();
+    assert.match(stalePage,/已不符合补单条件/);
+    assert.doesNotMatch(stalePage,/批准核销并开始交付/);
+    for(const order of [e1,e2,e3]){
+      assert.equal(await state(order),"paid");
+      assert.deepEqual(await snapshot(order),baseline);
+      assert.equal(await settlement(order.id),null);
+      assert.equal(await db.prepare("SELECT count(*) n FROM chain_events WHERE order_id=? AND status='credited'").bind(order.id).first("n"),1);
+      assert.equal(await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(order.id).first("n"),1);
+    }
+    t.diagnostic("E1/E2/E3: seven transfers, four reviews, one approved and one stale correction, three credits, zero balance changes");
+    const api="/api/admin/deposit";
+    const {reconcileRefunds}=await import("../apps/finance/deposits.js");
+    const beforeCredit=await funds();
+    for(const [kind,amount] of [["credit",42123456],["refund",41234567]]){
+      const hash=newTx();
+      blockTime=Math.floor(Date.now()/1000);
+      logs=[{...recoveryLog(chain.address,amount),blockNumber:"0x65",blockHash,transactionHash:hash}];
+      logs[0].topics[1]=word(424242);
+      await scan(db,chain);
+      const ref=String(await db.prepare("SELECT rowid ref FROM chain_events WHERE tx=?").bind(hash).first("ref"));
+      await reviewOnly({network:chain.network,tx:hash,index:"7",note:"isolated event review"});
+      const req={action:"request",kind,ref,tx:hash,index:"7",previous:"0",expectedAdmin:reviewUID,
+        beneficiary:"U00145",reason:"synthetic attribution",verified:"yes"};
+      const pageFor=async client=>(await client("/admin/deposits?id="+ref)).text();
+      const ready=await pageFor(reviewer);
+      assert.match(ready,/name="beneficiary"/);
+      assert.match(ready,/<button type="submit"><span data-zh="申请计入可提现余额"/);
+      assert.match(ready,/name="previous" value="0"/);
+      const ownerView=await pageFor(owner);
+      assert.match(ownerView,/超级管理员负责审批/);
+      assert.doesNotMatch(ownerView,/name="beneficiary"/);
+      assert.match(await pageFor(sender),/当前角色无申请权限/);
+      await sender(api,{body:{...req,expectedAdmin:senderUID},status:403});
+      const race=async(client,body)=>assert.deepEqual((await Promise.all([1,2].map(()=>client(api,{body,status:[200,409]})))).map(r=>r.status).sort(),[200,409]);
+      await race(reviewer,req);
+      const item=()=>db.prepare("SELECT * FROM deposit_actions WHERE tx=?").bind(hash).first();
+      const approval={...req,id:String((await item()).id),action:"approve",expectedAdmin:ownerUID};
+      assert.match(await pageFor(owner),kind==="credit"?/批准并计入余额/:/批准原路退款/);
+      assert.doesNotMatch(await pageFor(reviewer),/name="beneficiary"/);
+      await race(owner,approval);
+      await reviewer(api,{body:{...req,kind:kind==="credit"?"refund":"credit"},status:409});
+      if(kind==="credit"){
+        assert.equal((await item()).state,"credited");
+      }else{
+        const claim={...approval,action:"claim",expectedAdmin:senderUID};
+        await race(sender,claim);
+        await sender(api,{body:{...claim,action:"register",hash},status:409});
+        await race(sender,{...claim,action:"register",hash:newTx()});
+        blockTime=(await item()).started;
+        logs=[recoveryLog("0x"+word(424242).slice(-40),amount)];
+        logs[0].topics[1]=word(chain.address);
+        await reconcileRefunds(payoutEnv);
+        await reconcileRefunds(payoutEnv);
+        assert.equal((await item()).state,"refunded");
+      }
+      assert.deepEqual(await funds(),{...beforeCredit,available:beforeCredit.available+42123456});
+    }
+    logs=[];
   }
   // Cross a page boundary with the same seller and category.
   for(let i=0;i<21;i++) await publishSale();
@@ -1282,6 +1679,72 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(final.credit+final.revenue,discounted.payable_amount);
     assert.deepEqual(await settlement(sale.id),saleCredit);
     assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3);
+    // Run both order paths under every independent discount policy.
+    let revision=3;
+    let reconciled=0;
+    const policies=[[0,0],[0,1],[1,0],[1,1]];
+    for(const [market,escrow] of policies) for(const bps of [0,1,825,10000]) {
+      const rate=String(bps/100);
+      const settings={...defaults,revision:String(revision),market_rate:rate,escrow_rate:rate,
+        market_discount:String(market),escrow_discount:String(escrow),escrow_fee:"0"};
+      await owner(endpoint,{body:settings});
+      await user("/api/orders/invite",{body:{...inv,revision:String(revision),amount:"23.50",submission:randomToken(16)},status:409});
+      const version=String(++revision);
+      const listing=await publishSale(version);
+      const offer={...inv,revision:version,amount:"23.50",submission:randomToken(16)};
+      await user("/api/orders/invite",{body:offer});
+      await user("/api/orders/invite",{body:offer});
+      const id=await db.prepare("SELECT id FROM invitations WHERE submission=?").bind(offer.submission).first("id");
+      await oauth("/api/orders/accept",{body:{id:String(id)}});
+      const orderId=await db.prepare("SELECT id FROM orders WHERE invitation_id=?").bind(id).first("id");
+      await user("/api/orders/reserve",{body:{id:String(orderId),network:chain.network}});
+      const standalone=await db.prepare("SELECT * FROM orders WHERE id=?").bind(orderId).first();
+      for(const [order,deduct,merchant,buyer] of [[listing,market,user,oauth],[standalone,escrow,oauth,user]]) {
+        assert.equal(order.principal,23500000);
+        assert.equal(order.fee,2350*bps);
+        assert.equal(order.discount_payer,deduct?"seller":"platform");
+        assert.equal(order.payable_amount,23500000-order.coupon_discount);
+        // Scanner is tested separately. Only seed payment in the isolated D1 fixture.
+        await db.prepare("UPDATE orders SET state='paid',paid_at=unixepoch() WHERE id=?").bind(order.id).run();
+        await merchant(delivered,{body:delivery(order.id)});
+        const releases=await Promise.all([1,2].map(()=>buyer(confirm,{body:{id:String(order.id)},status:[200,409]})));
+        assert.deepEqual(releases.map(r=>r.status).sort(),[200,409]);
+        const entry=await settlement(order.id);
+        assert.equal(entry.beneficiary,order.seller);
+        assert.equal(entry.credit,Math.max(0,23500000-2350*bps-deduct*order.coupon_discount));
+        assert.equal(entry.credit+entry.revenue-order.payable_amount,0);
+        reconciled++;
+      }
+    }
+    assert.equal(reconciled,32);
+    // A final unmatched transfer predates this invitation. The only cent slot is occupied.
+    await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
+      VALUES(?,?,301,101,unixepoch()-3600,?,?,'10000000000000000','unassigned',18,10000)`)
+      .bind(chain.network,tx,chain.token,chain.address).run();
+    for(const precision of ["final","pending","unknown"]) {
+      if(precision!=="final") await db.prepare("UPDATE chain_events SET final_micros=NULL,decimals=? WHERE tx=? AND event_index=301")
+        .bind(precision==="pending"?18:null,tx).run();
+      if(precision==="unknown"){
+        const ref=await db.prepare("SELECT rowid ref FROM chain_events WHERE tx=? AND event_index=301").bind(tx).first("ref");
+        const page=await (await owner("/admin/payments?id="+ref)).text();
+        assert.match(page,/代币精度未知/);
+        assert.doesNotMatch(page,/申请补单/);
+      }
+      const tiny={...inv,revision:String(revision),amount:"0.01",submission:randomToken(16)};
+      await user("/api/orders/invite",{body:tiny});
+      const tinyId=await db.prepare("SELECT id FROM invitations WHERE submission=?").bind(tiny.submission).first("id");
+      await oauth("/api/orders/accept",{body:{id:String(tinyId)}});
+      const target=await db.prepare("SELECT id FROM orders WHERE invitation_id=?").bind(tinyId).first("id");
+      await user("/api/orders/reserve",{body:{id:String(target),network:chain.network}});
+      const payable=await db.prepare("SELECT payable_amount FROM orders WHERE id=?").bind(target).first("payable_amount");
+      assert.ok(payable>0 && payable<10000,"historical transfer must not become a new payment slot");
+      await owner(correction,{body:{...body12,index:"301",target},status:409});
+    }
+    const edits=await Promise.all(["0.000001","0"].map(withdraw_fee=>owner(endpoint,{
+      body:{...defaults,revision:String(revision),withdraw_fee},status:[200,409]})));
+    assert.deepEqual(edits.map(r=>r.status).sort(),[200,409]);
+    assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3+16+1);
+    assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results,[]);
   }
   await user("/api/listings",{body:{...common,...cases[1],title:"Paging sample",price:"75",submission:randomToken(16)},status:201});
   const sample=await db.prepare("SELECT max(id) id FROM listings").first("id");
@@ -1326,7 +1789,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
   const health = await (await owner("/api/health")).json();
-  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",parametersVersion:"15" });
+  assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",depositVersion:"20",paymentLookupVersion:"19",recoveryVersion:"18",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
 });
 
 test("scan diagnostics exclude private RPC URLs and response messages", async t => {

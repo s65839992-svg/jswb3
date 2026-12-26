@@ -120,7 +120,7 @@ const sample = (id,title,status,more={}) => ({id,title,status,buyerId:'U-109',se
 const samples = {
   'O-1208':sample('O-1208','求购生活工具功能包','待付款',{type:'需求订单',listingRef:'d3',listingType:'购买APP',price:350,fee:35}),
   'O-1201':sample('O-1201','效率工具 · iOS 白包','待付款',{listingRef:'m1'}),
-  'O-1202':sample('O-1202','求购 iOS 工具类白包','待报价',{type:'需求订单',listingType:'购买APP',price:550,fee:55}),
+  'O-1202':sample('O-1202','求购 iOS 工具类白包','待报价',{type:'需求订单',listingType:'购买APP',price:550.25,fee:55.025}),
   'O-1203':sample('O-1203','Google Play 上架担保','待对方确认',{type:'担保订单',listingType:'担保订单',buyerId:'U-109',sellerId:'U-221',initiatorId:'U-109',invitedId:'U-221',buyerEmail:'lin@example.test',sellerEmail:'north@example.test',price:500,fee:30,term:'7 天',terms:'交付上架信息、提交记录与验收材料。'}),
   'O-1204':sample('O-1204','效率工具 · iOS 白包','仲裁中'),
   'O-1205':sample('O-1205','iOS 白包上架协作','待验收',{listingType:'APP代上架',proof:'提交记录、交付清单与验收说明'}),
@@ -178,8 +178,14 @@ function positionAccountMenu(){
  menu.style.left=left+'px';
  menu.style.top=(bounds.bottom+6)+'px';
 }
+function operatorDemo(){
+ const a=currentAdmin();
+ if(!a)return '';
+ const role=state.roles.find(item=>item.id===a.roleId);
+ return '<section class="operator-demo"><strong>'+safe(a.name)+' · '+safe(a.id)+'</strong> <span>'+safe(role?.name||'—')+'</span><details><summary>当前账号权限</summary>'+ (role?.permissions||[]).map(safe).join(' · ')+'</details></section>';
+}
 function shell(path,body){
-  if(path.startsWith('/admin'))return `<div class="wrap admin"><aside class="rail">${brand('/admin', true)}<span class="eyebrow">管理后台</span>${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</aside><main class="adminmain"><div class="adminbar"><div>${brand('/admin')} <small>管理后台 · 演示</small></div><div class="actions">${currentAdmin()?btn('退出后台','admin-logout'):''}${languageButton()}${link('/','返回前台','btn')}</div></div><nav class="adminnav" aria-label="后台导航">${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</nav>${body}</main></div>`;
+  if(path.startsWith('/admin'))return `<div class="wrap admin"><aside class="rail">${brand('/admin', true)}<span class="eyebrow">管理后台</span>${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</aside><main class="adminmain"><div class="adminbar"><div>${brand('/admin')} <small>管理后台 · 演示</small></div>${operatorDemo()}<div class="actions">${currentAdmin()?btn('退出后台','admin-logout'):''}${languageButton()}${link('/','返回前台','btn')}</div></div><nav class="adminnav" aria-label="后台导航">${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</nav>${body}</main></div>`;
   return `<header class="top"><div class="top-inner">${brand()}<nav class="nav" aria-label="前台导航">${nav(mainNav.slice(0,-1),path)}${accountNav(path)}</nav><div class="actions">${languageButton()}${demoActor()?'':link('/login','登录','btn subtle')}${link('/publish','发布','btn primary')}</div></div></header><main class="wrap">${body}</main><footer class="foot"><div class="top-inner"><nav class="nav">${link('/sitemap','网站地图')}${link('/admin','管理后台')}</nav><div class="nav">${state.links.filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a href="${safe(x.url)}" target="_blank" rel="noopener">${safe(x.name)} ↗</a>`).join('')}</div><small>交互原型 · 请勿转账</small></div></footer>`;
 }
 const statusById = item => getOrders().find(o=>o.source===item.id && o.status!=='已关闭');
@@ -279,12 +285,12 @@ function publish(kind){
  const name=kind==='demand-account'?'购买开发者账户':publishTypes.find(x=>x[0]===kind)?.[1];
  if(!name)return publish('');
  const demand=kind.startsWith('demand'), pkg=kind==='app'||kind==='demand-app';
- let f=roleNotice(kind)+field('标题','name','required maxlength="80"')+select('平台','platform',kind==='demand-app'?platform:allPlatforms);
+ let f=roleNotice(kind)+field('标题（最多 80 字）','name','required maxlength="80"')+select('平台','platform',kind==='demand-app'?platform:allPlatforms);
  if(pkg) f+=select('包类型','package',['白包','功能包','现包'])+select('应用分类','category',classes)+countries()+`<div class="full"><div class="between"><strong>功能要求</strong><small data-feature-count aria-live="polite">已选择 0 项功能</small></div>${checks(features,'features')}</div>`+select('埋点','tracking',trackingChoices);
  if(kind==='service') f+=select('上架方式','package',['马甲包','白包','功能包','AB 包'])+countries()+`<div class="full"><div class="between"><strong>定制功能</strong><small data-feature-count aria-live="polite">已选择 0 项功能</small></div><p class="muted">定制功能可不选。任意更换 H5 链接与原生包上架最多选一项。</p>${checks(['Logo','APP 名称','应用类型','应用简介','应用展示图',features[0],'原生包上架',...features.slice(1)],'features')}</div>`+select('埋点','tracking',trackingChoices);
  if(kind.includes('account')) f+=select('账户类型','account',accountTypes)+(demand?select('注册类型','entity',['企业','个人']):'');
  f+='<div class="full"><h2>交付与担保 <button type="button" class="help" aria-expanded="false" aria-controls="rules" aria-label="担保交易说明">!</button></h2><div class="notice" id="rules" hidden>'+escrowRules()+'</div></div>'+warrantyFields();
- f+=(demand?field('最低预算（USDT）','low','required min="1" step="1"','number')+field('最高预算（USDT）','high','required min="1" step="1"','number'):field('价格（USDT）','price','required min="1" step="'+(kind==='app'?'1':'0.01')+'"','number'));
+ f+=(demand?field('最低预算（整数 USDT）','low','required min="1" step="1"','number')+field('最高预算（整数 USDT）','high','required min="1" step="1"','number'):field('价格（USDT）','price','required min="1" step="'+(kind==='app'?'1':'0.01')+'"','number'));
  f+=field(['app','service'].includes(kind)?'交付周期（天）':'交付周期（小时）','term','required min="1" step="1"','number')+select('担保费承担方','side',['买家','商家'])+area('交付或需求说明','note','required maxlength="600"');
  f+=select('联系方式渠道','contactChannel',[...contactChannels,'其他'])+field('联系方式','contact','required maxlength="120"')+`<p class="muted full">交易对方仅凭此联系方式与你咨询沟通，请认真填写。</p>`;
  return back('/publish','发布中心')+title(name+'发布','填写交易信息，提交前核对担保费承担方。')+panel('',form('publish',f,'提交发布',kind));
@@ -425,7 +431,7 @@ function orderPage(o){
     ['担保本金',money(o.price)+' USDT'],['期限',safe(o.term)],['质保',warrantyValue(o.warrantyDays)]
    ])}<div class="actions divider">${mayConfirm?btn('确认条款','advance|'+o.id+'|待付款','primary'):'<p class="muted">邀请已发送，等待被邀请方确认。</p>'}</div>`);
  } else if(status==='待报价'||status==='待商家确认价格'){
-   box=panel('需求成交报价',`<p>双方在报价截止前确认同一金额。修改报价后须重新确认，原报价时限继续计算。</p>${isBuyer?form('quote',field('买家协商价（USDT）','price','required min="0.01" step="0.01" value="'+safe(o.price)+'"','number'),'买家提交报价',o.id):status==='待报价'?'<p>等待买家提交报价</p>':''}<div class="actions divider">${isSeller&&status==='待商家确认价格'?btn('确认需求 · '+money(o.price)+' USDT','advance|'+o.id+'|待付款','primary'):''}</div>`);
+   box=panel('需求成交报价',`<p>双方在报价截止前确认同一金额。修改报价后须重新确认，原报价时限继续计算。</p>${isBuyer?form('quote',field('买家协商价（USDT，最多两位小数）','price','required min="0.01" step="0.01" value="'+safe(o.price)+'"','number'),'买家提交报价',o.id):status==='待报价'?'<p>等待买家提交报价</p>':''}<div class="actions divider">${isSeller&&status==='待商家确认价格'?btn('确认需求 · '+money(o.price)+' USDT','advance|'+o.id+'|待付款','primary'):''}</div>`);
  } else if(['待付款','待链上确认'].includes(status)&&!isBuyer){
    box=panel('等待买家付款','<p>买家付款并经平台核验后，商家可提交交付。</p>');
  } else if(status==='待付款'||status==='待链上确认'){
@@ -565,6 +571,11 @@ function paged(items,draw,empty='没有匹配记录。',size=adminPageSize){
  return `<div data-paged><div>${items.length?items.map((item,index)=>`<div data-page-item="${Math.floor(index/size)+1}" ${index>=size?'hidden':''}>${draw(item,index)}</div>`).join(''):`<p class="muted">${empty}</p>`}</div><div class="actions divider pager" aria-label="分页"><button type="button" data-act="page|prev" disabled>上一页</button>${size===10?`<small>${language==="en"?items.length+" records":"共 "+items.length+" 条"}</small>`:""}<small data-page-count data-page="1" data-total="${total}">1 / ${total}</small><button type="button" data-act="page|next" ${total===1?'disabled':''}>下一页</button></div></div>`;
 }
 const filterableAdminLists=['listings','orders','cases','ledger','deposits','transfers'];
+function payoutWalletDemo(){
+ const list=state.payoutWallets||['Nile · A','Nile · B','BSC Testnet · A'];
+ const edit=currentAdmin()?.roleId==='R-001'?form('payoutDemo',select('网络','network',['Nile','BSC Testnet'])+field('演示钱包代号','alias','required maxlength="12"')+select('操作','change',['授权','设为默认','撤销授权']),'保存演示配置'):'';
+ return panel('出款钱包管理',rows(['Nile','BSC Testnet'].map(n=>[n,list.filter(v=>v.startsWith(n+' · ')).map(safe).join(' / ')]))+'<p>每组首项为默认钱包。同网络、同代币任一有效授权钱包均可出款。</p>'+edit);
+}
 function adminList(key){
  const def=adminLists[key];
  const placeholder=key==='users'?'搜索 UID、用户名、邮箱号':'搜索编号、UID、用户名或邮箱号';
@@ -572,7 +583,7 @@ function adminList(key){
  const choices=publishTypes.map(([,label])=>label);
  const type=['listings','orders'].includes(key)?`<select id="admin-type" aria-label="订单类型">${options(['全部类型',...new Set([...choices,...(key==='orders'?['担保订单']:[]),...def.source().map(row=>adminOrderType(key,row))])])}</select>`:'';
  const create=key==='admins' ||key==='roles'?link('/admin/'+key+'/new','+ 新增','btn primary'):'';
- return title(def.label,'',create)+(key==='transfers'?balanceHolders():'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
+ return title(def.label,'',create)+(key==='transfers'?link('/admin/transfers/deposits','异常款处置演示','btn')+link('/admin/transfers/recovery','出款异常处理演示','btn')+balanceHolders()+payoutWalletDemo()+(currentAdmin()?.roleId==='R-001'?'<p class="operator-caution">超级管理员和提现审核员均可审核。审核人不能领取本单，异常出款由超级管理员最终复核。</p>':''):'')+panel('',`<div class="search"><input id="admin-search" type="search" aria-label="搜索记录" placeholder="${placeholder}">${filter}${type}</div><div id="admin-results">${adminRows(key,'')}</div>`);
 }
 const adminOrderType=(key,row)=>key==='orders'?(getItem(row.source)?.type||row.listingType||row.type):row.type;
 function adminRows(key,query,status='全部状态',type='全部类型'){
@@ -669,12 +680,14 @@ function transferDetail(x,admin=false){
   ...(x.tx?[['交易哈希',safe(x.tx)]]:[]),['预留状态',pill(x.status)],['客服处理记录',safe(x.note||'等待客服处理')]
  ]));
  const transitions={
-  '待客服处理':['进入待广播','确认未转出且原交易无法执行'],
+  '待客服处理':['审核通过','确认未转出且原交易无法执行'],
+  '已审核待领取':['领取出款任务'],
   '待广播':['记录已广播','记录广播结果待核查','确认未转出且原交易无法执行'],
   '已广播':['确认链上成功','记录广播结果待核查'],
   '广播结果待核查':['确认链上成功','确认未转出且原交易无法执行','记录广播结果待核查']
  };
- if(admin&&transitions[x.status]) return `<div class="split">${details}${panel('客服处理',`<p>广播结果不明时保持预留并查询原交易。</p>`+form('transfer',select('处理结果','choice',transitions[x.status])+field('原交易哈希 / 托管单号','tx','value="'+safe(x.tx||'')+'"')+area('处理依据','note','required'),'记录处理结果',x.id))}</div>`;
+ if(admin&&x.status==='已审核待领取'&&x.approver===currentAdmin()?.id)return details+'<p class="operator-caution">你是本单审核人，不能领取。请由其他有出款权限的管理员领取。</p>';
+ if(admin&&transitions[x.status]) return `<div class="split">${details}${panel('客服处理',`<p>审核与领取必须由不同账号完成。异常出款先由提现审核员核查，再由超级管理员最终复核。</p><p>未授权地址继续预留，须由出款人以外的两人核查、复核并重新查链。</p>`+form('transfer',select('处理结果','choice',transitions[x.status])+field('原交易哈希 / 托管单号','tx','value="'+safe(x.tx||'')+'"')+area('处理依据','note','required'),'记录处理结果',x.id))}</div>`;
  return '<div class="payout-detail">'+orderBadge(x.status)+'<h2>'+safe(x.id)+' · '+money(x.amount)+' USDT</h2>'+details+'</div>';
 }
 const contactChannels=['QQ','微信','邮箱','Telegram','WhatsApp'];
@@ -774,6 +787,8 @@ function render(){
  else if(path.startsWith('/wallet/transfer/'))html=back('/wallet','资金中心')+title('提现处理进度')+transferDetail(state.transfers.find(x=>x.id===third&&(x.userId||'U-109')===demoActor()?.id));
  else if(path==='/admin/login')html=adminLogin();
  else if(path==='/admin')html=adminDashboard();
+ else if(path==='/admin/transfers/deposits')html=depositDemo();
+ else if(path==='/admin/transfers/recovery')html=recoveryDemo();
  else if(first==='admin'&&adminLists[second])html=third?adminDetail(second,third):adminList(second);
  else if(path==='/admin/settings')html=adminSettings();
  else if(path==='/admin/parameters')html=systemParameters();
@@ -1184,6 +1199,7 @@ app.addEventListener('submit',async e=>{
  }else if(action==='quote'&&['待报价','待商家确认价格'].includes(o?.status)){
   if(o.type!=='需求订单'||o.buyerId!==demoActor()?.id)return;
   if(o.deadline&&Date.now()>=o.deadline){flash('报价已超时');return;}
+  if(!/^(0|[1-9][0-9]{0,8})([.][0-9]{1,2})?$/.test(v.price)||Number(v.price)<=0){flash('请输入有效报价');return;}
   const price=Number(v.price);setOrder(id,{price,fee:percent(price,cfg.marketRate),status:'待商家确认价格'});orderMail(o,o.sellerId,'买家已提交报价，请确认需求');save();render();flash('报价已提交，等待商家确认');
  }else if(action==='deliver'&&o?.status==='履约中'){
   if(o.sellerId!==demoActor()?.id){flash('仅商家可提交完工及交付凭证');return;}
@@ -1214,10 +1230,20 @@ app.addEventListener('submit',async e=>{
    else{setOrder(target.id,{status:x.previous||'履约中'});}
   }
   audit(id+' → '+x.status);save();render();flash('裁决已记录');
+ }else if(action==='payoutDemo'){
+  if(currentAdmin()?.roleId!=='R-001'||!v.alias.trim())return;
+  const list=state.payoutWallets||['Nile · A','Nile · B','BSC Testnet · A'];
+  const item=v.network+' · '+v.alias.trim();
+  if(v.change==='授权'&&!list.includes(item))list.push(item);
+  if(v.change==='设为默认'&&list.includes(item))list.unshift(...list.splice(list.indexOf(item),1));
+  if(v.change==='撤销授权'&&list.includes(item)&&v.alias.trim()!=='A')list.splice(list.indexOf(item),1);
+  state.payoutWallets=list;save();render();
  }else if(action==='transfer'){
   const x=state.transfers.find(w=>w.id===id);
   if(!x||['已确认','已释放'].includes(x.status))return;
-  const map={'进入待广播':'待广播','记录已广播':'已广播','记录广播结果待核查':'广播结果待核查','确认链上成功':'已确认','确认未转出且原交易无法执行':'已释放'};
+  if(v.choice==='审核通过'&&x.status==='待客服处理')x.approver=currentAdmin().id;
+  if(v.choice==='领取出款任务'&&(x.status!=='已审核待领取'||x.approver===currentAdmin().id))return;
+  const map={'审核通过':'已审核待领取','领取出款任务':'待广播','记录已广播':'已广播','记录广播结果待核查':'广播结果待核查','确认链上成功':'已确认','确认未转出且原交易无法执行':'已释放'};
   if(['记录已广播','确认链上成功'].includes(v.choice)&&!v.tx.trim()){flash('请填写原交易哈希或托管单号');return;}
   x.status=map[v.choice];x.note=v.note;x.tx=v.tx;
   if(x.status==='已释放')adjustBalance(x.userId||'U-109',x.amount);

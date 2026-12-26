@@ -1,5 +1,23 @@
 # JSwb3 项目进度
 
+> [PRD v0.31](https://docs.google.com/document/d/1y3kzd2Z1X2E-Ayh-t0NlOetwRosdBUyG/edit) · 0020 异常款处置。提现审核员逐笔申请，超级管理员审批。可提现余额入账、原路退款、人工补单互斥。仅预发，订单 #26 三笔异常款均走余额路径，待分岗验收。
+
+
+> 异常入账专项已补强。补单申请和批准分别实时核链，未知精度旧流水仅展示原始单位，预留及改价排除潜在冲突。预发暂无合规新补单样本。 [验收记录](batch-16-staging.md)
+
+> 0019 为预留与改价添加精确金额索引。修复待审批异常占满出款扫描队列和临时故障丢失复验区块。#11、#12 已结清。求购订单 #25 实付、重新交付、再次投诉及站内全额退款通过。禁止复用历史付款。 [验收记录](batch-16-staging.md)
+
+> [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
+
+> [PRD v0.29](https://docs.google.com/document/d/1cmZJzzyfDwxkrqGJdqt66NUWwd-o-Fs4/edit) · 提现审核人与领取人必须是不同账号。超级管理员可审核、可最终复核，审核后不可领取同一申请。
+
+> [PRD v0.28](https://docs.google.com/document/d/1MZmc4KXpDKAvNNqil4e1N5EH_hQQ_a90/edit) · 后台显示登录身份、角色及权限。提现领取前提示同人审核及例外复核缺员风险。切换账号后须刷新旧的资金操作页面。
+
+> 第 16 批更新 · [PRD v0.27](https://docs.google.com/document/d/1MdQRVIsEEPZgb16AOJt59lhCTd3SR3DP/edit)。独立提现 #4 已在 BSC Testnet 结清。0017 增加多钱包与双人复核，建议钱包不限制核销，实际以转账事件为准。见[验收与限制](batch-16-staging.md)。
+
+> 第 1～15 批已合并至 d5815e9。第 16 批依据 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit) 完成付款金额隔离、四项差异和增量迁移 0016，ab7d0a9 仅部署 staging。[验收结果及发布阻断项](batch-16-staging.md)优先于下方历史记录。
+
+
 > PRD v0.23 已同步平台客服两列布局、联系入口、下拉框与资金卡片，见[第 15 批预发记录](batch-15-staging.md)。
 
 > PRD v0.22 已同步客服、邀请卡片及两类订单分页，详见[第 15 批验收记录](batch-15-staging.md)。
@@ -60,7 +78,7 @@
 
 1. Node 24 环境在仓库根目录执行 npm ci、npm run build、npm run migrate:local、npm test。再次构建比对产物，再跑迁移确认无待应用项。变更数据库时核对旧数据兼容性。
 2. 查阅 [staging.yml](../.github/workflows/staging.yml) 的实际条件。push 和 PR 会构建测试。已合并的 main 可手动运行 JSwb3 staging，使用 GitHub staging 环境凭证。保留接管开关默认关闭。合并本身不自动发布应用。
-3. 本分支预发特例仅列出 codex/jswb3-batch-13。新批次如需合并前预发，先同步审查 deploy、脚本分支和 verify 条件。仅对明确允许的分支使用手动调度或提交标记 `[deploy staging]`。仅检查标记 `[verify staging]` 不发布。不要扩大到任意分支。
+3. 本分支预发特例仅列出 codex/jswb3-batch-16。新批次如需合并前预发，先同步审查 deploy、脚本分支和 verify 条件。仅对明确允许的分支使用手动调度或提交标记 `[deploy staging]`。仅检查标记 `[verify staging]` 不发布。不要扩大到任意分支。
 4. 工作流两次执行预发迁移，再部署 jswb3-staging。分支路径使用 [部署脚本](../scripts/deploy-staging.mjs) 核对版本并继承绑定。检查 [前台](https://jswb3-staging.bitmorgan.workers.dev/)、[后台](https://jswb3-staging.bitmorgan.workers.dev/admin/)、[健康接口](https://jswb3-staging.bitmorgan.workers.dev/api/health) 的 staging、ok 及各模块版本，第 12 批另验 adminSchemaVersion 11。检查登录跳转及未授权访问。
 5. [第 10 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/50016750564) 通过，未增加迁移。[第 9 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/50009153733) 仍使用 windowSchemaVersion 8。[第 8 批预发](https://github.com/s65839992-svg/jswb3/actions/runs/49959016921) 已通过。[合并后构建](https://github.com/s65839992-svg/jswb3/actions/runs/49977517346) 的应用部署跳过。GitHub Pages 有独立发布流程。用户已人工完成隐私域名绑定，本批未复测。
 
