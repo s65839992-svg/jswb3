@@ -1519,7 +1519,9 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3);
     // Run both order paths under every independent discount policy.
     let revision=3;
-    for(const [market,escrow,bps] of [[0,0,0],[0,1,1],[1,0,825],[1,1,10000]]) {
+    let reconciled=0;
+    const policies=[[0,0],[0,1],[1,0],[1,1]];
+    for(const [market,escrow] of policies) for(const bps of [0,1,825,10000]) {
       const rate=String(bps/100);
       const settings={...defaults,revision:String(revision),market_rate:rate,escrow_rate:rate,
         market_discount:String(market),escrow_discount:String(escrow),escrow_fee:"0"};
@@ -1549,8 +1551,10 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
         assert.equal(entry.beneficiary,order.seller);
         assert.equal(entry.credit,Math.max(0,23500000-2350*bps-deduct*order.coupon_discount));
         assert.equal(entry.credit+entry.revenue-order.payable_amount,0);
+        reconciled++;
       }
     }
+    assert.equal(reconciled,32);
     // A final unmatched transfer predates this invitation. The only cent slot is occupied.
     await db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,token,address,amount,status,decimals,final_micros)
       VALUES(?,?,301,101,unixepoch()-3600,?,?,'10000000000000000','unassigned',18,10000)`)
@@ -1570,7 +1574,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     const edits=await Promise.all(["0.000001","0"].map(withdraw_fee=>owner(endpoint,{
       body:{...defaults,revision:String(revision),withdraw_fee},status:[200,409]})));
     assert.deepEqual(edits.map(r=>r.status).sort(),[200,409]);
-    assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),8);
+    assert.equal(await db.prepare("SELECT count(*) n FROM admin_audit WHERE action='parameters.update'").first("n"),3+16+1);
     assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results,[]);
   }
   await user("/api/listings",{body:{...common,...cases[1],title:"Paging sample",price:"75",submission:randomToken(16)},status:201});
