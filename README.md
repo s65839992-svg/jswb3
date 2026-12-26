@@ -1,5 +1,8 @@
 # JSwb3
 
+> [PRD v0.32](https://docs.google.com/document/d/1CE6V0uevgu_Wijr-txlmKHlMAbWuhBC9/edit) · 0021 预发人工补单验收。仅指定 staging 域名、预发构建、BSC Testnet、新出售开发者账户订单 B16-MANUAL。超级管理员在付款前逐单启用，标题本身不切换自动核销。隔离测试已通过，独立新单测试网实付待验。
+
+
 > [PRD v0.31](https://docs.google.com/document/d/1y3kzd2Z1X2E-Ayh-t0NlOetwRosdBUyG/edit) · 0020 异常款处置。提现审核员逐笔申请，超级管理员审批。可提现余额入账、原路退款、人工补单互斥。仅预发，订单 #26 三笔异常款分岗审批及余额入账验收通过，合计 149.25 USDT。流水 #29 原路退款 2.50 USDT 已核销。人工补单通过隔离回归，待合规预发样本。
 
 

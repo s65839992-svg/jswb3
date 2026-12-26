@@ -3,7 +3,7 @@ import { manageWallet, reviewSender } from "../finance/wallets.js";
 import { socialLogin, socialOptions } from "./auth/social.js";
 import { security, reprice } from "../admin/edits.js";
 import { parameters, parameterPage, saveParameters } from "../admin/parameters.js";
-import { correct, settings, save, review, configured } from "../admin/operations.js";
+import { armCorrection, correct, settings, save, review, configured } from "../admin/operations.js";
 import { homePage } from "../web/home.js";
 import { depositAction,reconcileRefunds } from "../finance/deposits.js";
 import { depositPage } from "../finance/deposit-page.js";
@@ -57,6 +57,7 @@ const post = {
   "/api/admin/parameters":saveParameters,
   "/api/admin/settings":save,
   "/api/admin/review":review,
+  "/api/admin/staging-correction":armCorrection,
   "/api/admin/correction":correct,
   "/api/admin/withdrawal":handle,
   "/api/admin/payout-wallet":manageWallet,

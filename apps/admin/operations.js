@@ -1,4 +1,6 @@
-import { verifyIncoming } from "../orders/chain.js";
+import { candidates,stagingHost,sampleTitle } from "../orders/staging.js";
+import { checkFinanceActor } from "../worker/auth/admin.js";
+import { configurations,verifyIncoming } from "../orders/chain.js";
 import { requireAdmin } from "../worker/auth/admin.js";
 import { json, requireCondition, now } from "../worker/auth/http.js";
 import { escape, words, form, input, hidden, submit } from "../ui/layout.js";
@@ -103,6 +105,24 @@ export async function configured(db,kind,legacy) {
   return results.map(row=>JSON.parse(row.payload));
 }
 
+export async function armCorrection(context,body) {
+  requireCondition(stagingHost(context.url),404,"not_found");
+  const admin=await requireAdmin(context,"payments.correct");
+  checkFinanceActor(admin,body);
+  const config=configurations(context.env).find(c=>c.network==="BEP20" && c.manual);
+  const id=Number(body.id);
+  requireCondition(config && Number.isSafeInteger(id) && id>0 && body.confirm===sampleTitle,400,"invalid");
+  const statement=context.db.prepare(`INSERT OR IGNORE INTO staging_corrections
+    SELECT id,?2,unixepoch(),payable_amount,price_version FROM repriceable o
+    WHERE id=?1 AND state='pay' AND network='BEP20' AND token=?3 AND address=?4
+      AND json_extract(terms,'$.kind')='sell-account' AND json_extract(terms,'$.title')=?5
+      AND created_at>=unixepoch()-3600 AND deadline>unixepoch()+300
+      AND price_version=0 AND payable_amount=?6 AND match_id IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM staging_corrections s JOIN orders p ON p.id=s.order_id WHERE p.state='pay')`)
+    .bind(id,admin.id,config.token,config.address,sampleTitle,Number(body.micros));
+  return commit(context,admin,statement,"correction.arm","#"+id);
+}
+
 export async function correct(context,body) {
   const admin=await requireAdmin(context,"payments.correct");
   const {network,tx,index,target,action,proof}=body;
@@ -112,14 +132,14 @@ export async function correct(context,body) {
   const {db}=context;
   const request=action==="request";
   if(request) requireCondition(typeof proof==="string"&&proof.trim().length>0&&proof.length<=500,400,"invalid");
-  const source=` FROM correctable a JOIN chain_events e USING(network,tx,event_index)
+  const source=` FROM ${candidates(context.url)} a JOIN chain_events e USING(network,tx,event_index)
     WHERE a.network=?1 AND a.tx=?2 AND a.event_index=?3 AND a.target=?4`;
   const event=await db.prepare("SELECT e.*"+source+`
     AND (SELECT count(*) FROM payment_corrections c WHERE c.network=?1 AND c.tx=?2 AND c.event_index=?3
       AND c.target=?4 AND c.approved IS NULL)=?5`).bind(...args.slice(0,4),request?0:1).first();
   requireCondition(event,409,"conflict");
   let valid;
-  try { valid=await verifyIncoming(context.env,event); }
+  try { valid=await verifyIncoming(context.env,event,event.status==="manual"); }
   catch { requireCondition(false,503,"correction_rpc"); }
   requireCondition(valid,409,"correction_evidence");
   requireCondition((await requireAdmin(context,"payments.correct")).id===admin.id,403,"forbidden");

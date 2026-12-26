@@ -28,6 +28,7 @@ export const auditLabels = {
   "word.save": ["保存敏感词", "Save restricted word"],
   "word.delete": ["删除敏感词", "Delete restricted word"],
   "payment.review": ["记录入账复核意见", "Record deposit review"],
+  "correction.arm": ["启用预发补单验收","Enable staging correction test"],
   "correction.request": ["申请人工补单", "Request payment correction"],
   "correction.approve": ["批准人工补单", "Approve payment correction"],
   "dispute.refund": ["裁决全额退款", "Approve full refund"],

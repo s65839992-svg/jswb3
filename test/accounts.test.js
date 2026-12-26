@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { randomToken, totp } from "../apps/worker/auth/crypto.js";
 
-const origin = "https://staging.example";
+const origin = "https://jswb3-staging.bitmorgan.workers.dev";
 
 
 test("Worker accounts, D1, OAuth and admin permissions", async t => {
@@ -72,7 +72,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql","0021_staging_corrections.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -1474,6 +1474,53 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       assert.equal(await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(order.id).first("n"),1);
       assert.equal(await db.prepare("SELECT count(*) n FROM deposit_actions WHERE tx=?").bind(body.tx).first("n"),0);
       t.diagnostic("E4: concurrent correction request and approval, one delivery notice, no deposit action or settlement");
+    }
+    {
+      const order=await sample("B16-MANUAL");
+      const before=await snapshot(order);
+      const arm="/api/admin/staging-correction";
+      assert.match(await (await oauth("/orders/"+order.id)).text(),/预发样本尚未启用/);
+      const args={id:String(order.id),micros:String(order.payable_amount),confirm:"B16-MANUAL",expectedAdmin:ownerUID};
+      const detail="/admin/orders?id="+order.id;
+      assert.match(await (await owner(detail)).text(),/启用预发补单验收/);
+      await reviewer(arm,{body:{...args,expectedAdmin:reviewUID},status:403});
+      await owner(arm,{body:{...args,micros:"1"},status:409});
+      await owner(arm,{body:args});
+      await owner(arm,{body:args,status:409});
+      assert.match(await (await oauth("/orders/"+order.id)).text(),/本单已启用预发补单验收/);
+      const manual={...chain,manual:true};
+      const hash=newTx();
+      blockTime=await db.prepare("SELECT armed FROM staging_corrections WHERE order_id=?").bind(order.id).first("armed");
+      logs=[{...recoveryLog(chain.address,order.payable_amount),blockNumber:"0x65",blockHash,transactionHash:hash}];
+      logs[0].topics[1]=word(424242);
+      const body={network:chain.network,tx:hash,index:"7",target:order.id,action:"request",proof:"fresh test payment"};
+      solid=100;
+      await scan(db,manual);
+      await owner(correction,{body,status:409});
+      solid=101;
+      await scan(db,manual);
+      await scan(db,manual);
+      assert.equal(await state(order),"pay");
+      const pending=await (await oauth("/orders/"+order.id)).text();
+      assert.match(pending,/等待人工补单/);
+      assert.doesNotMatch(pending,/data-copy=/);
+      assert.match(await (await owner("/admin/payments?status=manual")).text(),/申请补单/);
+      await owner(correction,{body});
+      assert.equal(await state(order),"pay");
+      await owner(correction,{body:{...body,action:"approve"}});
+      await owner(correction,{body:{...body,action:"approve"},status:409});
+      await scan(db,manual);
+      assert.equal(await state(order),"paid");
+      assert.deepEqual(await snapshot(order),before);
+      assert.equal(await settlement(order.id),null);
+      assert.equal(await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(order.id).first("n"),1);
+      const normal=await sample("B16-ORDINARY");
+      await owner(arm,{body:{...args,id:String(normal.id),micros:String(normal.payable_amount)},status:409});
+      blockTime=normal.starts_at;
+      logs=[{...recoveryLog(chain.address,normal.payable_amount),blockNumber:"0x65",blockHash,transactionHash:newTx()}];
+      await scan(db,manual);
+      assert.equal(await state(normal),"paid");
+      t.diagnostic("B16-MANUAL: staged payment held until approval, one notice, no settlement");
     }
     const {reconcileRefunds}=await import("../apps/finance/deposits.js");
     const beforeCredit=await funds();

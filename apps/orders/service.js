@@ -70,7 +70,7 @@ export async function accept(context,body) {
 export async function paymentVersion(context) {
   const user=await actor(context);
   const id=listingId(context.url.searchParams.get("id"));
-  const row=await context.db.prepare("SELECT price_version,state FROM orders WHERE id=? AND ? IN (buyer,seller)")
+  const row=await context.db.prepare("SELECT price_version,EXISTS(SELECT 1 FROM staging_corrections s WHERE s.order_id=orders.id) AS armed,CASE WHEN state='pay' AND EXISTS(SELECT 1 FROM chain_events e WHERE e.order_id=orders.id AND e.status='manual') THEN 'pending' ELSE state END state FROM orders WHERE id=? AND ? IN (buyer,seller)")
     .bind(id,user.id).first();
   requireCondition(row,404,"not_found");
   return json(row);

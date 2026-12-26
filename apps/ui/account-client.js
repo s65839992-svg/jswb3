@@ -603,7 +603,7 @@ async function paymentCurrent() {
   if(!watch) return true;
   try {
     const row=await api("/api/orders/version?id="+watch.dataset.watchOrder);
-    if(String(row.price_version)!==watch.dataset.version || row.state!==watch.dataset.state){
+    if((watch.dataset.armed && String(row.armed)!==watch.dataset.armed) || String(row.price_version)!==watch.dataset.version || row.state!==watch.dataset.state){
       location.reload();
       return false;
     }

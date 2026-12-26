@@ -24,3 +24,4 @@ english.set("审核通过","Approve");
 english.set("出款异常处理演示","Payout recovery demo");
 
 english.set("异常款处置演示","Deposit actions demo");
+english.set("预发人工补单验收","Staging payment correction");

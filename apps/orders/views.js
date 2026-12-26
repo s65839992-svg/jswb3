@@ -1,3 +1,4 @@
+import { candidates,sampleTitle,stagingHost } from "./staging.js";
 import { parameters,units } from "../admin/parameters.js";
 import { escape, form, hidden, input, submit, words } from "../ui/layout.js";
 import { listingId } from "../listings/service.js";
@@ -153,6 +154,9 @@ export async function orderPage(context,id) {
   const terms = JSON.parse(order.terms);
   if(order.invitation_id) terms.amount=money(order.principal);
   const buyer = user.id===order.buyer;
+  const drill=stagingHost(context.url) && order.state==="pay" && await context.db.prepare(
+    "SELECT EXISTS(SELECT 1 FROM chain_events WHERE order_id=?1 AND status='manual') seen FROM staging_corrections WHERE order_id=?1").bind(id).first();
+  if(drill?.seen) order.state="pending";
   const timed = (order.state==="ready" || order.state==="pay") && order.deadline!=null;
   const due = timed && now()>=order.deadline;
   let content = '<a href="/my/orders?tab='+(order.invitation_id?"invites":"matches")+'">← '+words("我的订单","My orders")+'</a>'+steps(order)+
@@ -189,7 +193,13 @@ export async function orderPage(context,id) {
     content += fact("网络","Network",order.network==="TRC20"?"TRC20 · Nile":"BEP20 · BSC Testnet")+
       fact("平台优惠","Platform discount",money(order.coupon_discount))+
       '<div class="due-amount">'+fact("应付测试 USDT","Test USDT due",money(order.payable_amount))+"</div>";
-    if (buyer && order.state==="pay" && !due) {
+    if(drill) content+='<p class="notice">'+(drill.seen?
+      words("已检测到测试付款，等待人工补单，请勿重复支付。","Payment seen. Awaiting manual correction. Do not pay again."):
+      words("本单已启用预发补单验收。仅支付一次，确认后由管理员补单。","Staging correction enabled. Pay once and wait for admin approval."))+'</p>';
+    const awaitingArm=stagingHost(context.url) && order.state==="pay" && order.network==="BEP20" &&
+      terms.kind==="sell-account" && terms.title===sampleTitle && !drill;
+    if(awaitingArm) content+='<p class="notice">'+words("预发样本尚未启用，请先联系超级管理员，暂勿转账。","Staging sample not armed. Contact the super admin before sending.")+'</p>';
+    if (buyer && order.state==="pay" && !due && !awaitingArm) {
       const address = await displayAddress(order.network,order.address);
       content += fact("测试代币合约","Test token contract",await displayAddress(order.network,order.token))+
         fact("测试收款地址","Test recipient",address)+
@@ -197,12 +207,12 @@ export async function orderPage(context,id) {
         '<strong class="payment-warning">'+words("请严格按应付金额转账，金额不符无法自动入账。","Send the exact amount for automatic credit.")+"</strong>";
     }
   }
-  content += order.paid_at?fact("付款时间","Paid at",stamp(order.paid_at)):"<p>"+(order.state==="pending"?words("已检测到付款，等待链上确认，请勿重复支付。","Payment detected. Awaiting finality. Do not pay again."):words("未支付","Unpaid"))+"</p>";
+  if(!drill?.seen) content += order.paid_at?fact("付款时间","Paid at",stamp(order.paid_at)):"<p>"+(order.state==="pending"?words("已检测到付款，等待链上确认，请勿重复支付。","Payment detected. Awaiting finality. Do not pay again."):words("未支付","Unpaid"))+"</p>";
   if (buyer && timed && !due && order.quote_deadline && !order.payment_evidence_at) {
     content += form("/api/matches/cancel",hidden("id",order.match_id)+submit("取消求购并下架","Cancel and unlist request"));
   }
   if(!due && ["ready","pay"].includes(order.state)) {
-    content+='<output role="status" data-watch-order="'+id+'" data-version="'+order.price_version+'" data-state="'+order.state+'"></output>';
+    content+='<output role="status" data-watch-order="'+id+'" data-armed="'+(drill?1:0)+'" data-version="'+order.price_version+'" data-state="'+order.state+'"></output>';
   }
   content += "</aside></div>";
   if (order.state==="paid") content+="<section>"+await fulfillmentPanel(context.db,order,buyer)+"</section>";
@@ -216,7 +226,7 @@ function correctionPanel(row) {
   if(row.requested) return line("已申请补单","Requested",stamp(row.requested)+" · "+uid(row.applicant,"A")+" → #"+row.target)+
     line("核对依据","Verification",row.proof)+(row.eligible?form("/api/admin/correction",fields+hidden("action","approve")+hidden("target",row.target)+
       submit("批准核销并开始交付","Approve credit and start delivery"),"data-refresh"):words("已不符合补单条件","No longer eligible"));
-  if(!row.eligible) return "";
+  if(!row.eligible) return row.status==="manual"?words("尚不符合补单条件，请核对最终性及其他付款线索。","Check finality and other evidence before correction."):"";
   return form("/api/admin/correction",fields+hidden("action","request")+input("target",["目标订单号","Target order"],"number")+
     input("proof",["付款人及凭证核对说明","Payer and proof verification"])+submit("申请补单","Request correction"),"data-refresh");
 }
@@ -240,9 +250,9 @@ export async function ledger({db,url,manager}) {
       OR (e.status='credited' AND (upper(?3)=printf('U%05d',u.id) OR instr(lower(u.username),lower(?3)) OR instr(lower(u.email),lower(?3)))))`;
   const {total}=await db.prepare("SELECT count(*) total"+from).bind(status,id,q).first();
   const n=Math.min(pageNumber(url),Math.max(1,Math.ceil(total/20)));
-  const {results}=await db.prepare("SELECT e.*,e.rowid ref,l.withdrawal,l.recovered,r.reviewed,r.reviewer,r.note,c.target,c.approved,c.requested,c.applicant,c.approver,c.proof,EXISTS(SELECT 1 FROM correctable a WHERE a.network=e.network AND a.tx=e.tx AND a.event_index=e.event_index) eligible,o.payable_amount,u.id buyer,u.username,u.email"+from+
+  const {results}=await db.prepare("SELECT e.*,e.rowid ref,l.withdrawal,l.recovered,r.reviewed,r.reviewer,r.note,c.target,c.approved,c.requested,c.applicant,c.approver,c.proof,EXISTS(SELECT 1 FROM "+candidates(url)+" a WHERE a.network=e.network AND a.tx=e.tx AND a.event_index=e.event_index) eligible,o.payable_amount,u.id buyer,u.username,u.email"+from+
     " ORDER BY e.block_time DESC,e.network,e.tx,e.event_index LIMIT 20 OFFSET ?4").bind(status,id,q,(n-1)*20).all();
-  const names={returned:["出款异常回流","Returned payouts"],requested:["补单待批准","Awaiting approval"],exception:["待复核异常","Open exceptions"],credited:["已核销","Credited"],pending:["待确认","Pending"],late:["迟付","Late"],
+  const names={manual:["预发验收 · 待人工补单","Staging · Manual correction"],returned:["出款异常回流","Returned payouts"],requested:["补单待批准","Awaiting approval"],exception:["待复核异常","Open exceptions"],credited:["已核销","Credited"],pending:["待确认","Pending"],late:["迟付","Late"],
     duplicate:["重复付款","Duplicate"],early:["提前付款","Early"],unassigned:["金额不符或归属不明","Unassigned or wrong amount"]};
   const filters='<form method="get">'+input("q",["入账编号、订单号、交易哈希或买家","Deposit, order, hash or buyer"],"search",{optional:true,value:q})+select("status",["核销状态","Status"],names,status,["全部","All"],false)+submit("查询","Filter")+'</form>';
   const rows=results.map(row=>"<article><h2><a href='?id="+row.ref+"'>#"+row.ref+"</a> · "+(row.withdrawal?words(...(row.recovered?names.returned:["提现异常核查中","Payout under investigation"])):words(...names[row.status]))+"</h2>"+
@@ -427,7 +437,16 @@ export async function adminOrders({db,url},manager) {
         line("付款网络","Network",o.network||"—")+line("交易哈希","Transaction hash",o.hash||"—");
       for(const [field,zh,en] of [["deadline","付款截止","Payment deadline"],["paid_at","核销","Credited"],["due","交付截止","Delivery due"],["submitted","交付","Delivered"],["review_until","验收截止","Review deadline"],["posted","结算","Settled"]])
         if(o[field]) html+=line(zh,en,stamp(o[field]));
-      if(manager.permissions.includes("orders.reprice")) {
+      const drill=stagingHost(url) && o.state==="pay" && o.network==="BEP20" && JSON.parse(o.terms).title===sampleTitle && o.category==="sell-account";
+      const armed=drill && await db.prepare("SELECT 1 FROM staging_corrections WHERE order_id=?").bind(o.id).first();
+      if(armed) html+='<p class="notice">'+words("已启用预发补单验收。付款后等待最终确认，勿再次付款。","Staging correction enabled. After sending, wait for finality and do not resend.")+
+        ' <a href="/admin/payments?status=manual">'+words("查看待补单流水","View manual receipts")+'</a></p>';
+      else if(drill && manager.owner && manager.permissions.includes("payments.correct") && o.deadline>now()+300 && !o.price_version)
+        html+='<h3>'+words("仅此订单 · BSC Testnet","This order only · BSC Testnet")+'</h3>'+
+          words("仅在尚未转账时启用。启用后禁止改价，到账需人工核销。","Enable before payment only. Repricing will be locked and manual approval required.")+
+          form("/api/admin/staging-correction",hidden("expectedAdmin",manager.uid)+hidden("id",o.id)+hidden("micros",o.payable_amount)+
+          input("confirm",["输入 B16-MANUAL 确认","Type B16-MANUAL to confirm"])+submit("启用预发补单验收","Enable staging correction"),"data-release data-refresh");
+      if(!armed && manager.permissions.includes("orders.reprice")) {
         if(await db.prepare("SELECT 1 FROM repriceable WHERE id=?").bind(o.id).first()) {
           html+='<h3>'+words("订单改价","Reprice order")+'</h3><p>'+words("费用承担方","Fee payer")+" · "+words(...roles[o.payer])+'</p>'+
             form("/api/admin/reprice",hidden("id",o.id)+hidden("state",o.state)+hidden("version",o.price_version)+

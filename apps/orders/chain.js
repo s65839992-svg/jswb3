@@ -1,3 +1,4 @@
+import { stagingBuild } from "./staging.js";
 const networks = { BEP20: 97, TRC20: 3448148188 };
 const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const addressPattern = /^0x[0-9a-f]{40}$/;
@@ -13,7 +14,7 @@ export function configurations(env) {
     const start = Number(env[network + "_START_BLOCK"]);
     if (!rpc?.startsWith("https://") || !addressPattern.test(token) || !addressPattern.test(address) ||
         [token,address].includes(hex(0).padEnd(42,"0")) || !Number.isSafeInteger(start) || start < 1) continue;
-    configs.push({ network, token, address, rpc, start });
+    configs.push({ manual:stagingBuild && network==="BEP20", network, token, address, rpc, start });
   }
   return configs;
 }
@@ -87,6 +88,11 @@ async function record(db, config, event) {
         WHEN o.state='paid' THEN 'duplicate'
         WHEN o.state IN ('closed','cancelled') OR ?5>o.deadline THEN 'late'
         WHEN ?5<o.starts_at THEN 'early'
+        ${config.manual && network==="BEP20" ? `WHEN o.state='pay' AND EXISTS(
+          SELECT 1 FROM staging_corrections s WHERE s.order_id=o.id AND s.version=o.price_version
+            AND s.micros=?10 AND s.armed<=?5) THEN CASE WHEN EXISTS(
+              SELECT 1 FROM chain_events x WHERE x.order_id=o.id AND x.status='manual')
+              THEN 'duplicate' ELSE 'manual' END` : ""}
         WHEN ?9 THEN 'credited' ELSE 'pending' END
     FROM (SELECT 1) LEFT JOIN orders o ON o.network=?1 AND o.token=?6 AND o.address=?7
       AND o.payable_amount=?10
@@ -97,7 +103,7 @@ async function record(db, config, event) {
       decimals=?11,final_micros=excluded.final_micros,
       status=CASE WHEN chain_events.status<>'pending' THEN chain_events.status WHEN EXISTS(SELECT 1 FROM orders WHERE id=chain_events.order_id AND state='pending')
         THEN 'credited' ELSE 'duplicate' END
-    WHERE (chain_events.status='pending' OR (chain_events.status IN ('late','early','unassigned') AND chain_events.final_micros IS NULL)) AND ?9 AND chain_events.amount=?8
+    WHERE (chain_events.status='pending' OR (chain_events.status IN ('late','early','unassigned','manual') AND chain_events.final_micros IS NULL)) AND ?9 AND chain_events.amount=?8
       AND chain_events.block_height=?4 AND chain_events.block_time=?5
       AND chain_events.address=?7 AND chain_events.token=?6
   `).bind(network,event.tx,event.index,event.height,event.time,token,address,event.raw,
@@ -162,6 +168,7 @@ export async function scan(db, config) {
       WHERE excluded.height>=height AND excluded.covered_at>=covered_at`).bind(network,token,address,finalHeight,time),
     db.prepare(`UPDATE orders SET state='closed' WHERE network=? AND token=? AND address=?
       AND state='pay' AND deadline < ? AND deadline < unixepoch()
+      AND NOT EXISTS(SELECT 1 FROM chain_events e WHERE e.order_id=orders.id AND e.status='manual')
       AND NOT EXISTS (SELECT 1 FROM listing_matches WHERE id=orders.match_id
         AND (payment_evidence_at IS NOT NULL OR paid_at IS NOT NULL))`).bind(network,token,address,time),
   ]);

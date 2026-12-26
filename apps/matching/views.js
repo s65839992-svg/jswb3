@@ -38,6 +38,7 @@ function matchCard(item, user, detail=false) {
   else if (item.paid_at) state = ["待交付","Awaiting delivery"];
   else if (item.expired_at) state = ["报价已超时", "Quote expired"];
   else if (item.cancelled_at) state = ["已取消", "Cancelled"];
+  else if (item.manual_receipt) state=["等待人工补单，请勿重复支付","Manual correction pending. Do not pay again."];
   else if (item.order_state==="pending") state=["待链上确认，请勿重复支付","Confirming, do not pay again"];
   else if (item.deadline && item.deadline<=Date.now()/1000) state=["付款已到期，等待核对","Payment window ended, checking"];
   else if (item.order_state==="ready") state=["等待买家选择网络","Awaiting network selection"];

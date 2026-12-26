@@ -71,7 +71,7 @@ export async function reprice(context,body) {
         LIMIT 1)
       SELECT id,price_version+1,?8,unixepoch(),?9,principal,fee,?10,?11,network,token,address,payable_amount,
         CASE WHEN state='pay' THEN (SELECT amount FROM candidate) END
-      FROM repriceable WHERE id=?12 AND price_version=?13 AND state=?14 AND network IS ?5 AND token IS ?6 AND address IS ?7
+      FROM repriceable WHERE id=?12 AND NOT EXISTS(SELECT 1 FROM staging_corrections WHERE order_id=?12) AND price_version=?13 AND state=?14 AND network IS ?5 AND token IS ?6 AND address IS ?7
         AND (state='ready' OR EXISTS(SELECT 1 FROM candidate))
     `).bind(slots,total,seed,step,order.network,order.token,order.address,admin.id,reason,principal,fee,id,version,order.state);
     const [,record]=await db.batch([statement,audit(db,admin,"order.reprice",target)]);
