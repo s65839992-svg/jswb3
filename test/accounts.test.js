@@ -594,8 +594,8 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   // Closing must wait for finalized coverage, even when the 45-minute clock has elapsed.
   const chain = chains.find(item=>item.network==="BEP20");
   logs=[];
-  const publishSale = async (revision="0") => {
-    await user("/api/listings",{body:{...common,...cases[1],submission:randomToken(16),payer:"seller"},status:201});
+  const publishSale = async (revision="0",listing=cases[1]) => {
+    await user("/api/listings",{body:{...common,...listing,submission:randomToken(16),payer:"seller"},status:201});
     const row = await db.prepare("SELECT max(id) AS id FROM listings").first();
     await oauth("/api/matches/start",{body:{contactType:"Telegram",contact:"test contact", revision,id:row.id}});
     const order = await db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT 1").first();
@@ -1373,6 +1373,79 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     assert.equal(finalOrder.state,state==="pay"?"paid":state);
     assert.equal(Boolean(finalOrder.paid_at),state==="pay");
     await owner(correction,{body:approve,status:409});
+  }
+  // New orders and distinct synthetic hashes. No staging events are imported.
+  {
+    const sample=label=>publishSale("0",{...cases[2],price:"50",hours:"24",title:label});
+    const deposit=async(order,micros,time)=>{
+      const hash=newTx();
+      blockTime=time;
+      logs=[{...recoveryLog(chain.address,micros),blockNumber:"0x65",blockHash,transactionHash:hash}];
+      await scan(db,chain);
+      await scan(db,chain);
+      const events=(await db.prepare("SELECT status,order_id,final_micros FROM chain_events WHERE network=? AND tx=?")
+        .bind(chain.network,hash).all()).results;
+      assert.equal(events.length,1);
+      assert.equal(events[0].final_micros,micros);
+      return {event:events[0],body:{network:chain.network,tx:hash,index:"7",action:"request",
+        target:order.id,proof:"isolated test receipt",note:"isolated event review"}};
+    };
+    const snapshot=order=>db.prepare("SELECT * FROM funds WHERE id IN (?,?) ORDER BY id")
+      .bind(order.buyer,order.seller).all().then(r=>r.results);
+    const state=order=>db.prepare("SELECT state FROM orders WHERE id=?").bind(order.id).first("state");
+    const reviewOnly=async body=>{
+      await viewer("/api/admin/review",{body,status:403});
+      const replies=await Promise.all([1,2].map(()=>owner("/api/admin/review",{body,status:[200,409]})));
+      assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+      assert.equal(await db.prepare("SELECT count(*) n FROM payment_reviews WHERE network=? AND tx=? AND event_index=7")
+        .bind(body.network,body.tx).first("n"),1);
+    };
+    const e1=await sample("B16-E1");
+    const baseline=await snapshot(e1);
+    for(const [delta,expected] of [[-1,"unassigned"],[1,"unassigned"],[0,"credited"],[0,"duplicate"]]){
+      const {event,body}=await deposit(e1,e1.payable_amount+delta,e1.starts_at);
+      assert.equal(event.status,expected);
+      assert.equal(event.order_id,delta?null:e1.id);
+      if(expected!=="credited") await reviewOnly(body);
+      else await owner("/api/admin/review",{body,status:409});
+      for(const action of ["request","approve"]) await owner(correction,{body:{...body,action},status:409});
+      assert.equal(await state(e1),delta?"pay":"paid");
+      assert.deepEqual(await snapshot(e1),baseline);
+    }
+    const e2=await sample("B16-E2");
+    const {event,body}=await deposit(e2,e2.payable_amount,e2.starts_at-1);
+    assert.equal(event.status,"early");
+    await reviewOnly(body);
+    assert.equal(await state(e2),"pay");
+    await owner(correction,{body:{...body,action:"approve"},status:409});
+    await owner(correction,{body});
+    assert.equal(await state(e2),"pay");
+    assert.deepEqual(await snapshot(e2),baseline);
+    await owner(correction,{body:{...body,action:"approve"}});
+    await scan(db,chain);
+    // A normal payment wins while the earlier correction awaits approval.
+    const e3=await sample("B16-E3");
+    const earlier=await deposit(e3,e3.payable_amount,e3.starts_at-1);
+    assert.equal(earlier.event.status,"early");
+    await owner(correction,{body:earlier.body});
+    const live=await deposit(e3,e3.payable_amount,e3.starts_at);
+    assert.equal(live.event.status,"credited");
+    await owner(correction,{body:{...earlier.body,action:"approve"},status:409});
+    const stale=await db.prepare(`SELECT e.status,c.approved FROM payment_corrections c
+      JOIN chain_events e USING(network,tx,event_index) WHERE c.target=?`).bind(e3.id).first();
+    assert.deepEqual(stale,{status:"early",approved:null});
+    const stalePage=await (await owner("/admin/payments?status=requested&q="+earlier.body.tx)).text();
+    assert.match(stalePage,/已不符合补单条件/);
+    assert.doesNotMatch(stalePage,/批准核销并开始交付/);
+    for(const order of [e1,e2,e3]){
+      assert.equal(await state(order),"paid");
+      assert.deepEqual(await snapshot(order),baseline);
+      assert.equal(await settlement(order.id),null);
+      assert.equal(await db.prepare("SELECT count(*) n FROM chain_events WHERE order_id=? AND status='credited'").bind(order.id).first("n"),1);
+      assert.equal(await db.prepare("SELECT count(*) n FROM order_mail WHERE event='delivery' AND source_id=?").bind(order.id).first("n"),1);
+    }
+    t.diagnostic("E1/E2/E3: seven transfers, four reviews, one approved and one stale correction, three credits, zero balance changes");
+    logs=[];
   }
   // Cross a page boundary with the same seller and category.
   for(let i=0;i<21;i++) await publishSale();
