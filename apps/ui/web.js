@@ -6,7 +6,7 @@ const password = ["密码", "Password"];
 const emailInput = () => input("email", email, "email", { autocomplete: "email" });
 
 export function loginPage(next, googleEnabled, providers = []) {
-  const options = [...providers, { key: "google", name: "Google", enabled: !!googleEnabled }];
+  const options = [{ key: "google", name: "Google", enabled: !!googleEnabled }, ...providers];
   const returnTo = hidden("destination", next);
   const codeRequest = form("/api/email/code", emailInput() + hidden("purpose", "login") +
     submit("发送验证码", "Send verification code"), 'data-copy-email="login-email"');
@@ -20,7 +20,7 @@ export function loginPage(next, googleEnabled, providers = []) {
       ${form("/api/user/login", emailInput() + input("password", password, "password", { autocomplete: "current-password" }) +
         hidden("method", "password") + returnTo + submit("登录", "Sign in"))}</section></div>
       <section><h2>${words("快捷登录", "Social sign-in")}</h2>
-      <p>${words("首次授权将创建账号，发布前需验证邮箱。", "First sign-in creates an account. Verify your email before publishing.")}</p>
+      <p>${words("已验证的 Gmail 或 Google Workspace 邮箱可登录同邮箱账户。新账户发布前需验证邮箱。", "Verified Gmail or Google Workspace addresses can sign in to matching accounts. New accounts must verify an email before publishing.")}</p>
       <div class="social-options">${options.map(({ key, name, enabled }) => enabled
         ? `<a class="btn" href="/auth/${key}/start?next=${encodeURIComponent(next)}">${name}</a>`
         : `<button type="button" disabled>${name}<small>${words("暂不可用", "Unavailable")}</small></button>`

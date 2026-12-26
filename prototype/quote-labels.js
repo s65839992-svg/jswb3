@@ -25,3 +25,4 @@ english.set("出款异常处理演示","Payout recovery demo");
 
 english.set("异常款处置演示","Deposit actions demo");
 english.set("预发人工补单验收","Staging payment correction");
+english.set("已验证的 Gmail 或 Google Workspace 邮箱可登录同邮箱账户。","Verified Gmail or Google Workspace addresses can sign in to matching accounts.");

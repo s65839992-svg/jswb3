@@ -1,5 +1,8 @@
 # JSwb3
 
+> [PRD v0.33](https://docs.google.com/document/d/1o1czi49poFslm0yoDFKp1vgpi7d4OWs9/edit) · 快捷登录依次为 Google、Apple ID、Telegram、GitHub、X。Apple ID 使用服务端 ES256 自动签名。Google 已验证的 Gmail 或同域 Workspace 邮箱可匹配已有账户。用户本人完成真实授权，勿记录授权码或密钥。
+
+
 > [PRD v0.32](https://docs.google.com/document/d/1CE6V0uevgu_Wijr-txlmKHlMAbWuhBC9/edit) · 0021 预发人工补单验收。仅指定 staging 域名、预发构建、BSC Testnet、新出售开发者账户订单 B16-MANUAL。超级管理员在付款前逐单启用，标题本身不切换自动核销。挂单 #43、订单 #27、流水 #30 已完成测试网付款和两步补单，进入待交付。
 
 
@@ -34,7 +37,7 @@ JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮
 ### 登录与账户
 
 - GitHub 和 Telegram 已通过预发真实登录。第三方账号未绑定邮箱时，发布前仍须验证邮箱。
-- X 已配置预发客户端，尚未调用可能计费的用户资料接口，真实登录待验收。Apple ID 和 Google 暂挂，登录页显示暂不可用。
+- X 已配置预发客户端，尚未调用可能计费的用户资料接口，真实登录待验收。Apple ID 和 Google 已恢复预发验收。
 - QQ 和微信的登录入口、授权和回调已移除，客服渠道保留。系统 UID、第三方绑定关系及历史数据库列保留。注册方式表示创建账号时使用的渠道。
 
 ### 验收范围

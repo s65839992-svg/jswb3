@@ -1,3 +1,4 @@
+import { appleSettings, appleSecret } from "./apple.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { digest, randomToken } from "./crypto.js";
 import { cookie, cookieValue, destination, limit, now, redirect, requireCondition, sessionCookie } from "./http.js";
@@ -6,18 +7,18 @@ const providers = {
   apple: { name: "Apple ID", authorize: "https://appleid.apple.com/auth/authorize",
     token: "https://appleid.apple.com/auth/token", issuer: "https://appleid.apple.com",
     keys: createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys")) },
-  github: { name: "GitHub", authorize: "https://github.com/login/oauth/authorize",
-    token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user", pkce: true },
   telegram: { name: "Telegram", authorize: "https://oauth.telegram.org/auth",
     token: "https://oauth.telegram.org/token", scope: "openid", pkce: true, basic: true,
     issuer: "https://oauth.telegram.org", keys: createRemoteJWKSet(new URL("https://oauth.telegram.org/.well-known/jwks.json")) },
+  github: { name: "GitHub", authorize: "https://github.com/login/oauth/authorize",
+    token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user", pkce: true },
   x: { name: "X", authorize: "https://x.com/i/oauth2/authorize", token: "https://api.x.com/2/oauth2/token",
     profile: "https://api.x.com/2/users/me", scope: "tweet.read users.read", pkce: true, basic: true },
 };
 
 function config({ env, url }, provider) {
   const prefix = provider.toUpperCase();
-  const id = env[prefix + "_CLIENT_ID"], secret = env[prefix + "_CLIENT_SECRET"];
+  const id = env[prefix + "_CLIENT_ID"], secret = provider==="apple" ? appleSettings(env) : env[prefix + "_CLIENT_SECRET"];
   const callback = "/auth/" + provider + "/callback";
   const uri = url.origin + callback;
   if (id && secret && url.protocol === "https:" && env[prefix + "_REDIRECT_URI"] === uri)
@@ -41,7 +42,7 @@ async function subjectFor(provider, cfg, code, verifier) {
   const body = new URLSearchParams({ client_id: id, redirect_uri: uri, grant_type: "authorization_code", code });
   const headers = { Accept: "application/json", "User-Agent": "JSwb3" };
   if (cfg.basic) headers.Authorization = "Basic " + btoa(id + ":" + secret);
-  else body.set("client_secret", secret);
+  else body.set("client_secret", provider==="apple" ? await appleSecret(secret,id) : secret);
   if (cfg.pkce) body.set("code_verifier", verifier);
   const data = await readJSON(token, { headers, method: "POST", body });
   if (cfg.issuer) {
@@ -74,6 +75,10 @@ export async function socialLogin(context, provider, action) {
     params.set("client_id", id);
     if (cfg.scope) params.set("scope", cfg.scope);
     if (provider === "apple") {
+      // Fail before sending the user away if the deployed signing key cannot sign.
+      // Never expose or persist the probe. The exchange signs a fresh client secret.
+      try { await appleSecret(cfg.secret,id); }
+      catch { requireCondition(false,503,"social_unavailable"); }
       params.set("response_mode", "query");
       params.set("nonce", await digest(verifier));
     }
@@ -103,7 +108,7 @@ export async function socialLogin(context, provider, action) {
   }
   requireCondition(typeof subject === "string" && subject.trim() && subject.length <= 255, 502, "oauth_failed");
 
-  // Never infer account ownership from a provider email or display name.
+  // For these providers never infer account ownership from a provider email or display name.
   await db.batch([
     db.prepare(`INSERT INTO users(registration_method, created_at)
       SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM oauth_identities WHERE provider = ? AND subject = ?)`)

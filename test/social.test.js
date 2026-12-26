@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { exportPKCS8, jwtVerify, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { digest, randomToken } from "../apps/worker/auth/crypto.js";
 
 test("Four social providers use separate identities and one-use browser-bound callbacks", async t => {
   const origin = "https://staging.example", bindings = {};
-  const names = ["apple", "github", "telegram", "x"];
+  const names = ["apple", "telegram", "github", "x"];
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const keys = [{ ...await exportJWK(publicKey), kid: "test" }];
   for (const name of [...names, "wechat", "qq", "google"]) {
@@ -16,7 +16,12 @@ test("Four social providers use separate identities and one-use browser-bound ca
     bindings[prefix + "_CLIENT_SECRET"] = randomToken();
     bindings[prefix + "_REDIRECT_URI"] = origin + "/auth/" + name + "/callback";
   }
-  let params, invalid = false;
+  const signing=await generateKeyPair("ES256",{extractable:true});
+  delete bindings.APPLE_CLIENT_SECRET;
+  bindings.APPLE_TEAM_ID="ABCDE12345";
+  bindings.APPLE_KEY_ID="12345ABCDE";
+  bindings.APPLE_PRIVATE_KEY=(await exportPKCS8(signing.privateKey)).replaceAll("\n","\\n");
+  let params, invalid = false, badNonce=false, signed=0;
   const runtime = new Miniflare(convertV4MiniflareOptions({
     modules: true, scriptPath: ".cloudflare/output/v1/workers/default/bundle/index.js",
     compatibilityDate: "2026-12-10", compatibilityFlags: ["nodejs_compat"], d1Databases: ["DB"], bindings,
@@ -30,8 +35,16 @@ test("Four social providers use separate identities and one-use browser-bound ca
       if (["github", "x", "telegram"].includes(id)) {
         assert.equal(await digest(form.get("code_verifier")), params.get("code_challenge"));
       }
+      if (id==="apple") {
+        const {payload,protectedHeader}=await jwtVerify(form.get("client_secret"),signing.publicKey,{
+          algorithms:["ES256"],audience:"https://appleid.apple.com",issuer:bindings.APPLE_TEAM_ID,subject:id
+        });
+        assert.equal(protectedHeader.kid,bindings.APPLE_KEY_ID);
+        assert.equal(payload.exp-payload.iat,300);
+        signed++;
+      }
       if (id === "apple" || id === "telegram") {
-        const id_token = await new SignJWT({ nonce: params.get("nonce") }).setProtectedHeader({ alg: "RS256", kid: "test" })
+        const id_token = await new SignJWT({ nonce: badNonce?"wrong":params.get("nonce") }).setProtectedHeader({ alg: "RS256", kid: "test" })
           .setIssuedAt().setExpirationTime("5m").setAudience(invalid ? "other" : id)
           .setIssuer(url.origin).setSubject("123").sign(privateKey);
         return Response.json({ id_token });
@@ -50,6 +63,8 @@ test("Four social providers use separate identities and one-use browser-bound ca
   const get = (path, cookie = "") => runtime.dispatchFetch(origin + path, { headers: { Cookie: cookie }, redirect: "manual" });
   const login = await (await get("/login")).text();
   assert.doesNotMatch(login, /auth\/(google|qq|wechat)\/start|>QQ<|>微信<|>WeChat</);
+  assert.match(login,/disabled>Google.*Apple ID.*Telegram.*GitHub.*>X</s);
+  assert.ok(!login.includes("PRIVATE KEY") && !login.includes(bindings.APPLE_TEAM_ID));
   assert.match(login, /disabled>Google<small>.*暂不可用/);
   assert.match(await (await get("/login?lang=en")).text(), /disabled>Google<small>.*Unavailable/);
   for (const action of ["start", "callback"]) {
@@ -80,11 +95,17 @@ test("Four social providers use separate identities and one-use browser-bound ca
       await run(502);
       invalid = false;
     }
+    if(name==="apple"){
+      badNonce=true;
+      await run(502);
+      badNonce=false;
+    }
     await run(303);
     await run(303);
     await db.prepare("UPDATE users SET frozen=1 WHERE registration_method=?").bind(name).run();
     await run(403);
   }
+  assert.equal(signed,5);
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, names.length);
   assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, names.length);
 });

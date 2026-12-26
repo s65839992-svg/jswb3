@@ -165,6 +165,40 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   google = { ...google, sub: "conflicting-subject" };
   await googleCallback(409);
 
+  {
+    const previous=google;
+    const addr="test-existing@gmail.com";
+    const local=browser();
+    await local("/api/email/code",{body:{email:addr,purpose:"login"}});
+    await local("/api/user/login",{body:{method:"code",email:addr,code:sent.text.match(/\d{6}/)[0]}});
+    const uidOf=async client=>(await (await client("/api/user/publish-eligibility")).json()).uid;
+    const expected=await uidOf(local);
+    const count=()=>db.prepare("SELECT count(*) n FROM users").first("n");
+    const n=await count();
+    google={email:addr.toUpperCase(),sub:"existing-google",email_verified:false};
+    await googleCallback(502);
+    google.email_verified=true;
+    await db.prepare("UPDATE users SET frozen=1 WHERE email=?").bind(addr).run();
+    await googleCallback(409);
+    await db.prepare("UPDATE users SET frozen=0 WHERE email=?").bind(addr).run();
+    await googleCallback(303);
+    assert.equal(await uidOf(oauth),expected);
+    await googleCallback(303);
+    google.sub="other-google";
+    await googleCallback(409);
+    google.email=email;
+    await googleCallback(409);
+    google.hd="unrelated.example";
+    await googleCallback(409);
+    google.hd="example.test";
+    await googleCallback(303);
+    assert.equal(await uidOf(oauth),"U00145");
+    assert.equal(await count(),n);
+    google={...previous,sub:"google-test-subject"};
+    await googleCallback(303);
+    assert.equal(await uidOf(oauth),"U00146");
+    google=previous;
+  }
   const owner = browser();
   const viewer = browser();
   const ownerData = { username: "owner", password };
