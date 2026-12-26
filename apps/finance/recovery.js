@@ -18,23 +18,26 @@ const linked=`(?5<>'returned' OR EXISTS(SELECT 1 FROM payout_return_events e WHE
 // Never approve a payout based solely on a note or the evidence submitted by a browser.
 async function verify(env,db,row,proposal) {
   const config=configurations(env).find(c=>c.network===row.network&&c.token===row.token);
-  requireCondition(config,409,"chain_unavailable");
+  requireCondition(config,409,"payout_config");
   const list=await wallets(db,config);
   const replace=proposal.resolution==="replace";
   let result;
   try {
-    result=await payoutReceipt(config,replace?{...row,tx:proposal.replacement}:row,list);
-  } catch {
-    requireCondition(false,409,"chain_unavailable");
+    result=await payoutReceipt(config,replace?{...row,tx:proposal.replacement}:row,list,true);
+  } catch(error) {
+    const code=/ HTTP 429$/.test(error.message)?"payout_limit":"payout_rpc";
+    requireCondition(false,503,code);
   }
+  requireCondition(result!=="configuration",409,"payout_config");
+  requireCondition(result!=="waiting",409,"payout_waiting");
   if(replace){
     noConflict(typeof result==="object"&&!result.issue&&result.sender!==row.recipient);
     return; // Registration only. Normal finality and wallet checks still run.
   }
   if(row.note==="failed") return noConflict(result==="failed");
-  noConflict(typeof result==="object"&&result.issue===row.note&&result.height===row.confirmed_block&&
+  requireCondition(typeof result==="object"&&result.issue===row.note&&result.height===row.confirmed_block&&
     result.sender===row.actual_sender&&result.recipient===row.actual_recipient&&
-    result.micros===row.actual_micros&&result.index===row.transfer_index);
+    result.micros===row.actual_micros&&result.index===row.transfer_index,409,"payout_evidence");
 }
 
 export async function recover(context,body) {

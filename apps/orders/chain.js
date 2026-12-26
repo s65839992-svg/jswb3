@@ -180,9 +180,20 @@ export async function scanAll(env) {
 }
 
 // Read-only verification. Never infer a failed payment from missing RPC data.
-export async function payoutReceipt(config, row, wallets) {
+export async function payoutReceipt(config, row, wallets, retryOnce=false) {
   const {network,token,rpc}=config;
-  const call=async(method,...params)=>(await post(rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
+  // One shared retry budget per approval, only for read-only RPC requests.
+  const read=async(url,data)=>{
+    try { return await post(url,data); }
+    catch(error){
+      if(!retryOnce || !(error instanceof ScanFailure) ||
+        !/ (transport|transport type error|timeout|DNS failure|HTTP (408|429|5[0-9]{2})|RPC (-32005|missing result))$/.test(error.message)) throw error;
+      retryOnce=false;
+      await new Promise(resolve=>setTimeout(resolve,750));
+      return post(url,data);
+    }
+  };
+  const call=async(method,...params)=>(await read(rpc,{method,params,id:1,jsonrpc:"2.0"})).result;
   if (network!==row.network || token!==row.token ||
       quantity(await call("eth_chainId"))!==networks[network]) return "configuration";
   const receipt=await call("eth_getTransactionReceipt",row.tx);
@@ -191,7 +202,7 @@ export async function payoutReceipt(config, row, wallets) {
   if (!hashPattern.test(block.hash)||block.hash!==receipt.blockHash||quantity(block.number)!==height||
       receipt.transactionHash?.toLowerCase()!==row.tx||quantity(block.timestamp)<row.started) return "mismatch";
   const solid=network==="TRC20"?
-    (await post(new URL("/walletsolidity/getnowblock",rpc),{})).block_header?.raw_data?.number:
+    (await read(new URL("/walletsolidity/getnowblock",rpc),{})).block_header?.raw_data?.number:
     quantity((await call("eth_getBlockByNumber","finalized",false)).number);
   if (!Number.isSafeInteger(solid)||solid<height) return "waiting";
   const status=quantity(receipt.status);

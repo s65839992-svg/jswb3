@@ -504,11 +504,16 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   let blockTime = Math.floor(Date.now()/1000)-2;
   let failed = false;
   let failedCall;
+  let receiptFailures=0;
   let wrongChain = false;
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     const tron = String(url).includes("nile");
     const {method,params} = JSON.parse(options.body);
     if (!method) return Response.json({block_header:{raw_data:{number:solid}}});
+    if(method==="eth_getTransactionReceipt" && receiptFailures>0){
+      receiptFailures--;
+      return new Response(null,{status:429});
+    }
     const responses = {
       eth_chainId:()=>wrongChain?"0x1":tron?"0xcd8690dc":"0x61",
       eth_call:()=>word(tron?6:18),
@@ -1025,12 +1030,18 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       assert.equal((await last()).status,"checking");
       await reviewer(recoveryPath,{body:proposal});
       approval.caseId=await getId();
+      receiptFailures=2;
+      await owner(recoveryPath,{body:approval,status:503});
+      assert.equal(receiptFailures,0);
+      assert.equal((await last()).attempt,1);
+      assert.equal((await funds()).reserved,2510000);
     }
     const originalLogs=logs;
     logs=[];
     await owner(recoveryPath,{body:approval,status:409});
     assert.equal((await funds()).reserved,2510000);
     logs=resolution==="replace"?[recoveryLog(address7,10000)]:originalLogs;
+    if(kind==="returned") receiptFailures=1;
     await owner(recoveryPath,{body:approval});
     await owner(recoveryPath,{body:approval,status:409});
     assert.equal((await last()).attempt,2);
