@@ -1458,13 +1458,22 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
       await reviewOnly({network:chain.network,tx:hash,index:"7",note:"isolated event review"});
       const req={action:"request",kind,ref,tx:hash,index:"7",previous:"0",expectedAdmin:reviewUID,
         beneficiary:"U00145",reason:"synthetic attribution",verified:"yes"};
-      await reviewer("/admin/deposits?id="+ref);
+      const pageFor=async client=>(await client("/admin/deposits?id="+ref)).text();
+      const ready=await pageFor(reviewer);
+      assert.match(ready,/name="beneficiary"/);
+      assert.match(ready,/<button type="submit"><span data-zh="申请计入可提现余额"/);
+      assert.match(ready,/name="previous" value="0"/);
+      const ownerView=await pageFor(owner);
+      assert.match(ownerView,/超级管理员负责审批/);
+      assert.doesNotMatch(ownerView,/name="beneficiary"/);
+      assert.match(await pageFor(sender),/当前角色无申请权限/);
       await sender(api,{body:{...req,expectedAdmin:senderUID},status:403});
       const race=async(client,body)=>assert.deepEqual((await Promise.all([1,2].map(()=>client(api,{body,status:[200,409]})))).map(r=>r.status).sort(),[200,409]);
       await race(reviewer,req);
       const item=()=>db.prepare("SELECT * FROM deposit_actions WHERE tx=?").bind(hash).first();
       const approval={...req,id:String((await item()).id),action:"approve",expectedAdmin:ownerUID};
-      await owner("/admin/deposits?id="+ref);
+      assert.match(await pageFor(owner),kind==="credit"?/批准并计入余额/:/批准原路退款/);
+      assert.doesNotMatch(await pageFor(reviewer),/name="beneficiary"/);
       await race(owner,approval);
       await reviewer(api,{body:{...req,kind:kind==="credit"?"refund":"credit"},status:409});
       if(kind==="credit"){

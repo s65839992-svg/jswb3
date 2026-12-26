@@ -28,6 +28,11 @@ export async function depositPage({db,url,manager:a}){
   let content='<form method="get">'+input("id",["入账流水号","Deposit ID"],"number",{value:id,optional:true})+
     select("status",["状态","Status"],states,status,["全部","All"],false)+submit("查询","Filter")+"</form>"+
     words("先复核入账，再核实付款人归属。余额入账和原路退款只能完成一种。","Review the deposit and verify ownership. Choose either credit or refund.");
+  const canRequest=!a.owner&&a.permissions.includes("withdrawals.review");
+  content+=line("当前角色","Current role",a.role_name);
+  if(a.owner) content+='<p>'+words("超级管理员负责审批，不能发起申请。请在顶部退出后台，以提现审核员登录后打开本页。申请提交后，切回超级管理员审批。","Super admins approve requests. Sign out at the top, reopen this page as a withdrawal reviewer to apply, then switch back to approve.")+'</p>';
+  else if(!canRequest) content+='<p>'+words("当前角色无申请权限。请退出后台，以提现审核员登录后打开本页。","Sign out and reopen this page as a withdrawal reviewer to request a credit.")+'</p>';
+  else content+='<p>'+words("请在待申请流水下填写收款用户 UID 和核查依据，勾选确认后点击「申请计入可提现余额」。","Enter the beneficiary UID and evidence on a ready deposit, confirm and select Request balance credit.")+'</p>';
   for(const r of results){
     const make=(action,fields,label,check)=>form("/api/admin/deposit",hidden("ref",r.ref)+hidden("id",r.id||"")+
       hidden("expectedAdmin",a.uid)+hidden("action",action)+fields+
@@ -48,7 +53,7 @@ export async function depositPage({db,url,manager:a}){
         (r.refund_tx?line("退款交易","Refund transaction",r.refund_tx):"")+
         (r.issue?line("核查原因","Review reason",r.issue):"")+(r.posted?line("完成时间","Completed",stamp(r.posted)):"");
     }
-    if(r.eligible&&(!r.id||r.state==="rejected")&&!a.owner&&a.permissions.includes("withdrawals.review")){
+    if(r.eligible&&(!r.id||r.state==="rejected")&&canRequest){
       const source=hidden("previous",r.id||0)+hidden("tx",r.hash)+hidden("index",r.idx);
       content+=make("request",source+hidden("kind","credit")+input("beneficiary",["收款用户 UID（U 开头）","Beneficiary UID (U…)"])+evidence,
         ["申请计入可提现余额","Request balance credit"],verify)+
