@@ -109,3 +109,16 @@ test("Four social providers use separate identities and one-use browser-bound ca
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, names.length);
   assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, names.length);
 });
+
+test("Apple signing accepts equivalent PKCS8 encodings and rejects malformed keys",async()=>{
+  const {appleSettings,appleSecret}=await import("../apps/worker/auth/apple.js");
+  const pair=await generateKeyPair("ES256",{extractable:true});
+  const pem=await exportPKCS8(pair.privateKey);
+  const settings=value=>appleSettings({APPLE_TEAM_ID:"12345ABCDE",APPLE_KEY_ID:"ABCDE12345",APPLE_PRIVATE_KEY:value});
+  for(const text of [pem,JSON.stringify(pem),pem.replaceAll("\n"," "),btoa(pem),pem.split("-----")[2].trim()]){
+    const jwt=await appleSecret(settings(text),"test.service");
+    await jwtVerify(jwt,pair.publicKey,{algorithms:["ES256"],subject:"test.service",audience:"https://appleid.apple.com"});
+  }
+  assert.equal(settings("not a signing key"),null);
+  await assert.rejects(appleSecret(settings("-----BEGIN PRIVATE KEY-----AAAA-----END PRIVATE KEY-----"),"test.service"));
+});

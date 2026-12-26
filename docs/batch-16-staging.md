@@ -302,11 +302,13 @@ BSC Testnet 流水 #29 为独立未归属入账 2.50 USDT。超级管理员复�
 
 ## 快捷登录 v0.33
 
-用户已配置预发变量并恢复 Google、Apple ID 验收。仅核对绑定名称和类型。Apple 使用 APPLE_CLIENT_ID、APPLE_REDIRECT_URI、APPLE_TEAM_ID、APPLE_KEY_ID 和加密绑定 APPLE_PRIVATE_KEY。签名密钥使用 PKCS#8 PEM，支持换行或转义换行。无需手工维护 APPLE_CLIENT_SECRET。发起时预检签名，回调时重新生成有效期五分钟的 ES256 JWT。私钥仅由服务端使用。回调按 Apple 公钥校验签发方、受众、时间、nonce 和身份，按来源与 subject 识别用户。
+用户已配置预发变量并恢复 Google、Apple ID 验收。核对绑定类型和公共配置格式，不导出密钥。Apple 使用 APPLE_CLIENT_ID、APPLE_REDIRECT_URI、APPLE_TEAM_ID、APPLE_KEY_ID 和加密绑定 APPLE_PRIVATE_KEY。签名密钥使用 PKCS#8 PEM，支持换行、转义换行、单行和 Base64 包装。无需手工维护 APPLE_CLIENT_SECRET。发起时预检签名，回调时重新生成有效期五分钟的 ES256 JWT。私钥仅由服务端使用。回调按 Apple 公钥校验签发方、受众、时间、nonce 和身份，按来源与 subject 识别用户。
 
 Google 使用授权码、浏览器绑定的一次性状态与 PKCE。只信任服务端用本次访问令牌获取的已验证邮箱。已绑定 subject 优先，新 subject 只在 Gmail 或同域托管 Workspace 邮箱精确匹配、账户未冻结、未绑定其他 Google 身份时复用 UID。拒绝未验证邮箱和身份冲突，不按显示名称、别名或其他来源合并。没有对应账户时仍沿用原发布前邮箱验证。无需迁移或批量绑定。
 
-本地 12 项测试通过，覆盖临时密钥签名验签、过期时间、错误受众与 nonce、重放、冻结、同邮箱复用、重复登录和身份冲突。双构建一致，重复迁移通过。中英文原型检查 320、390、750、1440 像素。真实回跳须由用户完成，核对原 UID、历史订单、余额及重复登录结果。不得将回调完整 URL、密钥、令牌或邮箱写入验收记录。
+[首轮部署](https://github.com/s65839992-svg/jswb3/actions/runs/51990198547) 确认中英文顺序和 Google 授权起点，Apple 入口初始返回 503，随后扩充私钥格式兼容。
+
+本地 13 项测试通过，覆盖临时密钥签名验签、过期时间、错误受众与 nonce、重放、冻结、同邮箱复用、重复登录和身份冲突。双构建一致，重复迁移通过。中英文原型检查 320、390、750、1440 像素。真实回跳须由用户完成，核对原 UID、历史订单、余额及重复登录结果。不得将回调完整 URL、密钥、令牌或邮箱写入验收记录。
 
 ## 上线检查与处置
 
