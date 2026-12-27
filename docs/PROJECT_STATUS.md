@@ -1,6 +1,8 @@
 # JSwb3 项目进度
 
 > 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](batch-17-staging.md) · [PRD v0.36](https://docs.google.com/document/d/1UXmo-wadKscODfYwr9BD8mPRLskt2ojD/edit)。仅限 staging，暂不合并。
+> [第九轮独立验收](batch-17-staging.md#第九轮独立验收)完成模拟托管逐笔对账、远程简化三表混合读写与恢复、轮询中断检测。生产仍不放行。
+>
 > [第八轮独立验收](batch-17-staging.md#第八轮独立验收)完成本地双进程托管回执模拟、13.2 万次 HTTP 请求及 30 天加速告警回放。独立托管商与签名设备、真实长期值班和业务峰值容量待验。
 >
 > 第 17 批第七轮完成申请服务往返优化、预发绑定检查和隔离告警演练。详见[尾延迟和权限验证](batch-17-staging.md#第七轮独立验收--尾延迟告警积压与资金处理权限)。真实值班实收、独立签名托管及长期远程容量仍待验。

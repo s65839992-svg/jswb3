@@ -1,3 +1,4 @@
+import {reconcile} from "../scripts/isolated/reconcile.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {fork} from "node:child_process";
@@ -31,6 +32,7 @@ test("separate custody ledger and ephemeral receipt process survive retries with
       ask:async item=>{const response=once(child,"message");child.send(item);return (await response)[0];}};
   }
   let custody=await launch("custodian");
+  const originalKey=custody.info.publicKey;
   const signer=await launch("attestor",custody.info.publicKey);
   assert.equal(new Set([process.pid,custody.info.pid,signer.info.pid]).size,3);
   const request={id:"fixture-1",reviewer:"demo-A",operator:"demo-B",amount:3000000};
@@ -60,7 +62,31 @@ test("separate custody ledger and ephemeral receipt process survive retries with
   const signed=await signer.ask(first);
   const key=createPublicKey({key:signer.info.publicKey,format:"jwk"});
   const valid=receipt=>verify(null,Buffer.from(receipt),key,Buffer.from(signed.signature,"base64"));
+  const pinned=createPublicKey({key:originalKey,format:"jwk"});
+  assert.deepEqual(reconcile([request],[first],[signed],pinned,key),{count:1,total:3000000});
   assert.ok(valid(signed.receipt));
   assert.ok(!valid(signed.receipt+"changed"));
   assert.deepEqual(JSON.parse(signed.receipt),["jswb3-isolated-receipt-v1",1,first.id,first.amount]);
+});
+
+test("independent custody comparison rejects equal-total substitutions and missing receipts",async()=>{
+  const {generateKeyPairSync,sign}=await import("node:crypto");
+  const a=generateKeyPairSync("ed25519"),b=generateKeyPairSync("ed25519");
+  const journal=[{id:"fixture-1",amount:20},{id:"fixture-2",amount:10}];
+  const proofs=[],receipts=[];
+  for(const [i,{id,amount}] of journal.entries()){
+    const record=domain=>JSON.stringify([domain,i+1,id,amount]);
+    const signed=(value,key)=>sign(null,Buffer.from(value),key.privateKey).toString("base64");
+    const receipt=record("jswb3-isolated-receipt-v1");
+    proofs.push({sequence:i+1,id,amount,proof:signed(record("jswb3-isolated-hold-v1"),a)});
+    receipts.push({receipt,signature:signed(receipt,b)});
+  }
+  const compare=(j=journal,p=proofs,r=receipts,k=b.publicKey)=>reconcile(j,p,r,a.publicKey,k);
+  assert.deepEqual(compare(journal,proofs,receipts.slice().reverse()),{count:2,total:30});
+  assert.throws(()=>compare(journal.map((row,i)=>({...row,amount:journal[1-i].amount}))));
+  assert.throws(()=>compare(journal,proofs,receipts.slice(1)));
+  assert.throws(()=>compare(journal,proofs,[receipts[0],receipts[0]]));
+  assert.throws(()=>compare(journal,[proofs[0],proofs[0]]));
+  assert.throws(()=>compare(journal,proofs,receipts,a.publicKey));
+  assert.throws(()=>compare(journal,proofs,[receipts[0],{...receipts[1],signature:receipts[0].signature}]));
 });

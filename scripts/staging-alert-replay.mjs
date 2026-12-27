@@ -3,6 +3,7 @@ import {DatabaseSync} from "node:sqlite";
 import {readFileSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import assert from "node:assert/strict";
+import {inspect} from "./staging-watchdog.mjs";
 import {alertQueue} from "./staging-alerts.mjs";
 
 const dir=mkdtempSync(tmpdir()+"/staging-replay-");
@@ -23,6 +24,13 @@ try{
     const rows=checks.map(({name})=>({name,health:name==="BEP20"&&m>=100&&m<120?"open":"ok"}));
     queue.observe(m>=720&&m<750?null:rows,base+i*60000);
     peak=Math.max(peak,queue.status().pending);
+    if(m===105||m===131){
+      const now=base+i*60000;
+      const state=inspect(dir+"/events.sqlite",now);
+      assert.equal(state.overdue,m===105);
+      assert.equal(state.pollStale,false);
+      assert.equal(inspect(dir+"/events.sqlite",now+180000).pollStale,true);
+    }
     if(!queue.status().pending)continue;
     try{
       await queue.flush("https://fixture.invalid",async(_,opts)=>{

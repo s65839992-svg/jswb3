@@ -111,3 +111,21 @@ test("one unavailable alert does not suppress another check or reorder its recov
   assert.deepEqual(delivered.slice(2),["BEP20 open","BEP20 ok"]);
   assert.deepEqual(queue.status(),{pending:0,oldestMs:0});
 });
+
+test("independent watchdog distinguishes a stopped poller from stalled delivery",async t=>{
+  const {inspect}=await import("../scripts/staging-watchdog.mjs");
+  const dir=mkdtempSync(tmpdir()+"/jswb3-watch-"),file=dir+"/alerts.sqlite";
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  assert.throws(()=>inspect(file));
+  const queue=alertQueue(file);
+  try{
+    assert.ok(inspect(file).pollStale);
+    queue.observe(null,1);
+    assert.ok(inspect(file,180001).pollStale);
+    queue.observe(null,300001);
+    assert.deepEqual(inspect(file,300001),{pollStale:false,overdue:true,pending:1});
+    await queue.flush("https://fixture.invalid",async(_,o)=>Response.json({ack:JSON.parse(o.body).key}));
+    assert.deepEqual(inspect(file,300002),{pollStale:false,overdue:false,pending:0});
+    assert.ok(inspect(file,300000).pollStale);
+  }finally{queue.close();}
+});
