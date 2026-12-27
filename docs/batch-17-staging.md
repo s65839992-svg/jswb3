@@ -31,3 +31,33 @@
 - 配置缺失或无效时按网络记录 scan_unconfigured。扫描进度、账差、负余额和重复出款检查独立捕获异常。模拟进度表及余额视图不可用时仍检出重复已付。前置调度出错仍尝试执行监控。外部心跳和值班实收仍缺证据。
 - 匿名 staging Chrome 只读抽查首页、用户登录、管理入口，中英文均为 200，页面语言正确。320、390、750、1440 共 24 组无页面横向溢出。每页在 1440 宽度首次 Tab 均命中可见焦点链接。未覆盖完整键盘路径和读屏。
 - [应用 8ac9096](https://github.com/s65839992-svg/jswb3/actions/runs/52062967823) 构建、部署、验证成功，[PR 检查](https://github.com/s65839992-svg/jswb3/actions/runs/52062972248) 通过。预发 D1 只读确认 0024 已应用。EXPLAIN QUERY PLAN 显示订单新邮件和匹配重试查询分别命中 pending_order_mail、pending_match_notifications 覆盖索引。
+
+## 第三轮独立验收 · 0025
+
+开发和部署前再次核对 Drive v0.36 及本地 MD5。沿用现行角色、计费和页面规则。本轮未查询挂起的账户关联和订单。仅在本地合成库注入故障，不调整线上权限、定时计划或参数。
+
+### 资金和权限
+
+- 提现申请在写入时复核用户会话。审核、领取、登记、例外审批、钱包维护、非授权出款复核、异常款处置在写入语句中检查原管理员会话、启用状态和当前所需权限。链上 RPC 返回前模拟停用、切换只读角色、会话过期，三次异常审批均返回冲突，轮次不变且 2.51 测试 USDT 仍预留。隔离恢复权限后继续原流程。真实跨账号撤权仍待验证。
+- [出款专项审计](../scripts/staging-payout-audit.sql) 按领取前最近的审批事件分轮核对。以 [分岗部署](https://github.com/s65839992-svg/jswb3/actions/runs/51611562924) 完成时间 2026-12-24 15:10:06 UTC 为界。此前同人领取 9 次，之后 3 次领取分岗异常为零。预发已付审计缺失、重复、孤立事件、异常处置角色重叠均为零。旧记录保持原状。该审计不证明链上不存在未登记转账。
+- 小时监控增加收款角色错误、退款平台收入非零、已付提现缺少同笔交易审计事件的检测。隔离测试覆盖受益人错误和缺失事件。Cloudflare Analytics 在 2026-12-27 04:32:33 至 05:32:33 UTC 记录 staging 定时请求 12 次、平台错误 0 次。此为部署前独立抽样，无法确认所有业务检查成功。仍缺独立持续心跳、外部告警接收与升级回执。
+
+### 远程 D1 只读测量
+
+每轮同一批次内重复 20 次以下三种查询。仅收集 D1 元数据 rows_read、rows_written 和 sql_duration_ms，P95 取升序第 19 个样本。非并发、非端到端压测，不外推生产吞吐量。
+
+```sql
+SELECT count(*) FROM (SELECT id FROM match_notifications WHERE sent_at IS NULL AND attempted_at<=unixepoch()-60 ORDER BY attempted_at,id LIMIT 10);
+SELECT count(*) FROM (SELECT id FROM withdrawals WHERE status IN ('broadcast','checking') AND tx IS NOT NULL ORDER BY checked,id LIMIT 4);
+SELECT count(*) FROM (SELECT withdrawal FROM withdrawal_events WHERE status='paid' GROUP BY withdrawal HAVING count(*)>1 LIMIT 1);
+```
+
+|查询|0024 总读行|0025 总读行|0024 P95 毫秒|0025 P95 毫秒|
+|---|---:|---:|---:|---:|
+|匹配邮件重试候选|20|20|0.0527|0.0522|
+|提现扫描候选|60|60|0.1255|0.0407|
+|重复已付事件|1240|140|0.2627|0.0422|
+
+两轮 120 条 SQL 均为零写入。0025 查询计划确认扫描 withdrawal_paid_events 覆盖索引，重复已付检查每次读取 62 → 7 行。仍随已付历史增长。未测并发上限、突发流量、真实限流或恢复耗时。
+
+[5101d94 应用部署](https://github.com/s65839992-svg/jswb3/actions/runs/52063659106) 构建、部署和验证成功，[PR 检查](https://github.com/s65839992-svg/jswb3/actions/runs/52063662866) 通过。远端迁移 0025，部署后只读审计与部署前一致。Node 24 执行 npm ci、两次构建产物一致、两次本地迁移、追加审计测试后共 20 项通过。若权限复核异常或漏报，先暂停相应资金写入并核对日志，保留新索引和业务记录，使用保留写入时权限校验的兼容修复版，不能依靠旧快照恢复。
