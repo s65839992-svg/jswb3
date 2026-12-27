@@ -7,6 +7,8 @@ import { digest, randomToken } from "../apps/worker/auth/crypto.js";
 
 test("Four social providers use separate identities and one-use browser-bound callbacks", async t => {
   const origin = "https://jswb3-staging.bitmorgan.workers.dev", bindings = {};
+  Object.assign(bindings,{AUTH_EMAIL_FROM:"staging@example.test",RESEND_API_KEY:randomToken(),AUTH_CODE_KEY:randomToken()});
+  let lastMail;
   const names = ["apple", "telegram", "github", "x"];
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const keys = [{ ...await exportJWK(publicKey), kid: "test" }];
@@ -28,6 +30,10 @@ test("Four social providers use separate identities and one-use browser-bound ca
     compatibilityDate: "2026-12-10", compatibilityFlags: ["nodejs_compat"], d1Databases: ["DB"], bindings,
     outboundService: async request => {
       const url = new URL(request.url);
+      if(url.hostname==="api.resend.com"){
+        lastMail=await request.json();
+        return Response.json({id:"demo"});
+      }
       if (url.pathname.endsWith("/keys") || url.pathname.endsWith("/jwks.json")) return Response.json({ keys });
       if (url.pathname === "/user") return Response.json({ id: 123 });
       if (url.pathname === "/2/users/me") return Response.json({ data: { id: "123" } });
@@ -151,6 +157,46 @@ test("Four social providers use separate identities and one-use browser-bound ca
   assert.equal(signed,13);
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM users").first()).n, names.length+5);
   assert.equal((await db.prepare("SELECT COUNT(DISTINCT user_id) n FROM oauth_identities").first()).n, names.length+3);
+  const post=(path,cookie,body)=>runtime.dispatchFetch(origin+path,{method:"POST",headers:{
+    Origin:origin,Cookie:cookie,"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"manual"});
+  const endpoint="/api/user/link-existing";
+  for(const provider of names){
+    const id=await db.prepare("SELECT id FROM users WHERE registration_method=? AND username='' AND id IN (SELECT user_id FROM oauth_identities WHERE provider=?) LIMIT 1").bind(provider,provider).first("id");
+    await db.prepare("UPDATE users SET frozen=0 WHERE id=?").bind(id).run();
+    const session=async()=>{
+      const token=randomToken();
+      await db.prepare("INSERT INTO sessions VALUES (?,'user',?,unixepoch()+600)").bind(await digest(token),id).run();
+      return "jswb3_user="+token;
+    };
+    const first=await session(),second=await session();
+    assert.match(await (await get("/my",first)).text(),/id="link-existing"/);
+    const fields={provider,expectedUser:"U"+String(id).padStart(5,"0"),email:"protected@example.test",confirm:"yes"};
+    const send=async()=>{
+      assert.equal((await post("/api/email/code",first,{...fields,purpose:"link"})).status,200);
+      assert.match(lastMail.text,/关联/);
+      return lastMail.text.match(/\d{6}/)[0];
+    };
+    if(provider==="apple"){
+      const conflict={...fields,email:"original@example.test",purpose:"link"};
+      assert.equal((await post("/api/email/code",first,conflict)).status,200);
+      const conflictCode=lastMail.text.match(/\d{6}/)[0];
+      assert.equal((await post(endpoint,first,{...conflict,code:conflictCode})).status,409);
+      assert.equal((await post(endpoint,first,{...conflict,code:conflictCode})).status,401);
+    }
+    const code=await send();
+    assert.equal((await post(endpoint,second,{...fields,code})).status,401);
+    if(provider==="apple") assert.equal((await post("/api/user/bind",first,{...fields,code})).status,401);
+    assert.equal((await post(endpoint,first,{...fields,code,confirm:"no"})).status,400);
+    const result=await post(endpoint,first,{...fields,code});
+    assert.equal(result.status,200);
+    const linked=result.headers.getSetCookie()[0].split(";")[0];
+    assert.equal((await (await get("/api/user/publish-eligibility",linked)).json()).email,fields.email);
+    assert.equal((await post(endpoint,first,{...fields,code})).status,401);
+    assert.equal((await get("/my",second)).status,303);
+    assert.equal(await db.prepare("SELECT count(*) n FROM social_link_history WHERE old_user=? AND provider=?").bind(id,provider).first("n"),1);
+  }
+  assert.equal(await db.prepare("SELECT count(DISTINCT new_user) n FROM social_link_history").first("n"),2);
+  assert.equal(await db.prepare("SELECT count(DISTINCT provider) n FROM social_link_history WHERE new_user=(SELECT id FROM users WHERE email='protected@example.test')").first("n"),4);
 });
 
 test("Apple signing accepts equivalent PKCS8 encodings and rejects malformed keys",async()=>{

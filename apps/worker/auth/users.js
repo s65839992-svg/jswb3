@@ -28,6 +28,24 @@ function codeDigest(secret, email, purpose, owner, code) {
   return sign(secret, JSON.stringify([email, purpose, owner, code]));
 }
 
+export const linkProviders={apple:"Apple ID",telegram:"Telegram",github:"GitHub",x:"X"};
+
+export async function linkSource(context,user){
+  if(user.email || !Object.hasOwn(linkProviders,user.registration_method)) return null;
+  const row=await context.db.prepare(`SELECT i.provider FROM linkable_social_users a
+    JOIN oauth_identities i ON i.user_id=a.id WHERE a.id=? AND i.provider=?`)
+    .bind(user.id,user.registration_method).first();
+  return row?.provider;
+}
+
+async function linking(context,body){
+  const user=await requireUser(context);
+  const provider=await linkSource(context,user);
+  requireCondition(provider && body.provider===provider && body.expectedUser===uid(user.id),409,"link_blocked");
+  const session=await digest(cookieValue(context.request,"jswb3_user"));
+  return {user,provider,session};
+}
+
 async function codeOwner(context, purpose) {
   requireCondition(purpose === "login" || purpose === "bind", 400, "invalid");
   return purpose === "login" ? 0 : (await requireUser(context)).id;
@@ -36,11 +54,17 @@ async function codeOwner(context, purpose) {
 export async function sendCode(context, body) {
   const { db, env } = context;
   const email = emailAddress(body.email);
-  const owner = await codeOwner(context, body.purpose);
+  const link=body.purpose==="link"?await linking(context,body):null;
+  const owner=link?link.user.id:await codeOwner(context,body.purpose);
+  if(link) {
+    await limit(context,"social-link-send",String(owner),5,900);
+    await limit(context,"social-link-ip",context.request.headers.get("CF-Connecting-IP")??"local",12,900);
+  }
   requireCondition(env.RESEND_API_KEY && env.AUTH_EMAIL_FROM && env.AUTH_CODE_KEY, 503, "email_unavailable");
   await limit(context, "email-send", email, 4, 900);
   const code = numericCode();
-  const value = await codeDigest(env.AUTH_CODE_KEY, email, body.purpose, owner, code);
+  const scope=link?["link",link.provider,link.session]:body.purpose;
+  const value = await codeDigest(env.AUTH_CODE_KEY, email, scope, owner, code);
   await db.prepare(`
     INSERT INTO email_codes VALUES (?, ?, ?, ?, ?, 0)
     ON CONFLICT(email, purpose, owner) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at, attempts = 0
@@ -53,7 +77,7 @@ export async function sendCode(context, body) {
       headers: { Authorization: "Bearer " + env.RESEND_API_KEY, "Content-Type": "application/json", "Idempotency-Key": value },
       signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
-        ...codeMail(env.AUTH_EMAIL_FROM,code,body.purpose,english), to: [email],
+        ...codeMail(env.AUTH_EMAIL_FROM,code,body.purpose,english,link?linkProviders[link.provider]:null), to: [email],
       }),
     })).ok;
   } catch {
@@ -67,13 +91,13 @@ export async function sendCode(context, body) {
   return json({ ok: true });
 }
 
-async function consumeCode(context, email, purpose, owner, input) {
+async function consumeCode(context, email, purpose, owner, input, scope=purpose) {
   const { db, env } = context;
   requireCondition(env.AUTH_CODE_KEY, 503, "email_unavailable");
   const code = clean(input, 6);
   requireCondition(/^\d{6}$/.test(code), 400, "invalid_code");
   await limit(context, "email-verify", email, 10, 900);
-  const value = await codeDigest(env.AUTH_CODE_KEY, email, purpose, owner, code);
+  const value = await codeDigest(env.AUTH_CODE_KEY, email, scope, owner, code);
   const row = await db.prepare(`
     DELETE FROM email_codes WHERE email = ? AND purpose = ? AND owner = ?
       AND digest = ? AND expires_at > ? AND attempts < 5 RETURNING 1 AS consumed
@@ -127,6 +151,22 @@ export async function setPassword(context, body) {
   requireCondition(result.meta.changes === 1, 409, "conflict");
   await context.db.prepare("DELETE FROM sessions WHERE kind = 'user' AND actor = ?").bind(user.id).run();
   return json({ ok: true }, 200, { "Set-Cookie": await sessionCookie(context, "user", user.id) });
+}
+
+export async function linkExisting(context,body){
+  const {user,provider,session}=await linking(context,body);
+  const email=emailAddress(body.email);
+  requireCondition(body.confirm==="yes",400,"invalid");
+  await consumeCode(context,email,"link",user.id,body.code,["link",provider,session]);
+  const target=await context.db.prepare(`UPDATE oauth_identities SET user_id=(
+      SELECT id FROM users WHERE email=?1 AND frozen=0)
+    WHERE user_id=?2 AND provider=?3 AND user_id IN (SELECT id FROM linkable_social_users)
+      AND EXISTS(SELECT 1 FROM sessions WHERE kind='user' AND actor=?2 AND digest=?4 AND expires_at>unixepoch())
+      AND EXISTS(SELECT 1 FROM users t WHERE t.email=?1 AND t.frozen=0 AND t.id<>?2
+        AND NOT EXISTS(SELECT 1 FROM oauth_identities i WHERE i.user_id=t.id AND i.provider=?3))
+    RETURNING user_id`).bind(email,user.id,provider,session).first();
+  requireCondition(target,409,"link_blocked");
+  return json({ok:true,destination:"/my"},200,{"Set-Cookie":await sessionCookie(context,"user",target.user_id)});
 }
 
 export async function bindEmail(context, body) {

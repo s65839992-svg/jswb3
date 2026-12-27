@@ -255,9 +255,15 @@ const myNav=[['/my/profile','个人中心'],['/publish/mine','我的发布'],['/
 function myHub(){
  return activityHub();
 }
+function linkExistingDemo(account){
+ if(!account||account.email||!['Apple ID','GitHub','Telegram','X'].includes(account.demoProvider))return '';
+ return panel('关联已有账户','<p>'+safe(account.demoProvider)+' · '+(language==='en'?'Keep your existing UID, orders and balance. Demo only.':'保留原 UID、订单和余额。仅演示，不会发送邮件。')+'</p>'+
+ form('profile-link',field('原账户邮箱','email','required','email')+codeInput()+
+ '<div class="full">'+btn('获取演示验证码','otp')+'</div><label class="full"><input type="checkbox" required name="confirm">'+(language==='en'?'Allow this sign-in method':'允许当前登录方式访问原账户')+'</label>','验证并关联已有账户'));
+}
 function profile(){
  const account=demoActor();
- return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}</div>`;
+ return back('/my','我的')+title('个人中心','',btn('退出登录','logout','subtle'))+activityCards()+linkExistingDemo(account)+`<div class="grid profile-grid">${panel('设置用户名',form('profile-name',field('用户名','name',`required maxlength="40" value="${safe(account.name)}"`),'保存用户名'))}${panel(account.passwordHash?'修改密码':'设置密码',form('profile-password',(account.passwordHash?field('当前密码','current','required autocomplete="current-password"','password'):'')+field('新密码','password','required minlength="8" autocomplete="new-password"','password')+field('确认新密码','repeat','required minlength="8" autocomplete="new-password"','password'),'保存密码'))}${panel('绑定邮箱号',account.email?`<p>${safe(account.email)} · 已验证</p>`:form('profile-email',field('邮箱','email','required','email')+codeInput()+`<div class="full">${btn('获取演示验证码','otp')}</div>`,'验证并绑定')+(profileReturn?`<p class="notice">绑定邮箱后即可发布。</p>`:''))}</div>`;
 }
 const publicationStatus=item=>item.cancelledAt?'已取消':statusById(item)?'已锁定':item.hidden?'已下架':'可交易';
 function listingResults(query='',status='全部状态'){
@@ -970,7 +976,7 @@ app.addEventListener('click',async e=>{
  }
  else if(action==='oauth'){
   if(!oauthProviders.includes(id))return;
-  let account=state.users.find(x=>x.demoProvider===id);
+  let account=state.users.find(x=>x.demoProvider===id||x.linkedProviders?.includes(id));
   if(!account){
    account={id:nextUserId(),name:id+' 演示用户',role:'普通用户',status:'正常',registration:'注册',loginType:'授权登入',demoProvider:id,email:'',createdAt:new Date().toISOString()};
    state.users.push(account);
@@ -1172,6 +1178,15 @@ app.addEventListener('submit',async e=>{
    if(account.passwordHash&&await passwordDigest(v.current,account.passwordSalt)!==account.passwordHash){flash('当前密码错误');return;}
    account.passwordSalt=crypto.randomUUID();
    account.passwordHash=await passwordDigest(v.password,account.passwordSalt);
+  }else if(action==='profile-link'){
+   const email=normalizedEmail(v.email),target=state.users.find(x=>normalizedEmail(x.email)===email);
+   const provider=account.demoProvider;
+   if(!linkExistingDemo(account)||!v.confirm||v.code!=='123456'||!emailCodes.delete('profile-link|'+email)||!target||target.status!=='正常'||target===account||target.linkedProviders?.includes(provider)){
+    flash(language==='en'?'Cannot link this account':'无法关联此账户');return;
+   }
+   (target.linkedProviders??=[]).push(provider);
+   delete account.demoProvider;
+   signIn(target);return;
   }else if(action==='profile-email'){
    const email=normalizedEmail(v.email);
    if(account.email||state.users.some(x=>normalizedEmail(x.email)===email)){flash('邮箱已绑定');return;}

@@ -30,6 +30,7 @@ const messages = {
   chain_unavailable: ["测试网暂不可用或金额已被占用，请稍后重试。", "Network or amount unavailable. Try again later."],
   invalid: ["请检查输入。", "Check your input."],
   invalid_email: ["请输入有效邮箱。", "Enter a valid email address."],
+  link_blocked: ["无法关联。请核对原账户邮箱、当前登录身份及该渠道是否已被绑定。未转移任何余额。","Unable to link. Check the original email, current identity and existing provider links. No funds moved."],
   invalid_code: ["验证码错误、过期或已使用。", "The code is incorrect, expired or already used."],
   credentials: ["登录凭证无效。", "The sign-in credentials are invalid."],
   password_length: ["密码须为 12–128 个字符。", "Use a password with 12–128 characters."],

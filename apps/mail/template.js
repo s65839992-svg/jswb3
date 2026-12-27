@@ -47,7 +47,14 @@ ${code ? `<div class="otp" dir="ltr" style="margin:22px 0;text-align:center;padd
     attachments:[{ filename:"jswb3.png", content:logo.split(",")[1], content_id:logoId, content_type:"image/png" }] };
 }
 
-export function codeMail(from,code,purpose,english) {
+export function codeMail(from,code,purpose,english,provider) {
+  if(purpose==="link") return render(from,{
+    subject:english?"JSwb3 account linking code":"JSwb3 关联已有账户验证码",
+    title:english?"Link "+provider:"关联 "+provider,
+    intro:english?`This code grants the current ${provider} identity access to your existing account. Enter it only on your own JSwb3 profile within 10 minutes. Never share it. If you did not request this, ignore this message.`:
+      `此验证码将允许当前 ${provider} 身份登录你的已有账户。仅限本人在 JSwb3 个人中心输入，10 分钟内有效。切勿转发，非本人操作请忽略。`,
+    code,english
+  });
   const login = purpose === "login";
   const operation = english ? (login?"sign in":"link your email") : (login?"登录":"绑定邮箱");
   return render(from,{

@@ -26,3 +26,6 @@ english.set("出款异常处理演示","Payout recovery demo");
 english.set("异常款处置演示","Deposit actions demo");
 english.set("预发人工补单验收","Staging payment correction");
 english.set("Apple ID 共享的已验证邮箱、Gmail 或同域 Google Workspace 邮箱可登录已有账户。隐藏邮箱不会匹配真实地址。","Verified shared Apple, Gmail or same-domain Workspace emails can sign in to matching accounts. Hidden addresses do not identify your real email.");
+english.set("关联已有账户","Link existing account");
+english.set("原账户邮箱","Existing account email");
+english.set("验证并关联已有账户","Verify and link account");

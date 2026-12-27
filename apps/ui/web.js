@@ -28,7 +28,16 @@ export function loginPage(next, googleEnabled, providers = []) {
   };
 }
 
-export function profilePage(user, counts, returnTo = "/my") {
+export function profilePage(user, counts, returnTo = "/my",provider=null) {
+  const name={apple:"Apple ID",github:"GitHub",telegram:"Telegram",x:"X"}[provider];
+  const identity=provider?hidden("provider",provider)+hidden("expectedUser","U"+String(user.id).padStart(5,"0")):"";
+  const linking=provider?`<section id="link-existing"><h2>${words("关联已有账户","Link existing account")}</h2>
+    <p>${words("当前登录方式","Current sign-in")} · ${name}</p>
+    <p>${words("输入原账户已验证的邮箱。验证后将切换至原 UID，保留原订单、余额和其他登录方式。当前空账户的所有会话将退出。","Enter your existing account email. Verification switches to its original UID, preserving orders, balances and other sign-ins. All sessions on this empty account will close.")}</p>
+    ${form("/api/email/code",identity+hidden("purpose","link")+emailInput()+submit("发送关联验证码","Send linking code"),'data-copy-email="link-confirm"')}
+    ${form("/api/user/link-existing",identity+emailInput()+input("code",["关联验证码","Linking code"],"text",{autocomplete:"one-time-code"})+
+      '<label><input type="checkbox" name="confirm" value="yes" required>'+words("我确认允许当前 "+name+" 身份登录该邮箱的已有账户。","Allow this "+name+" identity to sign in to my existing account.")+'</label>'+
+      submit("验证并关联已有账户","Verify and link account"),'id="link-confirm"')}</section>`:"";
   const profile = form("/api/user/profile", input("username", ["用户名", "Username"], "text", { value: user.username }) +
     submit("保存资料", "Save profile"));
   const credentials = form("/api/user/password",
@@ -50,7 +59,7 @@ export function profilePage(user, counts, returnTo = "/my") {
         ["orders","我的订单","My orders"],["invitations","担保邀请","Invitations"],["cases","售后记录","My cases"]
       ].map(([key,zh,en])=>'<a href="/my/'+key+'">'+words(zh,en)+'<b>'+(counts[key]??"0/0")+'</b></a>').join("")}</div>
       <div class="between"><h2>${words("账号设置","Account settings")}</h2><a href="#security">${words("账号安全","Security")}</a></div>
-      <div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
+      ${linking}<div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
       <section><h2>${words("邮箱绑定", "Email binding")}</h2>${binding}</section>
       <section id="security"><h2>${words("密码", "Password")}</h2>${credentials}</section></div>
       <section>${form("/api/user/logout", submit("退出登录", "Sign out"))}</section>`,

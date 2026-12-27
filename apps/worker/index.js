@@ -31,7 +31,7 @@ import {
 } from "./auth/admin.js";
 import { HttpError, clearSession, cookie, cookieValue, destination, json, now, readBody, redirect } from "./auth/http.js";
 import {
-  beginGoogle, bindEmail, currentUser, finishGoogle, requirePublisher, saveProfile, sendCode, setPassword, userLogin,
+  beginGoogle, linkSource, linkExisting, bindEmail, currentUser, finishGoogle, requirePublisher, saveProfile, sendCode, setPassword, userLogin,
 } from "./auth/users.js";
 
 import { adminListings, cancelListing, createListing, listListings, listingDetail, listingId, moderateListing } from "../listings/service.js";
@@ -91,6 +91,7 @@ const post = {
   "/api/admin/reprice": reprice,
   "/api/email/code": sendCode,
   "/api/user/bind": bindEmail,
+  "/api/user/link-existing": linkExisting,
   "/api/user/login": userLogin,
   "/api/user/logout": async context => json({ ok: true, destination: "/" }, 200,
     { "Set-Cookie": await clearSession(context, "user") }),
@@ -231,7 +232,7 @@ async function page(context, pathname) {
       return user.email ? render(context, publishPage(kind,await parameters(db))) : redirect("/my?next=" + encodeURIComponent(requestedPage));
     }
     if (pathname === "/my/listings") return render(context, listingIndex("mine", await listListings(context,"mine",user)));
-    return render(context, profilePage(user, await accountCounts(db,user.id), destination(url.searchParams.get("next"))));
+    return render(context, profilePage(user, await accountCounts(db,user.id), destination(url.searchParams.get("next")),await linkSource(context,user)));
   }
   if (pathname === "/admin" || pathname === "/admin/") {
     const admin = await currentAdmin(context);
