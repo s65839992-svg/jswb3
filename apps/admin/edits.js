@@ -1,3 +1,4 @@
+import { observedPayment } from "../orders/payment-slots.js";
 import { requireAdmin } from "../worker/auth/admin.js";
 import { clean, emailAddress, json, limit, requireCondition, uid } from "../worker/auth/http.js";
 import { hashPassword, validPassword } from "../worker/auth/crypto.js";
@@ -66,11 +67,11 @@ export async function reprice(context,body) {
       candidate AS (SELECT amount FROM amounts WHERE
         NOT EXISTS(SELECT 1 FROM orders WHERE network=?5 AND token=?6 AND address=?7 AND payable_amount=amount)
         AND NOT EXISTS(SELECT 1 FROM order_price_changes WHERE network=?5 AND token=?6 AND address=?7 AND retired_amount=amount)
-        AND NOT EXISTS(SELECT 1 FROM chain_events e WHERE e.network=?5 AND e.token=?6 AND e.address=?7 AND e.final_micros=amounts.amount)
+        AND NOT EXISTS (${observedPayment("?5","?6","?7","amounts.amount")})
         LIMIT 1)
       SELECT id,price_version+1,?8,unixepoch(),?9,principal,fee,?10,?11,network,token,address,payable_amount,
         CASE WHEN state='pay' THEN (SELECT amount FROM candidate) END
-      FROM repriceable WHERE id=?12 AND price_version=?13 AND state=?14 AND network IS ?5 AND token IS ?6 AND address IS ?7
+      FROM repriceable WHERE id=?12 AND NOT EXISTS(SELECT 1 FROM staging_corrections WHERE order_id=?12) AND price_version=?13 AND state=?14 AND network IS ?5 AND token IS ?6 AND address IS ?7
         AND (state='ready' OR EXISTS(SELECT 1 FROM candidate))
     `).bind(slots,total,seed,step,order.network,order.token,order.address,admin.id,reason,principal,fee,id,version,order.state);
     const [,record]=await db.batch([statement,audit(db,admin,"order.reprice",target)]);

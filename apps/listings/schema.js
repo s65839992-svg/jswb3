@@ -68,7 +68,7 @@ const types = {
   "sell-app": ["platform","regions","category","package","features","tracking","price","days"],
   service: ["platform","mode","regions","custom","tracking","price","days"],
   "sell-account": ["platform","account","price","hours"],
-  "buy-app": ["platform","regions","category","package","features","tracking","min","max","days"],
+  "buy-app": ["platform","regions","category","package","features","tracking","min","max","hours"],
   "buy-account": ["platform","account","registration","min","max","hours"],
 };
 export const isBuyer = kind => kind.startsWith("buy-");

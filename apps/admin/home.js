@@ -9,6 +9,7 @@ export const modules = {
   listings:["listings.manage","发布管理","Listings"],
   orders:["orders.read","交易订单","Orders"],
   disputes:["disputes.manage","退款与仲裁","Disputes"],
+  deposits:["finance.read","异常款处置","Deposit actions"],
   payments:["payments.read","入账记录","Deposits"],
   withdrawals:["finance.read","资金与提现","Withdrawals"],
   words:["settings.manage","敏感词","Restricted words"],
@@ -21,20 +22,37 @@ export const modules = {
 const allowed=(admin,key)=>!key || (modules[key][0]==="owner"?admin.owner:admin.permissions.includes(modules[key][0]));
 const label=key=>words(...modules[key].slice(1));
 
+const permissionNames={
+  "payments.correct":["人工补单","Payment corrections"],"users.security":["账号安全","Account security"],
+  "orders.reprice":["订单改价","Repricing"],"payments.review":["异常复核","Payment exceptions"],
+  "users.write":["编辑和冻结用户","Edit and freeze users"],"withdrawals.review":["审核提现","Review withdrawals"],
+  "withdrawals.manage":["处理出款","Process payouts"],"finance.read":["查看资金","View funds"]
+};
+
+function operatorPanel(admin) {
+  const modulesByPermission=Object.fromEntries(Object.values(modules).map(([key,...names])=>[key,names]));
+  const grants=admin.permissions.map(key=>words(...(permissionNames[key]||modulesByPermission[key]||[key,key])));
+  if(admin.owner) grants.push(words("角色管理","Role management"));
+  if(admin.owner&&admin.permissions.includes("finance.read")) grants.push(words("出款钱包管理及最终复核","Payout wallets and countersigning"));
+  return '<section class="operator-panel"><div><strong>'+escape(admin.username)+'</strong> · '+escape(admin.uid)+
+    ' <span class="operator-role">'+escape(admin.role_name)+'</span></div><details><summary>'+
+    words("当前账号权限","Current permissions")+' ('+grants.length+')</summary><div>'+grants.join(" · ")+'</div></details></section>';
+}
+
 export function workspace(admin,path,page) {
   const links=Object.keys(modules).filter(key=>allowed(admin,key)).map(key=>{
     const href="/admin/"+key;
     return '<a href="'+href+'" '+(path===href?'aria-current="page"':'')+'>'+label(key)+'</a>';
   }).join("");
   return {...page,admin:true,sidebar:'<aside class="rail"><strong><img src="'+logo+'" alt="">JSwb3</strong><small>'+words("管理后台","Administration")+'</small>'+links+'</aside>',
-    toolbar:'<b>JSwb3 · '+words("管理后台","Admin")+'</b>'+escape(admin.username)+" · "+escape(admin.uid)+form("/api/admin/logout",submit("退出后台","Sign out"))};
+    toolbar:'<b>JSwb3 · '+words("管理后台","Admin")+'</b>'+operatorPanel(admin)+form("/api/admin/logout",submit("退出后台","Sign out"))};
 }
 
 export async function dashboard({db,url},admin) {
   const config=await parameters(db);
   const queues=[
     ["disputes","disputes","opened","decision IS NULL","待仲裁","Open disputes","pending"],
-    ["payments","chain_events","block_time","status NOT IN ('credited','pending') AND NOT EXISTS (SELECT 1 FROM payment_reviews r WHERE r.network=chain_events.network AND r.tx=chain_events.tx AND r.event_index=chain_events.event_index)","异常入账","Exceptions",""],
+    ["payments","chain_events","block_time","status NOT IN ('credited','pending') AND NOT EXISTS (SELECT 1 FROM payment_reviews r WHERE r.network=chain_events.network AND r.tx=chain_events.tx AND r.event_index=chain_events.event_index) AND NOT EXISTS(SELECT 1 FROM payout_links l WHERE l.network=chain_events.network AND l.tx=chain_events.tx)","异常入账","Exceptions",""],
     ["withdrawals","withdrawals","created","status NOT IN ('paid','released')","待处理提现","Active withdrawals",""]
   ].filter(([key])=>allowed(admin,key));
   const statements=queues.map(([key,table,time,condition])=>

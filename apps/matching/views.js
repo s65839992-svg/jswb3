@@ -38,6 +38,7 @@ function matchCard(item, user, detail=false) {
   else if (item.paid_at) state = ["待交付","Awaiting delivery"];
   else if (item.expired_at) state = ["报价已超时", "Quote expired"];
   else if (item.cancelled_at) state = ["已取消", "Cancelled"];
+  else if (item.manual_receipt) state=["等待人工补单，请勿重复支付","Manual correction pending. Do not pay again."];
   else if (item.order_state==="pending") state=["待链上确认，请勿重复支付","Confirming, do not pay again"];
   else if (item.deadline && item.deadline<=Date.now()/1000) state=["付款已到期，等待核对","Payment window ended, checking"];
   else if (item.order_state==="ready") state=["等待买家选择网络","Awaiting network selection"];
@@ -46,6 +47,7 @@ function matchCard(item, user, detail=false) {
   else if (demand && item.quote_revision) state = ["等待商家确认", "Awaiting seller confirmation"];
   else if (demand) state = ["等待买家报价", "Awaiting buyer quote"];
 
+  const quote=item.quote_cents==null ? item.quote_usdt : item.quote_cents/100;
   const controls = item.order_id ? [orderLink(item.order_id)] : [];
   const id = hidden("id", item.id);
   if (!item.order_id && active && buyer && (!demand || item.confirmed_at) && !item.payment_evidence_at && !item.paid_at) {
@@ -54,7 +56,7 @@ function matchCard(item, user, detail=false) {
   if (active && demand && !item.confirmed_at) {
     if (ownsListing) {
       controls.push(form("/api/matches/quote", id +
-        input("price", ["协商价（整数 USDT）", "Agreed price (whole USDT)"], "number", { value: item.quote_usdt }) +
+        `<label>${words("协商价（USDT，最多两位小数）","Agreed price (USDT, up to two decimals)")}<input name="price" type="number" required min="0.01" max="999999999.99" step="0.01" value="${escape(quote??"")}"></label>` +
         (item.quote_revision ? submit("修改报价","Update quote") : submit("提交报价", "Submit quote"))));
     } else if (item.quote_revision) {
       controls.push(form("/api/matches/confirm", id + hidden("revision", item.quote_revision) +
@@ -77,7 +79,7 @@ function matchCard(item, user, detail=false) {
     <p>${words("对方邮箱", "Other party's email")} · ${escape(item.contact_email || "—")}</p>
     ${item.contact ? "<p>" + words("对方联系方式", "Other party's contact") + " · " + (item.contact_channel ? escape(item.contact_channel) + " · " : "") + escape(item.contact) + "</p>" : ""}
     </div>
-    ${item.quote_usdt ? "<p>" + words("协商价", "Agreed price") + " · " + item.quote_usdt + " USDT · V" + item.quote_revision + "</p>" : ""}
+    ${quote ? "<p>" + words("协商价", "Agreed price") + " · " + quote + " USDT · V" + item.quote_revision + "</p>" : ""}
     ${deadline}${controls.join("")}</article>`;
 }
 

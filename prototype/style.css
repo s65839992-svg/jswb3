@@ -141,3 +141,8 @@ body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){
  background-repeat:no-repeat;background-position:right 14px center
 }
 @media(forced-colors:active){body select:not([multiple]):not([size]),body select[size="1"]:not([multiple]){appearance:auto;background-image:none;padding-inline:14px}}
+.adminbar{flex-wrap:wrap}
+.operator-demo{min-width:0;max-width:100%;flex:1 1 240px;overflow-wrap:anywhere;color:#143e30}
+.operator-demo>span{background:#d9f1e6;border-radius:8px;padding:3px 8px;font-weight:700}
+.operator-demo summary{cursor:pointer;font-size:14px;margin-top:5px}
+.operator-caution{padding:14px;background:#fff5da;color:#713709;border-left:4px solid #ae6108}

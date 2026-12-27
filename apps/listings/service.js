@@ -26,7 +26,7 @@ function validateDetails(kind, body) {
       details[key] = value;
     } else {
       const amount = amountFields.has(key);
-      const integer = !amount || kind === "sell-app" || kind === "buy-app";
+      const integer = !amount || ["sell-app","buy-app","buy-account"].includes(kind);
       const format = integer ? /^[1-9][0-9]{0,8}$/ : /^(0|[1-9][0-9]{0,8})(\.[0-9]{1,2})?$/;
       requireCondition(typeof value === "string" && format.test(value) && Number(value) > 0, 400, "listing_number");
       details[key] = value;
@@ -50,7 +50,7 @@ export async function createListing(context, body) {
   const { kind, channel, submission } = body;
   requireCondition(validEnum(kinds, kind) && validEnum(choices(kind, "channel"), channel) &&
     typeof submission === "string" && /^[a-zA-Z0-9_-]{22}$/.test(submission), 400, "listing_invalid");
-  const title = clean(body.title, 120);
+  const title = clean(body.title, 80);
   const contact = clean(body.contact, 200);
   requireCondition(title && contact, 400, "listing_invalid");
   const data=validateDetails(kind, body);

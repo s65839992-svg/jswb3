@@ -42,7 +42,7 @@ function publishField(kind, name) {
   const options = choices(kind, name);
   if (multiples.has(name)) return checkboxGroup(name, labels[name], options);
   if (options) return select(name, labels[name], options, name === "warranty" ? "no" : "");
-  const decimal = ["price","min","max"].includes(name) && !["sell-app","buy-app"].includes(kind);
+  const decimal = ["price","min","max"].includes(name) && !["sell-app","buy-app","buy-account"].includes(kind);
   const pattern = decimal ? "(?:[1-9][0-9]{0,8}(?:[.][0-9]{1,2})?|0[.](?:[1-9][0-9]?|0[1-9]))" : "[1-9][0-9]{0,8}";
   const hint = decimal ? words("正数，最多两位小数","Positive, up to two decimals") : words("正整数","Positive integer");
   const warranty = name === "warrantyDays";
@@ -70,7 +70,7 @@ export function publishPage(kind,config) {
     <div class="notice">${role} <a href="/publish?kind=${target}">${words(...kinds[target])} →</a></div>
     <p>${words("挂单交易发布最低金额","Minimum listing price or budget")} · ${config.market_min/1000000} USDT</p>
     ${config.market_discount?words("商家结算时扣除平台优惠，最低结算为零。","Discount deducted from merchant proceeds, down to zero."):""}
-    <div class="pairs"><label>${words(...title)}<input name="title" maxlength="120" required pattern=".*\\S.*"></label>${group(false)}</div>
+    <div class="pairs"><label>${words(...title)}<input name="title" maxlength="80" required pattern=".*\\S.*"></label>${group(false)}</div>
     <h2 class="rule-title">${words("交付与担保","Delivery and escrow")} <button type="button" class="rule-toggle" aria-expanded="false" aria-controls="trade-rules" aria-label="担保交易说明 / Escrow rules">!</button></h2>
     <section id="trade-rules" hidden>
       <h3>${words("挂单交易与独立担保","Marketplace and standalone escrow")}</h3>
@@ -188,6 +188,7 @@ function supportRows(value) {
 }
 
 export function listingFields(kind,details,names=fields(kind),limit=Infinity) {
+  if(kind==="buy-app" && details.days && !details.hours) names=names.map(key=>key==="hours"?"days":key);
   return names.filter(name => Object.hasOwn(details,name)).map(name => {
     const value = details[name];
     const options = choices(kind,name);

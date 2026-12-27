@@ -1,8 +1,12 @@
+import { recover } from "../finance/recovery.js";
+import { manageWallet, reviewSender } from "../finance/wallets.js";
 import { socialLogin, socialOptions } from "./auth/social.js";
 import { security, reprice } from "../admin/edits.js";
 import { parameters, parameterPage, saveParameters } from "../admin/parameters.js";
-import { correct, settings, save, review, configured } from "../admin/operations.js";
+import { armCorrection, correct, settings, save, review, configured } from "../admin/operations.js";
 import { homePage } from "../web/home.js";
+import { depositAction,reconcileRefunds } from "../finance/deposits.js";
+import { depositPage } from "../finance/deposit-page.js";
 import {apply,handle,reconcile} from "../finance/service.js";
 import {financePage} from "../finance/views.js";
 import {deliver,confirmDelivery,dispute,decide,settleDue,upload,picture} from "../orders/fulfillment.js";
@@ -27,7 +31,7 @@ import {
 } from "./auth/admin.js";
 import { HttpError, clearSession, cookie, cookieValue, destination, json, now, readBody, redirect } from "./auth/http.js";
 import {
-  beginGoogle, bindEmail, currentUser, finishGoogle, requirePublisher, saveProfile, sendCode, setPassword, userLogin,
+  beginGoogle, linkSource, linkExisting, bindEmail, currentUser, finishGoogle, requirePublisher, saveProfile, sendCode, setPassword, userLogin,
 } from "./auth/users.js";
 
 import { adminListings, cancelListing, createListing, listListings, listingDetail, listingId, moderateListing } from "../listings/service.js";
@@ -53,8 +57,13 @@ const post = {
   "/api/admin/parameters":saveParameters,
   "/api/admin/settings":save,
   "/api/admin/review":review,
+  "/api/admin/staging-correction":armCorrection,
   "/api/admin/correction":correct,
   "/api/admin/withdrawal":handle,
+  "/api/admin/payout-wallet":manageWallet,
+  "/api/admin/deposit":depositAction,
+  "/api/admin/payout-case":recover,
+  "/api/admin/payout-review":reviewSender,
   "/api/orders/deliver":deliver,
   "/api/orders/confirm":confirmDelivery,
   "/api/orders/dispute":dispute,
@@ -82,6 +91,7 @@ const post = {
   "/api/admin/reprice": reprice,
   "/api/email/code": sendCode,
   "/api/user/bind": bindEmail,
+  "/api/user/link-existing": linkExisting,
   "/api/user/login": userLogin,
   "/api/user/logout": async context => json({ ok: true, destination: "/" }, 200,
     { "Set-Cookie": await clearSession(context, "user") }),
@@ -90,12 +100,12 @@ const post = {
 };
 
 async function health(db) {
-  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version','parameters_version')").all();
+  const { results } = await db.prepare("SELECT key, value FROM app_metadata WHERE key IN ('schema_version', 'accounts_schema_version', 'listings_schema_version', 'matching_schema_version','orders_schema_version','fulfillment_schema_version','withdrawals_schema_version','window_schema_version','admin_schema_version','edits_schema_version','owner_permissions_version','delivery_cycles_version','parameters_version','quote_version','payout_version','recovery_version','payment_lookup_version','deposit_version')").all();
   const versions = Object.fromEntries(results.map(row => [row.key, row.value]));
   if (versions.schema_version === "1" && versions.accounts_schema_version === "2") {
     return json({ status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2",
       ...(versions.listings_schema_version === "3" ? { listingsSchemaVersion: "3" } : {}),
-      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,parametersVersion:versions.parameters_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
+      withdrawalsSchemaVersion:versions.withdrawals_schema_version, windowSchemaVersion:versions.window_schema_version,adminSchemaVersion:versions.admin_schema_version,editsSchemaVersion:versions.edits_schema_version,depositVersion:versions.deposit_version,paymentLookupVersion:versions.payment_lookup_version,recoveryVersion:versions.recovery_version,payoutVersion:versions.payout_version,quoteVersion:versions.quote_version,parametersVersion:versions.parameters_version,deliveryCyclesVersion:versions.delivery_cycles_version,ownerPermissionsVersion:versions.owner_permissions_version,
       fulfillmentSchemaVersion:versions.fulfillment_schema_version,
       ...(versions.orders_schema_version === "5" ? { ordersSchemaVersion: "5" } : {}),
       ...(versions.matching_schema_version === "4" ? { matchingSchemaVersion: "4" } : {}) });
@@ -152,6 +162,7 @@ async function page(context, pathname) {
     if(key==="listings") return render(context,listingIndex("admin",await listListings(context,"admin")));
     if(key==="disputes") return render(context,await casesPage(context));
     if(key==="withdrawals") return render(context,await financePage(context,null,manager));
+    if(key==="deposits") return render(context,await depositPage(context));
     if(key==="payments") return render(context,await ledger(context));
     if(key==="parameters") return render(context,await parameterPage(context));
     if(key==="settings"||key==="words") return render(context,await settings(context));
@@ -221,7 +232,7 @@ async function page(context, pathname) {
       return user.email ? render(context, publishPage(kind,await parameters(db))) : redirect("/my?next=" + encodeURIComponent(requestedPage));
     }
     if (pathname === "/my/listings") return render(context, listingIndex("mine", await listListings(context,"mine",user)));
-    return render(context, profilePage(user, await accountCounts(db,user.id), destination(url.searchParams.get("next"))));
+    return render(context, profilePage(user, await accountCounts(db,user.id), destination(url.searchParams.get("next")),await linkSource(context,user)));
   }
   if (pathname === "/admin" || pathname === "/admin/") {
     const admin = await currentAdmin(context);
@@ -240,6 +251,7 @@ export default {
     await expireUnreserved(env.DB);
     await scanAll(env);
     await reconcile(env);
+    await reconcileRefunds(env);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));
   },
 
@@ -248,6 +260,7 @@ export default {
     const pathname = url.pathname;
     const context = { request, url, env, db: env.DB };
     try {
+      if (pathname==="/auth/apple/callback" && request.method==="POST") return await socialLogin(context,"apple","callback");
       if (pathname==="/api/orders/evidence" && request.method==="POST") return await upload(context);
       const file=/^\/admin\/evidence\/(\d+)\/(\d)$/.exec(pathname);
       if (file && request.method==="GET") return await picture(context,listingId(file[1]),Number(file[2]));

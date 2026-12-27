@@ -10,12 +10,22 @@ export async function sendMatchNotifications({ db, env }) {
 
 async function sendBatch(db,env,table) {
   const time = now();
+  // Protect two retry slots under sustained new traffic. Unused slots spill
+  // to either group. Keep claiming and the cooldown in one atomic statement.
   const { results } = await db.prepare(`
     UPDATE ${table} SET attempted_at = ?1
     WHERE id IN (
-      SELECT id FROM ${table} WHERE sent_at IS NULL
-        AND (attempted_at IS NULL OR attempted_at <= ?1 - 60)
-      ORDER BY id LIMIT 10
+      WITH fresh AS (
+        SELECT id FROM ${table} WHERE sent_at IS NULL AND attempted_at IS NULL ORDER BY id LIMIT 10
+      ), retries AS (
+        SELECT id,attempted_at FROM ${table} WHERE sent_at IS NULL AND attempted_at <= ?1 - 60
+        ORDER BY attempted_at,id LIMIT 10
+      ), queue AS (
+        SELECT id,1 AS priority,0 AS last_try FROM fresh
+        UNION ALL
+        SELECT id,CASE WHEN row_number() OVER (ORDER BY attempted_at,id)<=2 THEN 0 ELSE 2 END,attempted_at FROM retries
+      )
+      SELECT id FROM queue ORDER BY priority,last_try,id LIMIT 10
     )
     RETURNING id, recipient_id, event, ${table==="order_mail" ? "source_id" : "match_id"} AS source
   `).bind(time).all();

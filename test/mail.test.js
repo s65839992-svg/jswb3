@@ -26,8 +26,8 @@ test("All transaction templates carry one branded link and a plain-text alternat
   assert.doesNotMatch(noticeMail(sender,"review",null).html,/null|#-/);
 });
 test("Sign-in and binding codes stay out of subjects, previews and links",()=>{
-  for (const language of [true,false]) for(const purpose of ["login","bind"]) {
-    const mail=codeMail(sender,"012345",purpose,language);
+  for (const language of [true,false]) for(const purpose of ["login","bind","link"]) {
+    const mail=codeMail(sender,"012345",purpose,language,"Apple ID");
     verify(mail);
     assert.doesNotMatch(mail.subject+mail.html.split("</div>")[0],/012345/);
     assert.doesNotMatch(mail.html,/href=/);

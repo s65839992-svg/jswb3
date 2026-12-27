@@ -1,23 +1,24 @@
+import { appleSettings, appleSecret, appleMailbox, appleLinks } from "./apple.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { digest, randomToken } from "./crypto.js";
 import { cookie, cookieValue, destination, limit, now, redirect, requireCondition, sessionCookie } from "./http.js";
 
 const providers = {
-  apple: { name: "Apple ID", authorize: "https://appleid.apple.com/auth/authorize",
+  apple: { name: "Apple ID", scope: "email", authorize: "https://appleid.apple.com/auth/authorize",
     token: "https://appleid.apple.com/auth/token", issuer: "https://appleid.apple.com",
     keys: createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys")) },
-  github: { name: "GitHub", authorize: "https://github.com/login/oauth/authorize",
-    token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user", pkce: true },
   telegram: { name: "Telegram", authorize: "https://oauth.telegram.org/auth",
     token: "https://oauth.telegram.org/token", scope: "openid", pkce: true, basic: true,
     issuer: "https://oauth.telegram.org", keys: createRemoteJWKSet(new URL("https://oauth.telegram.org/.well-known/jwks.json")) },
+  github: { name: "GitHub", authorize: "https://github.com/login/oauth/authorize",
+    token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user", pkce: true },
   x: { name: "X", authorize: "https://x.com/i/oauth2/authorize", token: "https://api.x.com/2/oauth2/token",
     profile: "https://api.x.com/2/users/me", scope: "tweet.read users.read", pkce: true, basic: true },
 };
 
 function config({ env, url }, provider) {
   const prefix = provider.toUpperCase();
-  const id = env[prefix + "_CLIENT_ID"], secret = env[prefix + "_CLIENT_SECRET"];
+  const id = env[prefix + "_CLIENT_ID"], secret = provider==="apple" ? appleSettings(env) : env[prefix + "_CLIENT_SECRET"];
   const callback = "/auth/" + provider + "/callback";
   const uri = url.origin + callback;
   if (id && secret && url.protocol === "https:" && env[prefix + "_REDIRECT_URI"] === uri)
@@ -41,7 +42,7 @@ async function subjectFor(provider, cfg, code, verifier) {
   const body = new URLSearchParams({ client_id: id, redirect_uri: uri, grant_type: "authorization_code", code });
   const headers = { Accept: "application/json", "User-Agent": "JSwb3" };
   if (cfg.basic) headers.Authorization = "Basic " + btoa(id + ":" + secret);
-  else body.set("client_secret", secret);
+  else body.set("client_secret", provider==="apple" ? await appleSecret(secret,id) : secret);
   if (cfg.pkce) body.set("code_verifier", verifier);
   const data = await readJSON(token, { headers, method: "POST", body });
   if (cfg.issuer) {
@@ -50,7 +51,7 @@ async function subjectFor(provider, cfg, code, verifier) {
       algorithms: provider === "apple" ? ["RS256"] : ["RS256", "ES256", "EdDSA"],
     });
     if (provider === "apple" && payload.nonce !== await digest(verifier)) return null;
-    return payload.sub;
+    return provider==="apple" ? {subject:payload.sub,...appleMailbox(payload)} : payload.sub;
   }
   if (!data.access_token) return null;
   headers.Authorization = "Bearer " + data.access_token;
@@ -65,6 +66,11 @@ export async function socialLogin(context, provider, action) {
   requireCondition(cfg, 503, "social_unavailable");
   const { id, uri, callback } = cfg;
   const key = "jswb3_" + provider;
+  // Apple sends a cross-site POST. Only this short-lived callback cookie is cross-site.
+  const flowCookie=(value,seconds)=>{
+    const raw=cookie(url,key,value,seconds,callback);
+    return provider==="apple"?raw.replace("SameSite=Lax","SameSite=None"):raw;
+  };
   // Bind each one-use state to the browser, app and callback, even for non-PKCE providers.
   const stateKey = (state, browser) => digest(JSON.stringify([uri, id, state, browser]));
   if (action === "start") {
@@ -74,7 +80,11 @@ export async function socialLogin(context, provider, action) {
     params.set("client_id", id);
     if (cfg.scope) params.set("scope", cfg.scope);
     if (provider === "apple") {
-      params.set("response_mode", "query");
+      // Fail before sending the user away if the deployed signing key cannot sign.
+      // Never expose or persist the probe. The exchange signs a fresh client secret.
+      try { await appleSecret(cfg.secret,id); }
+      catch { requireCondition(false,503,"social_unavailable"); }
+      params.set("response_mode", "form_post");
       params.set("nonce", await digest(verifier));
     }
     if (cfg.pkce) {
@@ -87,34 +97,62 @@ export async function socialLogin(context, provider, action) {
         verifier, destination(url.searchParams.get("next")), now() + 600),
     ]);
     return redirect(cfg.authorize + "?" + params,
-      { "Set-Cookie": cookie(url, key, browser, 600, callback) });
+      { "Set-Cookie": flowCookie(browser,600) });
   }
-  const state = url.searchParams.get("state"), browser = cookieValue(request, key);
+  let params=url.searchParams;
+  if(provider==="apple"){
+    requireCondition(request.method==="POST" && /^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get("Content-Type")||""),400,"oauth_state");
+    requireCondition(Number(request.headers.get("Content-Length")||0)<=16384,400,"oauth_state");
+    const text=await request.text();
+    requireCondition(text.length<=16384,400,"oauth_state");
+    params=new URLSearchParams(text);
+    requireCondition(params.getAll("state").length===1 && params.getAll("code").length===1,400,"oauth_state");
+  }
+  const state = params.get("state"), browser = cookieValue(request, key);
   requireCondition(state && browser, 400, "oauth_state");
   const flow = await db.prepare("DELETE FROM oauth_states WHERE state = ? AND expires_at > ? RETURNING verifier, destination")
     .bind(await stateKey(state, browser), now()).first();
-  const code = url.searchParams.get("code");
-  requireCondition(flow && code && !url.searchParams.has("error"), 400, "oauth_state");
-  let subject;
+  const code = params.get("code");
+  requireCondition(flow && code && !params.has("error"), 400, "oauth_state");
+  let subject,verified=null,reason;
   try {
-    subject = await subjectFor(provider, cfg, code, flow.verifier);
+    const result=await subjectFor(provider,cfg,code,flow.verifier);
+    if(provider==="apple" && result) ({subject,email:verified,reason}=result);
+    else subject=result;
   } catch {
     requireCondition(false, 502, "oauth_failed");
   }
   requireCondition(typeof subject === "string" && subject.trim() && subject.length <= 255, 502, "oauth_failed");
 
-  // Never infer account ownership from a provider email or display name.
-  await db.batch([
+  // Only verified Apple claims can link a mailbox in this flow.
+  const writes=await db.batch([
+    ...appleLinks(db,subject,verified),
     db.prepare(`INSERT INTO users(registration_method, created_at)
-      SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM oauth_identities WHERE provider = ? AND subject = ?)`)
-      .bind(provider, now(), provider, subject),
+      SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM oauth_identities WHERE provider = ? AND subject = ?)
+        AND NOT EXISTS (SELECT 1 FROM users WHERE email=?)`)
+      .bind(provider, now(), provider, subject,verified),
     db.prepare("INSERT INTO oauth_identities SELECT ?, ?, last_insert_rowid() WHERE changes() = 1").bind(provider, subject),
   ]);
   const user = await db.prepare(`SELECT users.id, users.frozen FROM oauth_identities
     JOIN users ON users.id = oauth_identities.user_id WHERE provider = ? AND subject = ?`).bind(provider, subject).first();
+  if(provider==="apple" && url.origin==="https://jswb3-staging.bitmorgan.workers.dev") {
+    // Fixed categories only. Never log claims, identifiers, request URLs or payloads.
+    let outcome=reason;
+    if(verified){
+      if(writes[0].meta.changes) outcome="moved";
+      else if(writes[1].meta.changes) outcome="linked";
+      else if(!user || user.frozen) outcome="blocked";
+      else {
+        const match=await db.prepare("SELECT id=?1 AS same FROM users WHERE email=?2")
+          .bind(user.id,verified).first();
+        outcome=!match?"no_match":match.same?"same":"protected";
+      }
+    }
+    console.info("apple-link-status "+outcome);
+  }
   requireCondition(user && !user.frozen, 403, "credentials");
   const headers = new Headers({ Location: destination(flow.destination), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   headers.append("Set-Cookie", await sessionCookie(context, "user", user.id));
-  headers.append("Set-Cookie", cookie(url, key, "", 0, callback));
+  headers.append("Set-Cookie", flowCookie("",0));
   return new Response(null, { status: 303, headers });
 }
