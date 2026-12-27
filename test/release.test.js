@@ -29,7 +29,7 @@ function stats(name,times){
   console.log(name,times.length,"p95 ms",times[Math.ceil(times.length*.95)-1].toFixed(2));
 }
 
-test("0024 reservation contention, stale cursor, restore and ledger alarms",async t=>{
+test("0026 reservation contention, stale cursor, restore and ledger alarms",async t=>{
   const {sql,db,env}=database(t);
   const token="a".repeat(43);
   const context={db,env,request:new Request("https://fixture.example",{headers:{Cookie:"jswb3_user="+token}})};
@@ -114,7 +114,7 @@ test("0024 reservation contention, stale cursor, restore and ledger alarms",asyn
     CREATE TEMP TABLE withdrawal_events(withdrawal,status,tx);
     INSERT INTO withdrawal_events VALUES(1,'paid','sample'),(1,'paid','sample')`);
   await check();
-  assert.deepEqual(alerts,["settlement_mismatch","duplicate_payout"]);
+  assert.deepEqual(alerts,["settlement_mismatch","payout_audit_orphan","duplicate_payout"]);
   alerts.length=0;
   sql.exec(`CREATE TEMP TABLE withdrawals(id,status,tx);
     INSERT INTO withdrawals VALUES(2,'paid','other')`);
@@ -160,7 +160,7 @@ test("monitor isolates unavailable checks and redacts storage errors",async t=>{
     INSERT INTO withdrawal_events VALUES(1,'paid','sample'),(1,'paid','sample')`);
   await monitor(env,0,report);
   assert.deepEqual(alerts,["monitor_unavailable BEP20","scan_unconfigured TRC20",
-    "monitor_unavailable negative_balance","duplicate_payout"]);
+    "monitor_unavailable negative_balance","payout_audit_orphan","duplicate_payout"]);
 });
 
 test("dense BSC page resumes after mid-page failure without duplicating transfers",async t=>{
@@ -196,4 +196,53 @@ test("dense BSC page resumes after mid-page failure without duplicating transfer
   }
   assert.equal(sql.prepare("SELECT height FROM scan_progress").get().height,100);
   stats("dense scan",times);
+});
+
+test("monitor retains incidents across failed probes, replay and recovery",async t=>{
+  const {env,sql}=database(t);
+  const check=sql.prepare(readFileSync("scripts/staging-monitor.sql","utf8"));
+  assert.equal(check.all().filter(r=>r.health==="unobserved").length,9);
+  const tick=ms=>monitor(env,ms,()=>{});
+  const history=()=>sql.prepare("SELECT incident,unavailable FROM monitor_transitions WHERE name='BEP20' ORDER BY id").all().map(Object.values);
+  await tick(0);
+  await tick(300000);
+  assert.deepEqual(history(),[["scan_stale",0]]);
+  sql.exec("ALTER TABLE scan_progress RENAME TO paused");
+  await tick(600000);
+  assert.deepEqual(history().at(-1),["scan_stale",1]);
+  sql.exec("ALTER TABLE paused RENAME TO scan_progress");
+  sql.prepare("INSERT INTO scan_progress VALUES ('BEP20',?,?,1,unixepoch())").run(env.BEP20_TOKEN,env.BEP20_ADDRESS);
+  await tick(300000);
+  assert.equal(history().length,2);
+  await tick(900000);
+  assert.deepEqual(history().at(-1),[null,0]);
+  assert.equal(check.all().find(r=>r.name==="BEP20").health,"heartbeat_stale");
+  assert.equal(check.all().find(r=>r.name==="negative_balance").scheduled,0);
+  await tick(Date.now());
+  assert.equal(check.all().find(r=>r.name==="BEP20").health,"ok");
+  assert.equal(history().length,3);
+  sql.exec("DROP TABLE monitor_state");
+  const messages=[];
+  await monitor(env,1200000,code=>messages.push(code));
+  assert.ok(messages.includes("monitor_storage_unavailable"));
+});
+
+test("offline verification rejects damaged or inconsistent backups without editing them",async t=>{
+  const {verifySnapshot}=await import("../scripts/verify-snapshot.mjs");
+  const {writeFileSync}=await import("node:fs");
+  const {sql}=database(t);
+  const dir=mkdtempSync(tmpdir()+"/snapshot-");
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=dir+"/snapshot.sqlite";
+  sql.prepare("VACUUM INTO ?").run(file);
+  const bytes=readFileSync(file);
+  assert.deepEqual(verifySnapshot(file).failures,[]);
+  assert.deepEqual(readFileSync(file),bytes);
+  writeFileSync(file,bytes.subarray(0,128));
+  assert.throws(()=>verifySnapshot(file));
+  writeFileSync(file,bytes);
+  const broken=new DatabaseSync(file);
+  broken.exec("PRAGMA foreign_keys=OFF; INSERT INTO settlements VALUES(999,'refund',1,888,1,0)");
+  broken.close();
+  assert.throws(()=>verifySnapshot(file),/foreign_keys/);
 });
