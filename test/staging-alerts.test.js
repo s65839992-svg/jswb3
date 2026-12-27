@@ -1,0 +1,63 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync,readFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {DatabaseSync} from "node:sqlite";
+import {alertQueue} from "../scripts/staging-alerts.mjs";
+
+test("external monitor queues transitions across restarts and requires exact receipts",async t=>{
+  const dir=mkdtempSync(tmpdir()+"/jswb3-alert-");
+  const db=new DatabaseSync(":memory:");
+  const open=()=>alertQueue(dir+"/consumer.db");
+  let queue=open();
+  t.after(()=>{queue.close();db.close();rmSync(dir,{recursive:true,force:true});});
+  db.exec(readFileSync("migrations/0026_monitor_state.sql","utf8"));
+  const read=()=>db.prepare(readFileSync("scripts/staging-monitor.sql","utf8")).all();
+  const healthy=read().map(row=>({...row,health:"ok"}));
+  const fault=healthy.map(row=>row.name==="BEP20"?{...row,health:"open",incident:"do not transmit"}:row);
+  queue.observe(healthy,1);
+  queue.observe(fault,2);
+  queue.observe(fault,3);
+  queue.observe(healthy,2);
+  const url="https://fixture.invalid/";
+  const delivered=new Map();
+  const send=async(_,options)=>{
+    const event=JSON.parse(options.body);
+    assert.equal(event.key,options.headers["Idempotency-Key"]);
+    assert.equal(options.redirect,"error");
+    assert.ok(!options.body.includes("do not transmit"));
+    delivered.set(event.key,event.health);
+    return Response.json({ack:event.key});
+  };
+  await assert.rejects(queue.flush(url,async(...args)=>{await send(...args);throw Error("lost response");}));
+  queue.close();
+  queue=open();
+  queue.observe(healthy,4);
+  for(const status of [202,429,503,200]){
+    await assert.rejects(queue.flush(url,async()=>Response.json({ack:"wrong"},{status})));
+  }
+  assert.equal(await queue.flush(url,send),0);
+  assert.deepEqual([...delivered.values()],["open","ok"]);
+  assert.equal(queue.observe([],5),false);
+  assert.equal(queue.observe(healthy,6),true);
+  assert.equal(await queue.flush(url,send),0);
+  assert.deepEqual([...delivered.values()],["open","ok","unavailable","ok"]);
+});
+
+test("HTTPS receiver acknowledges a retry after the consumer restarts",async t=>{
+  const {execFileSync}=await import("node:child_process");
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  db.exec(readFileSync("migrations/0026_monitor_state.sql","utf8"));
+  const read=db.prepare(readFileSync("scripts/staging-monitor.sql","utf8"));
+  const seed=db.prepare("INSERT INTO monitor_state VALUES(?,unixepoch(),unixepoch(),NULL,0)");
+  for(const {name} of read.all())seed.run(name);
+  const samples=[read.all()];
+  for(const change of ["incident='scan_stale'","unavailable=1","unavailable=0,incident=NULL"]){
+    db.exec("UPDATE monitor_state SET "+change+" WHERE name='BEP20'");
+    samples.push(read.all());
+  }
+  const output=execFileSync(process.execPath,["scripts/staging-receiver-drill.mjs"],{
+    input:JSON.stringify(samples),encoding:"utf8",timeout:30000});
+  assert.match(output,/acknowledged: 3/);
+});
