@@ -6,7 +6,7 @@ import { exportPKCS8, jwtVerify, exportJWK, generateKeyPair, SignJWT } from "jos
 import { digest, randomToken } from "../apps/worker/auth/crypto.js";
 
 test("Four social providers use separate identities and one-use browser-bound callbacks", async t => {
-  const origin = "https://staging.example", bindings = {};
+  const origin = "https://jswb3-staging.bitmorgan.workers.dev", bindings = {};
   const names = ["apple", "telegram", "github", "x"];
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const keys = [{ ...await exportJWK(publicKey), kid: "test" }];
@@ -164,4 +164,14 @@ test("Apple signing accepts equivalent PKCS8 encodings and rejects malformed key
   }
   assert.equal(settings("not a signing key"),null);
   await assert.rejects(appleSecret(settings("-----BEGIN PRIVATE KEY-----AAAA-----END PRIVATE KEY-----"),"test.service"));
+});
+
+test("Apple diagnostic categories distinguish missing, unverified and private addresses",async()=>{
+  const {appleMailbox}=await import("../apps/worker/auth/apple.js");
+  for (const [claims,reason] of [
+    [{},"missing"],[{email:"untrusted@example.test"},"unverified"],
+    [{email:"invalid",email_verified:true},"invalid"],
+    [{email:"masked@privaterelay.appleid.com",email_verified:"true"},"relay"],
+    [{email:"hidden@example.test",is_private_email:true,email_verified:true},"relay"]
+  ]) assert.deepEqual(appleMailbox(claims),{email:null,reason});
 });

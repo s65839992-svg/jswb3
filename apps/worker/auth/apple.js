@@ -39,13 +39,14 @@ export async function appleSecret({team,kid,pem},id) {
 }
 
 // Only claims returned by jwtVerify are passed here. Never trust the HTML form's user field.
-export function appleEmail(payload) {
-  if (![true,"true"].includes(payload.email_verified) || typeof payload.email!=="string") return null;
+export function appleMailbox(payload) {
+  if (typeof payload.email!=="string" || !payload.email.trim()) return {email:null,reason:"missing"};
+  if (![true,"true"].includes(payload.email_verified)) return {email:null,reason:"unverified"};
   const address=payload.email.trim().toLowerCase();
-  if(address.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return null;
+  if(address.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return {email:null,reason:"invalid"};
   // A relay alias cannot establish ownership of the mailbox behind it.
-  if([true,"true"].includes(payload.is_private_email) || address.endsWith("@privaterelay.appleid.com")) return null;
-  return address;
+  if([true,"true"].includes(payload.is_private_email) || address.endsWith("@privaterelay.appleid.com")) return {email:null,reason:"relay"};
+  return {email:address,reason:"verified"};
 }
 
 export function appleLinks(db,subject,email){

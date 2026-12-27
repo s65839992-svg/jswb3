@@ -1,4 +1,4 @@
-import { appleSettings, appleSecret, appleEmail, appleLinks } from "./apple.js";
+import { appleSettings, appleSecret, appleMailbox, appleLinks } from "./apple.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { digest, randomToken } from "./crypto.js";
 import { cookie, cookieValue, destination, limit, now, redirect, requireCondition, sessionCookie } from "./http.js";
@@ -51,7 +51,7 @@ async function subjectFor(provider, cfg, code, verifier) {
       algorithms: provider === "apple" ? ["RS256"] : ["RS256", "ES256", "EdDSA"],
     });
     if (provider === "apple" && payload.nonce !== await digest(verifier)) return null;
-    return provider==="apple" ? {subject:payload.sub,email:appleEmail(payload)} : payload.sub;
+    return provider==="apple" ? {subject:payload.sub,...appleMailbox(payload)} : payload.sub;
   }
   if (!data.access_token) return null;
   headers.Authorization = "Bearer " + data.access_token;
@@ -114,10 +114,10 @@ export async function socialLogin(context, provider, action) {
     .bind(await stateKey(state, browser), now()).first();
   const code = params.get("code");
   requireCondition(flow && code && !params.has("error"), 400, "oauth_state");
-  let subject,verified=null;
+  let subject,verified=null,reason;
   try {
     const result=await subjectFor(provider,cfg,code,flow.verifier);
-    if(provider==="apple" && result) ({subject,email:verified}=result);
+    if(provider==="apple" && result) ({subject,email:verified,reason}=result);
     else subject=result;
   } catch {
     requireCondition(false, 502, "oauth_failed");
@@ -125,7 +125,7 @@ export async function socialLogin(context, provider, action) {
   requireCondition(typeof subject === "string" && subject.trim() && subject.length <= 255, 502, "oauth_failed");
 
   // Only verified Apple claims can link a mailbox in this flow.
-  await db.batch([
+  const writes=await db.batch([
     ...appleLinks(db,subject,verified),
     db.prepare(`INSERT INTO users(registration_method, created_at)
       SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM oauth_identities WHERE provider = ? AND subject = ?)
@@ -135,6 +135,21 @@ export async function socialLogin(context, provider, action) {
   ]);
   const user = await db.prepare(`SELECT users.id, users.frozen FROM oauth_identities
     JOIN users ON users.id = oauth_identities.user_id WHERE provider = ? AND subject = ?`).bind(provider, subject).first();
+  if(provider==="apple" && url.origin==="https://jswb3-staging.bitmorgan.workers.dev") {
+    // Fixed categories only. Never log claims, identifiers, request URLs or payloads.
+    let outcome=reason;
+    if(verified){
+      if(writes[0].meta.changes) outcome="moved";
+      else if(writes[1].meta.changes) outcome="linked";
+      else if(!user || user.frozen) outcome="blocked";
+      else {
+        const match=await db.prepare("SELECT id=?1 AS same FROM users WHERE email=?2")
+          .bind(user.id,verified).first();
+        outcome=!match?"no_match":match.same?"same":"protected";
+      }
+    }
+    console.info("apple-link-status "+outcome);
+  }
   requireCondition(user && !user.frozen, 403, "credentials");
   const headers = new Headers({ Location: destination(flow.destination), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   headers.append("Set-Cookie", await sessionCookie(context, "user", user.id));
