@@ -1,3 +1,4 @@
+import { checkedBindings } from "./staging-bindings.mjs";
 import { readFile } from "node:fs/promises";
 
 const endpoint = "https://api.cloudflare.com/client/v4/accounts/3f936d5e498e806fb6f514c7436dd091/workers/scripts/jswb3-staging/";
@@ -38,7 +39,7 @@ const script = await readFile(".cloudflare/output/v1/workers/default/bundle/inde
 const metadata = {
   main_module: "index.js", compatibility_date: "2026-12-10", compatibility_flags: ["nodejs_compat"],
   annotations: { "workers/commit_sha": process.env.GITHUB_SHA },
-  bindings: bindings.map(({name}) => ({name, type:"inherit"})),
+  bindings: checkedBindings(bindings),
 };
 const form = new FormData();
 form.append("metadata", new Blob([JSON.stringify(metadata)], {type:"application/json"}));

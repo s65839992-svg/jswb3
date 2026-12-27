@@ -34,6 +34,28 @@ test("withdrawal reservation uses exactly the spendable funds of this applicant"
   const request=new Request("https://fixture.invalid",{headers:{Cookie:"jswb3_user="+token}});
   const env={BEP20_RPC:"https://fixture.invalid",BEP20_TOKEN:"0x"+"1".repeat(40),
     BEP20_ADDRESS:"0x"+"2".repeat(40),BEP20_START_BLOCK:"1"};
+  for(const change of [
+    "DELETE FROM sessions",
+    "UPDATE users SET frozen=1 WHERE id=1",
+    "UPDATE system_parameters SET enabled=0",
+    "UPDATE system_parameters SET withdraw_fee=2500001"
+  ]){
+    sql.exec("SAVEPOINT race");
+    let changed=false;
+    const racing={prepare(query){
+      if(query.startsWith("INSERT INTO withdrawals")){
+        sql.exec(change);
+        changed=true;
+      }
+      return db.prepare(query);
+    }};
+    await assert.rejects(apply({db:racing,request,env},{submission:"r".repeat(22),network:"BEP20",
+      recipient:"0x"+"3".repeat(40),amount:"5"}),e=>e.message==="balance_low");
+    assert.ok(changed);
+    for(const table of ["withdrawals","withdrawal_events","order_mail"])
+      assert.equal(sql.prepare("SELECT count(*) n FROM "+table).get().n,0);
+    sql.exec("ROLLBACK TO race; RELEASE race");
+  }
   for(const status of ["pending","approved","processing","broadcast","checking","paid","released"]){
     sql.exec("SAVEPOINT sample");
     sql.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,status,tx,confirmed_block)

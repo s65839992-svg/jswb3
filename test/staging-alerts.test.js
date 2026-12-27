@@ -86,3 +86,28 @@ test("polling is serial and retries a failed feed alert before clearing",async t
   assert.equal(events[0].key,events[1].key);
   assert.deepEqual(events.map(e=>e.health),["unavailable","unavailable","ok"]);
 });
+
+test("one unavailable alert does not suppress another check or reorder its recovery",async t=>{
+  const db=new DatabaseSync(":memory:");
+  const queue=alertQueue(":memory:");
+  t.after(()=>{queue.close();db.close();});
+  db.exec(readFileSync("migrations/0026_monitor_state.sql","utf8"));
+  const rows=db.prepare(readFileSync("scripts/staging-monitor.sql","utf8")).all();
+  queue.observe(rows.map(r=>({...r,health:["BEP20","TRC20"].includes(r.name)?"open":"ok"})),1);
+  queue.observe(rows.map(r=>({...r,health:"ok"})),2);
+  let fail=true;
+  const delivered=[];
+  const flush=()=>queue.flush("https://fixture.invalid/",async(_,opts)=>{
+    const row=JSON.parse(opts.body);
+    if(fail && row.name==="BEP20")return new Response(null,{status:503});
+    delivered.push(row.name+" "+row.health);
+    return Response.json({ack:row.key});
+  });
+  await assert.rejects(flush());
+  assert.deepEqual(delivered,["TRC20 open","TRC20 ok"]);
+  assert.equal(queue.status().pending,2);
+  fail=false;
+  assert.equal(await flush(),0);
+  assert.deepEqual(delivered.slice(2),["BEP20 open","BEP20 ok"]);
+  assert.deepEqual(queue.status(),{pending:0,oldestMs:0});
+});

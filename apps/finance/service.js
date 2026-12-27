@@ -1,8 +1,6 @@
 import { financeAuthority } from "./authority.js";
 import { sessionDigest } from "../worker/auth/http.js";
-import { parameters } from "../admin/parameters.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
-import { currentUser } from "../worker/auth/users.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { listingId } from "../listings/service.js";
 import { configurations,payoutReceipt,payoutFailure } from "../orders/chain.js";
@@ -20,7 +18,14 @@ export function micros(input,fee) {
 }
 
 export async function apply(context,body) {
-  const user=await currentUser(context);
+  const db=context.db;
+  const session=await sessionDigest(context.request,"user");
+  // One preflight read. The reservation below still checks mutable state atomically.
+  const user=session && await db.prepare(`SELECT u.id,u.email,p.enabled,p.withdraw_fee
+    FROM sessions s JOIN users u ON u.id=s.actor
+    LEFT JOIN system_parameters p ON p.id=1
+    WHERE s.digest=? AND s.kind='user' AND s.expires_at>unixepoch() AND u.frozen=0`)
+    .bind(session).first();
   requireCondition(user,401,"login_required");
   requireCondition(user.email,403,"verify_email");
   const config=configurations(context.env).find(c=>c.network===body.network);
@@ -28,13 +33,12 @@ export async function apply(context,body) {
   const {network,address,token}=config;
   const recipient=await destination(network,body.recipient);
   requireCondition(![address,token,"0x"+"0".repeat(40)].includes(recipient),400,"address_invalid");
-  const policy=await parameters(context.db);
+  const policy=user;
   requireCondition(policy.enabled,409,"withdraw_paused");
   requireCondition(String(policy.withdraw_fee)===(body.fee??"2500000"),409,"parameters_changed");
   const amount=micros(body.amount,policy.withdraw_fee);
   const key=clean(body.submission,22);
   requireCondition(/^[\w-]{22}$/.test(key),400,"invalid");
-  const db=context.db;
   // Same ledger as funds.available, scoped before aggregation. Keep balance and
   // reservation in one statement so concurrent submissions cannot overspend.
   const row=await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee)
@@ -48,7 +52,7 @@ export async function apply(context,body) {
       )) - (SELECT coalesce(sum(amount),0) FROM withdrawals WHERE applicant=?1 AND status<>'released') >= ?7
       AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
     ON CONFLICT(applicant,submission) DO NOTHING RETURNING id`)
-    .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee,await sessionDigest(context.request,"user")).first();
+    .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee,session).first();
   if (!row) {
     const prior=await db.prepare("SELECT id FROM withdrawals WHERE applicant=? AND submission=? AND network=? AND recipient=? AND amount=?")
       .bind(user.id,key,network,recipient,amount).first();

@@ -11,7 +11,7 @@ export async function poll({queue,read,deliver,interval=60000,signal,limit=Infin
     const valid=queue.observe(rows,started);
     let pending=null;
     try{pending=await deliver();}catch{/* Retain original event for next attempt. */}
-    onCycle({valid,pending});
+    onCycle({valid,pending,elapsedMs:Date.now()-started,backlog:queue.status()});
     if(n+1<limit&&!signal?.aborted)
       await pause(interval,undefined,{signal}).catch(error=>{if(!signal?.aborted)throw error;});
   }

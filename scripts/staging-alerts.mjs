@@ -8,6 +8,7 @@ export function alertQueue(file){
   const db=new DatabaseSync(file);
   db.exec(`CREATE TABLE IF NOT EXISTS last_check(name TEXT PRIMARY KEY,health TEXT,seen INTEGER);
     CREATE TABLE IF NOT EXISTS queue(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,health TEXT,seen INTEGER);
+    CREATE INDEX IF NOT EXISTS by_check ON queue(name,id);
     CREATE TABLE IF NOT EXISTS source(id TEXT PRIMARY KEY);`);
   db.prepare("INSERT INTO source SELECT ? WHERE NOT EXISTS(SELECT 1 FROM source)").run(crypto.randomUUID());
   const source=db.prepare("SELECT id FROM source").get().id;
@@ -32,18 +33,37 @@ export function alertQueue(file){
   async function flush(endpoint,send=fetch){
     const url=new URL(endpoint);
     if(url.protocol!=="https:"||url.username||url.password)throw Error("Invalid receiver");
-    for(const event of db.prepare("SELECT * FROM queue ORDER BY id LIMIT 100").all()){
-      const key="staging-"+source+"-"+event.id;
-      const response=await send(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
-        headers:{"Content-Type":"application/json","Idempotency-Key":key},
-        body:JSON.stringify({environment:"staging",...event,key})});
-      if(!response.ok||response.status===202||(await response.json()).ack!==key)
-        throw Error("Missing matching acknowledgement");
-      db.prepare("DELETE FROM queue WHERE id=?").run(event.id);
+    // Preserve order within each check. A failing check cannot starve the others.
+    const blocked=new Set();
+    const deadline=performance.now()+15000;
+    for(let round=0;round<10 && performance.now()<deadline;round++){
+      const events=db.prepare(`SELECT * FROM queue WHERE id IN
+        (SELECT min(id) FROM queue GROUP BY name) ORDER BY id`).all()
+        .filter(event=>!blocked.has(event.name));
+      if(!events.length)break;
+      await Promise.all(events.map(async event=>{
+        const key="staging-"+source+"-"+event.id;
+        try{
+          const response=await send(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
+            headers:{"Content-Type":"application/json","Idempotency-Key":key},
+            body:JSON.stringify({environment:"staging",...event,key})});
+          if(!response.ok||response.status===202){
+            await response.body?.cancel();
+            throw Error("Receiver unavailable");
+          }
+          if((await response.json()).ack!==key)throw Error("Missing matching acknowledgement");
+          db.prepare("DELETE FROM queue WHERE id=?").run(event.id);
+        }catch{blocked.add(event.name);}
+      }));
     }
-    return db.prepare("SELECT count(*) n FROM queue").get().n;
+    if(blocked.size)throw Error("Staging alert delivery incomplete");
+    return status().pending;
   }
-  return {observe,flush,close:()=>db.close()};
+  function status(){
+    const {pending,oldest}=db.prepare("SELECT count(*) pending,min(seen) oldest FROM queue").get();
+    return {pending,oldestMs:oldest===null?0:Math.max(0,Date.now()-oldest)};
+  }
+  return {observe,flush,status,close:()=>db.close()};
 }
 
 // Run one polling cycle with a JSON array on stdin. No automatic sends on import.

@@ -1,3 +1,4 @@
+import { paymentBindings } from "../finance/bindings.js";
 import { monitor } from "../orders/monitor.js";
 import { recover } from "../finance/recovery.js";
 import { manageWallet, reviewSender } from "../finance/wallets.js";
@@ -52,6 +53,8 @@ const get = {
     return json({ ok: true }, 200, { "Set-Cookie": cookie(url, "jswb3_lang", lang, 31_536_000) });
   },
 };
+
+const paymentHandlers=new Set([apply,handle,manageWallet,depositAction,recover,reviewSender,armCorrection,correct,reserve]);
 
 const post = {
   "/api/withdrawals":apply,
@@ -247,16 +250,17 @@ async function page(context, pathname) {
 
 export default {
   async scheduled(_event, env, execution) {
+    const payments=paymentBindings(env);
     try {
       await expireQuotes(env.DB, now());
       await settleDue(env.DB);
       await expireUnreserved(env.DB);
-      await scanAll(env);
+      await scanAll(payments);
     } finally {
-      execution.waitUntil(monitor(env, _event.scheduledTime));
+      execution.waitUntil(monitor(payments, _event.scheduledTime));
     }
-    await reconcile(env);
-    await reconcileRefunds(env);
+    await reconcile(payments);
+    await reconcileRefunds(payments);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));
   },
 
@@ -270,7 +274,9 @@ export default {
       const file=/^\/admin\/evidence\/(\d+)\/(\d)$/.exec(pathname);
       if (file && request.method==="GET") return await picture(context,listingId(file[1]),Number(file[2]));
       if (request.method === "POST" && Object.hasOwn(post, pathname)) {
-        const response = await post[pathname](context, await readBody(request, url));
+        const handler=post[pathname];
+        const input=paymentHandlers.has(handler)?{...context,env:paymentBindings(env)}:context;
+        const response = await handler(input, await readBody(request, url));
         if ((pathname.startsWith("/api/matches/") || pathname.startsWith("/api/orders/") || ["/api/admin/decide","/api/withdrawals","/api/admin/withdrawal"].includes(pathname)) && response.ok) {
           execution?.waitUntil(sendMatchNotifications(context));
         }

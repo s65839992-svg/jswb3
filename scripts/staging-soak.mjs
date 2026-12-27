@@ -48,13 +48,28 @@ try{
     events.push(event.health);
     return Response.json({ack:event.key});
   })});
+  const fixed=process.argv.includes("--fixed");
+  const stages=new Map();
+  const measured={prepare(sql){
+    const stmt=db.prepare(sql);
+    const key=sql.trim().startsWith("INSERT")?"reservation":sql.match(/FROM (\w+)/i)?.[1]??"read";
+    const record=async bound=>{
+      const started=performance.now();
+      try{return await bound.first();}
+      finally{
+        if(!stages.has(key))stages.set(key,[]);
+        stages.get(key).push(performance.now()-started);
+      }
+    };
+    return {first:()=>record(stmt),bind:(...args)=>({first:()=>record(stmt.bind(...args))})};
+  }};
   const start=performance.now();
   let next=0;
   await Promise.all(Array.from({length:16},async()=>{
-    while(performance.now()-start<60000){
+    while(fixed ? next<4000 : performance.now()-start<60000){
       const id=next++;
       const t=performance.now();
-      await apply({db,request,env},{submission:String(id).padStart(22,"0"),network:"BEP20",
+      await apply({db:measured,request,env},{submission:String(id).padStart(22,"0"),network:"BEP20",
         recipient:"0x"+"3".repeat(40),amount:"3"});
       times.push(performance.now()-t);
     }
@@ -66,7 +81,11 @@ try{
   assert.deepEqual([counts.n,counts.audits,counts.mail],[next,next,next]);
   assert.equal(counts.reserved,next*3000000);
   assert.equal(counts.available+counts.reserved,999999000000);
-  assert.deepEqual(events,["open","ok"]);
+  if(!fixed)assert.deepEqual(events,["open","ok"]);
+  for(const [key,values] of stages){
+    values.sort((a,b)=>a-b);
+    console.log(key,values.length,"P95",values[Math.ceil(values.length*.95)-1].toFixed(2));
+  }
   times.sort((a,b)=>a-b);
   console.log({next,elapsed,cycles,events,p95:times[Math.ceil(next*.95)-1],p99:times[Math.ceil(next*.99)-1],max:times.at(-1)});
 }finally{

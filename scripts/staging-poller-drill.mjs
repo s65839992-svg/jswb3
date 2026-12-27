@@ -13,12 +13,18 @@ for(const row of read.all())db.prepare("INSERT INTO monitor_state VALUES(?,unixe
 const cert=dir+"/cert.pem",key=dir+"/key.pem",config=dir+"/tls.cnf";
 writeFileSync(config,"[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\nsubjectAltName=IP:127.0.0.1\n");
 execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-config",config,"-subj","/CN=127.0.0.1","-keyout",key,"-out",cert],{stdio:"ignore"});
+const extended=process.argv.includes("--extended");
+const rounds=extended?5:2;
 let count=0,events=[];
 const server=createServer({cert:readFileSync(cert),key:readFileSync(key)},async(req,res)=>{
  if(req.url==="/feed"){
    count++;
    if(count===1){res.writeHead(503);res.end();return}
-   res.end(JSON.stringify(read.all()));return;
+   const rows=read.all();
+   if(extended && (count===3||count===4)){
+     rows.find(r=>r.name==="TRC20").scheduled=1;
+   }
+   res.end(JSON.stringify(rows));return;
  }
  let raw="";for await(const chunk of req)raw+=chunk;
  const row=JSON.parse(raw);events.push([row.name,row.health]);res.end(JSON.stringify({ack:row.key}));
@@ -26,11 +32,12 @@ const server=createServer({cert:readFileSync(cert),key:readFileSync(key)},async(
 server.listen(0,"127.0.0.1");await once(server,"listening");
 const base="https://127.0.0.1:"+server.address().port;
 const child=spawn(process.execPath,["scripts/staging-poller.mjs"],{env:{NODE_EXTRA_CA_CERTS:cert,JSWB3_ALERT_DB:dir+"/queue.sqlite",JSWB3_MONITOR_URL:base+"/feed",JSWB3_ALERT_URL:base+"/receive"},stdio:["ignore","pipe","inherit"]});
-const timer=setTimeout(()=>child.kill("SIGTERM"),80000);
-child.stdout.on("data",b=>{console.log(b.toString().trim());if(count>=2)child.kill("SIGTERM")});
+const timer=setTimeout(()=>child.kill("SIGTERM"),rounds*60000);
+child.stdout.on("data",b=>{console.log(b.toString().trim());if(count>=rounds)child.kill("SIGTERM")});
 try{
  const [exit]=await once(child,"exit");
- assert.equal(exit,0);assert.equal(count,2);
- assert.deepEqual(events,[["monitor_feed","unavailable"],["monitor_feed","ok"]]);
+ assert.equal(exit,0);assert.equal(count,rounds);
+ assert.deepEqual(events,[["monitor_feed","unavailable"],["monitor_feed","ok"],
+   ...(extended?[["TRC20","heartbeat_stale"],["TRC20","ok"]]:[])]);
  console.log({count,events});
 }finally{clearTimeout(timer);server.close();db.close();rmSync(dir,{recursive:true,force:true})}
