@@ -35,11 +35,18 @@ export async function apply(context,body) {
   const key=clean(body.submission,22);
   requireCondition(/^[\w-]{22}$/.test(key),400,"invalid");
   const db=context.db;
+  // Same ledger as funds.available, scoped before aggregation. Keep balance and
+  // reservation in one statement so concurrent submissions cannot overspend.
   const row=await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8 FROM funds f JOIN users u ON f.id=u.id
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8 FROM users u
     WHERE NOT EXISTS(SELECT 1 FROM payout_wallets WHERE network=?3 AND token=?4 AND address=?6 AND revoked IS NULL) AND u.id=?1 AND u.frozen=0
       AND u.email IS NOT NULL AND EXISTS(SELECT 1 FROM sessions WHERE digest=?9 AND kind='user' AND actor=?1 AND expires_at>unixepoch())
-      AND f.available>=?7 AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
+      AND (SELECT coalesce(sum(credit),0) FROM (
+        SELECT credit FROM settlements WHERE beneficiary=?1
+        UNION ALL SELECT amount FROM staging_credits WHERE user_id=?1
+        UNION ALL SELECT micros FROM deposit_actions WHERE beneficiary=?1 AND state='credited'
+      )) - (SELECT coalesce(sum(amount),0) FROM withdrawals WHERE applicant=?1 AND status<>'released') >= ?7
+      AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
     ON CONFLICT(applicant,submission) DO NOTHING RETURNING id`)
     .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee,await sessionDigest(context.request,"user")).first();
   if (!row) {

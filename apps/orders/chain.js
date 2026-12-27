@@ -1,3 +1,4 @@
+import { permittedRead } from "./rpc-policy.js";
 import { stagingBuild } from "./staging.js";
 const networks = { BEP20: 97, TRC20: 3448148188 };
 const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -43,6 +44,7 @@ export function payoutFailure(error) {
 }
 
 async function post(url, data) {
+  if (!permittedRead(url,data)) throw new ScanFailure("RPC method denied");
   const method = data.method ?? "getnowblock";
   let response;
   try {

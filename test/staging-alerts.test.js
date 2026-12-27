@@ -61,3 +61,28 @@ test("HTTPS receiver acknowledges a retry after the consumer restarts",async t=>
     input:JSON.stringify(samples),encoding:"utf8",timeout:30000});
   assert.match(output,/acknowledged: 3/);
 });
+
+test("polling is serial and retries a failed feed alert before clearing",async t=>{
+  const {poll}=await import("../scripts/staging-poller.mjs");
+  const queue=alertQueue(":memory:");
+  t.after(()=>queue.close());
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  db.exec(readFileSync("migrations/0026_monitor_state.sql","utf8"));
+  const rows=db.prepare(readFileSync("scripts/staging-monitor.sql","utf8")).all().map(r=>({...r,health:"ok"}));
+  let cycle=0;
+  const events=[],results=[];
+  await poll({queue,interval:5,limit:5,read:async()=>{
+    cycle++;
+    if(cycle<3)throw Error("feed down");
+    return rows;
+  },deliver:()=>queue.flush("https://fixture.invalid/",async(_,opts)=>{
+    const event=JSON.parse(opts.body);
+    events.push(event);
+    if(cycle===1)return new Response(null,{status:503});
+    return Response.json({ack:event.key});
+  }),onCycle:r=>results.push(r.pending)});
+  assert.deepEqual(results,[null,0,0,0,0]);
+  assert.equal(events[0].key,events[1].key);
+  assert.deepEqual(events.map(e=>e.health),["unavailable","unavailable","ok"]);
+});
