@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync, readdirSync, copyFileSync } from "no
 import { tmpdir } from "node:os";
 import { digest } from "../apps/worker/auth/crypto.js";
 import { reserve } from "../apps/orders/service.js";
-import { scanAll } from "../apps/orders/chain.js";
+import { scanAll, scan, configurations } from "../apps/orders/chain.js";
 import { monitor } from "../apps/orders/monitor.js";
 
 function database(t) {
@@ -16,8 +16,8 @@ function database(t) {
   const db={prepare(query){
     const s=sql.prepare(query);
     let args=[];
-    return {bind(...values){args=values;return this;},
-      first:()=>s.get(...(/\?1/.test(query)?[Object.fromEntries(args.map((v,i)=>[i+1,v]))]:args)),
+    return {bind(...values){args=/\?1/.test(query)?[Object.fromEntries(values.map((v,i)=>[i+1,v]))]:values;return this;},
+      first:()=>s.get(...args),
       run:()=>s.run(...args)};
   },batch:items=>items.map(s=>s.run())};
   const env={DB:db,BEP20_RPC:"https://fixture.example",BEP20_START_BLOCK:"1",
@@ -29,7 +29,7 @@ function stats(name,times){
   console.log(name,times.length,"p95 ms",times[Math.ceil(times.length*.95)-1].toFixed(2));
 }
 
-test("0023 reservation contention, stale cursor, restore and ledger alarms",async t=>{
+test("0024 reservation contention, stale cursor, restore and ledger alarms",async t=>{
   const {sql,db,env}=database(t);
   const token="a".repeat(43);
   const context={db,env,request:new Request("https://fixture.example",{headers:{Cookie:"jswb3_user="+token}})};
@@ -42,7 +42,10 @@ test("0023 reservation contention, stale cursor, restore and ledger alarms",asyn
   sql.prepare("INSERT INTO sessions VALUES (?,'user',1,unixepoch()+600)").run(await digest(token));
   const book=id=>reserve(context,{id:String(id),network:"BEP20"});
   const alerts=[];
-  const check=()=>monitor(env,0,(...args)=>alerts.push(args.join(" ")));
+  const monitorEnv={...env,TRC20_TOKEN:env.BEP20_TOKEN,TRC20_ADDRESS:env.BEP20_ADDRESS,
+    TRC20_RPC:"https://nile.example",TRC20_START_BLOCK:"1"};
+  sql.prepare("INSERT INTO scan_progress VALUES ('TRC20',?,?,1,unixepoch())").run(env.BEP20_TOKEN,env.BEP20_ADDRESS);
+  const check=()=>monitor(monitorEnv,0,(...args)=>alerts.push(args.join(" ")));
   await check();
   assert.deepEqual(alerts,["scan_stale BEP20"]);
   await assert.rejects(book(1),e=>e.message==="chain_unavailable"||e.code==="chain_unavailable");
@@ -72,6 +75,18 @@ test("0023 reservation contention, stale cursor, restore and ledger alarms",asyn
   sql.prepare("VACUUM INTO ?").run(dir+"/backup");
   sql.exec("BEGIN; UPDATE settlements SET revenue=0; ROLLBACK");
   assert.deepEqual(snapshot(sql),before);
+  // Simulate a committed operation after the checkpoint, then replay twice.
+  const posted=Math.floor(Date.now()/1000);
+  const replay=d=>{
+    d.exec("BEGIN IMMEDIATE");
+    d.prepare("UPDATE orders SET state='paid',paid_at=? WHERE id=2 AND state='pay'").run(posted);
+    const result=d.prepare(`INSERT INTO settlements
+      SELECT id,'confirmed',?,seller,45000000,payable_amount-45000000 FROM orders
+      WHERE id=2 AND state='paid' AND NOT EXISTS(SELECT 1 FROM settlements WHERE order_id=2)`).run(posted);
+    d.exec("COMMIT");
+    return result.changes;
+  };
+  assert.equal(replay(sql),1);
   const start=performance.now();
   copyFileSync(dir+"/backup",dir+"/restore");
   const copy=new DatabaseSync(dir+"/restore");
@@ -79,7 +94,17 @@ test("0023 reservation contention, stale cursor, restore and ledger alarms",asyn
     assert.equal(copy.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
     assert.deepEqual(copy.prepare("PRAGMA foreign_key_check").all(),[]);
     assert.deepEqual(snapshot(copy),before);
-    console.log("restore and verify ms",(performance.now()-start).toFixed(2));
+    assert.equal(sql.prepare("SELECT count(*) n FROM settlements").get().n-
+      copy.prepare("SELECT count(*) n FROM settlements").get().n,1);
+    assert.equal(replay(copy),1);
+    assert.equal(replay(copy),0);
+    assert.deepEqual(snapshot(copy).slice(0,3),snapshot(sql).slice(0,3));
+    for(const table of ["trade_activity","order_mail"]){
+      const count=d=>d.prepare("SELECT count(*) n FROM "+table).get().n;
+      assert.equal(count(copy),count(sql));
+    }
+    assert.deepEqual(copy.prepare("PRAGMA foreign_key_check").all(),[]);
+    console.log("restore replay and verify ms",(performance.now()-start).toFixed(2));
   } finally {copy.close();}
   sql.exec(`UPDATE settlements SET revenue=revenue+1;
     CREATE TEMP TABLE withdrawal_events(withdrawal,status);
@@ -112,4 +137,54 @@ test("BSC backlog survives rate limiting and resumes from last coverage",async t
   assert.equal(logs.length,1,JSON.stringify(logs[1]));
   assert.equal(sql.prepare("SELECT height FROM scan_progress").get().height,65536);
   stats("scan",times);
+});
+
+test("monitor isolates unavailable checks and redacts storage errors",async t=>{
+  const {env,sql}=database(t);
+  const alerts=[];
+  const report=(...args)=>alerts.push(args.join(" "));
+  sql.exec("DROP TABLE scan_progress; DROP VIEW funds");
+  await monitor(env,60000,report);
+  assert.deepEqual(alerts,["monitor_unavailable BEP20","scan_unconfigured TRC20"]);
+  alerts.length=0;
+  sql.exec(`CREATE TEMP TABLE withdrawal_events(withdrawal,status);
+    INSERT INTO withdrawal_events VALUES(1,'paid'),(1,'paid')`);
+  await monitor(env,0,report);
+  assert.deepEqual(alerts,["monitor_unavailable BEP20","scan_unconfigured TRC20",
+    "monitor_unavailable negative_balance","duplicate_payout"]);
+});
+
+test("dense BSC page resumes after mid-page failure without duplicating transfers",async t=>{
+  const {sql,db,env}=database(t);
+  const [config]=configurations(env);
+  const word=n=>"0x"+BigInt(n).toString(16).padStart(64,"0");
+  const logs=Array.from({length:100},(_,i)=>({
+    transactionHash:word(1000+i),blockHash:word(7),blockNumber:"0x64",logIndex:"0x"+i.toString(16),
+    topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",word(1),word(config.address)],
+    address:config.token,data:word(10n**18n)
+  }));
+  let fail=true;
+  t.mock.method(globalThis,"fetch",async(_,init)=>{
+    const {method,params}=JSON.parse(init.body);
+    const log=logs.find(l=>l.transactionHash===params[0]);
+    if(method==="eth_getTransactionReceipt" && fail && log===logs[50]) return new Response(null,{status:503});
+    const result={eth_chainId:"0x61",eth_call:"0x12",eth_blockNumber:"0x64",eth_getLogs:logs,
+      eth_getBlockByNumber:{number:"0x64",hash:word(7),timestamp:"0x100"},
+      eth_getTransactionReceipt:{transactionHash:params[0],blockHash:word(7),status:"0x1",logs:[log]}}[method];
+    return Response.json({id:1,jsonrpc:"2.0",result});
+  });
+  const count=()=>sql.prepare("SELECT count(*) n FROM chain_events WHERE status='unassigned' AND final_micros=1000000").get().n;
+  await assert.rejects(scan(db,config),/503/);
+  assert.equal(count(),50);
+  assert.equal(sql.prepare("SELECT count(*) n FROM scan_progress").get().n,0);
+  fail=false;
+  const times=[];
+  for(let i=0;i<20;i++){
+    const start=performance.now();
+    await scan(db,config);
+    times.push(performance.now()-start);
+    assert.equal(count(),100);
+  }
+  assert.equal(sql.prepare("SELECT height FROM scan_progress").get().height,100);
+  stats("dense scan",times);
 });

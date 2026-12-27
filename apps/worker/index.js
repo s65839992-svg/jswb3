@@ -247,11 +247,14 @@ async function page(context, pathname) {
 
 export default {
   async scheduled(_event, env, execution) {
-    await expireQuotes(env.DB, now());
-    await settleDue(env.DB);
-    await expireUnreserved(env.DB);
-    await scanAll(env);
-    execution.waitUntil(monitor(env, _event.scheduledTime));
+    try {
+      await expireQuotes(env.DB, now());
+      await settleDue(env.DB);
+      await expireUnreserved(env.DB);
+      await scanAll(env);
+    } finally {
+      execution.waitUntil(monitor(env, _event.scheduledTime));
+    }
     await reconcile(env);
     await reconcileRefunds(env);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Miniflare,convertV4MiniflareOptions } from "miniflare";
@@ -19,6 +20,8 @@ test("D1 mail backlog drains after throttling with stable retry keys",async t=>{
         INSERT INTO ${table} SELECT i,i,1,'${i?"matched":"payment"}',NULL,1 FROM seq`
     ])
   ].map(s=>db.prepare(s)));
+  const migration=await readFile("migrations/0024_notification_queue.sql","utf8");
+  await db.batch(migration.trim().split(";").filter(Boolean).map(sql=>db.prepare(sql)));
   let reads=0;
   const measured={prepare(sql){
     const stmt=db.prepare(sql);
@@ -50,6 +53,6 @@ test("D1 mail backlog drains after throttling with stable retry keys",async t=>{
   assert.equal(limited.size,20);
   assert.equal(delivered.size,400);
   assert.ok([...limited].every(k=>delivered.has(k)));
-  assert.ok(reads>0);
+  assert.ok(reads>0 && reads<13661, "Expected under half the previous 27322 reads, got "+reads);
   console.log("mail D1 rows read",reads,"P95 ms",times.sort((a,b)=>a-b)[20].toFixed(2));
 });
