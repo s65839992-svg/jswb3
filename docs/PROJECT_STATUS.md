@@ -1,5 +1,7 @@
 # JSwb3 项目进度
 
+> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](batch-17-staging.md) · [PRD v0.36](https://docs.google.com/document/d/1UXmo-wadKscODfYwr9BD8mPRLskt2ojD/edit)。仅限 staging，暂不合并。
+
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 
 > [PRD v0.34](https://docs.google.com/document/d/1h1iBpv8pTP_isqWP6b14PYiJFqYWlt-l/edit) · Apple ID 共享已验证邮箱可登录原账户。隐藏邮箱不推断真实地址。旧版空账户仅在重新授权后按严格条件迁移登录关联，保留记录并撤销旧会话。Google 规则不变。
@@ -14,7 +16,7 @@
 > [PRD v0.31](https://docs.google.com/document/d/1y3kzd2Z1X2E-Ayh-t0NlOetwRosdBUyG/edit) · 0020 异常款处置。提现审核员逐笔申请，超级管理员审批。可提现余额入账、原路退款、人工补单互斥。仅预发，订单 #26 三笔异常款分岗审批及余额入账验收通过，合计 149.25 USDT。流水 #29 原路退款 2.50 USDT 已核销。人工补单预发结果见 0021。
 
 
-> 异常入账专项已补强。补单申请和批准分别实时核链，未知精度旧流水仅展示原始单位，预留及改价排除潜在冲突。预发暂无合规新补单样本。 [验收记录](batch-16-staging.md)
+> 异常入账专项已补强。补单申请和批准分别实时核链，未知精度旧流水仅展示原始单位，预留及改价排除潜在冲突。后续已完成订单 #27 补单。 [验收记录](batch-16-staging.md)
 
 > 0019 为预留与改价添加精确金额索引。修复待审批异常占满出款扫描队列和临时故障丢失复验区块。#11、#12 已结清。求购订单 #25 实付、重新交付、再次投诉及站内全额退款通过。禁止复用历史付款。 [验收记录](batch-16-staging.md)
 
@@ -37,7 +39,7 @@
 
 > 2026-12-19 第 14 批追加更新（PRD v0.18）。[最新验收范围](batch-14-staging.md#超级管理员权限编辑)取代下文旧版折叠方案和挂起安排。地区默认展示前 8 个，其余可展开，其他参数始终展示，订单 #8 已自然放款并完成两次只读对账。新匹配须填写联系方式，账号安全、订单改价分别授权，改价后原付款金额停用。超级管理员可编辑自身权限，角色管理始终保留。
 
-第 1～13 批已合并。[PR #14](https://github.com/s65839992-svg/jswb3/pull/14) 合并于 df3c734。当前为[第 14 批截图、权限和页面验收](batch-14-staging.md)，截图修复 b4f13bc，初次页面调整 39ed135，挂单 16 与操作记录修订 9985aae，[草稿 PR #15](https://github.com/s65839992-svg/jswb3/pull/15) 待评审。只读身份本轮按用户选择保留本地证据。
+第 1～13 批已合并。[PR #14](https://github.com/s65839992-svg/jswb3/pull/14) 合并于 df3c734。历史记录见[第 14 批截图、权限和页面验收](batch-14-staging.md)，截图修复 b4f13bc，初次页面调整 39ed135，挂单 16 与操作记录修订 9985aae，[草稿 PR #15](https://github.com/s65839992-svg/jswb3/pull/15) 待评审。只读身份本轮按用户选择保留本地证据。
 
 以下是历史批次记录。第 12 批 [管理后台](batch-12-staging.md) 应用 8bffbc0 位于 [PR #13](https://github.com/s65839992-svg/jswb3/pull/13)，已合并于 127d432。第 9 批 [#10](https://github.com/s65839992-svg/jswb3/pull/10) 合并于 789d1c0，第 10 批 [#11](https://github.com/s65839992-svg/jswb3/pull/11) 合并于 18d1c66。[第 11 批个人中心、订单与资金](batch-11-staging.md) 代码 ab702d7，[预发 b74470e](https://github.com/s65839992-svg/jswb3/actions/runs/50062692265) 已通过，[PR #12](https://github.com/s65839992-svg/jswb3/pull/12) 已合并。Google OAuth 挂起，仅预发。
 

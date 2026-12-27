@@ -1,5 +1,7 @@
 # JSwb3 开发约定
 
+> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](docs/batch-17-staging.md) · [PRD v0.36](https://docs.google.com/document/d/1UXmo-wadKscODfYwr9BD8mPRLskt2ojD/edit)。仅限 staging，暂不合并。
+
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 
 > [PRD v0.34](https://docs.google.com/document/d/1h1iBpv8pTP_isqWP6b14PYiJFqYWlt-l/edit) · Apple ID 共享已验证邮箱可登录原账户。隐藏邮箱不推断真实地址。旧版空账户仅在重新授权后按严格条件迁移登录关联，保留记录并撤销旧会话。Google 规则不变。
@@ -25,7 +27,6 @@
 
 ## 第 16 批维护要点
 
-第 1～15 批已合并至 [PR #16](https://github.com/s65839992-svg/jswb3/pull/16)（d5815e9）。第 16 批在 `codex/jswb3-batch-16` 进行，见[发布前验收](docs/batch-16-staging.md)。仅限 staging，草稿 PR 暂不合并。
 
 - **报价与支付**　[PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit) 规定新购买 APP 使用小时，购买账户预算用整数，标题最多 80 字。新报价使用整数 quote_cents，兼容旧 quote_usdt。部署须核对 quoteVersion 16。保留旧交付单位和预算。不得复用历史订单和异常款，独立提现 #4 经用户授权完成预发实测，禁止复用。多钱包按 PRD v0.27 执行，新增真实授权地址与签名由用户完成。
 - **账户与权限**　用户列表按 UID、用户名或邮箱搜索。保留系统 UID 和第三方绑定，历史 `account_label` 列停用。检查个人中心、后台编辑、搜索与 API，防止旧客户端重新写入或返回自填标识。用户名为空显示“未设置”，邮箱为空显示“未绑定”。分别验证只读、资料编辑和账号安全权限。

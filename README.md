@@ -1,5 +1,7 @@
 # JSwb3
 
+> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](docs/batch-17-staging.md) · [PRD v0.36](https://docs.google.com/document/d/1UXmo-wadKscODfYwr9BD8mPRLskt2ojD/edit)。仅限 staging，暂不合并。
+
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 
 > [PRD v0.34](https://docs.google.com/document/d/1h1iBpv8pTP_isqWP6b14PYiJFqYWlt-l/edit) · Apple ID 共享已验证邮箱可登录原账户。隐藏邮箱不推断真实地址。旧版空账户仅在重新授权后按严格条件迁移登录关联，保留记录并撤销旧会话。Google 规则不变。
@@ -26,7 +28,6 @@ JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮
 
 ## 第 16 批进展
 
-第 1～15 批已合并至 [PR #16](https://github.com/s65839992-svg/jswb3/pull/16)（d5815e9）。第 16 批在 `codex/jswb3-batch-16` 进行，见[发布前验收](docs/batch-16-staging.md)。仅限 staging，草稿 PR 暂不合并。
 
 本批需求基线为 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit)。开发或部署前，请在 [Google Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认并读取最新版本。
 
