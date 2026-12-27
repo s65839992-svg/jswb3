@@ -1,3 +1,4 @@
+import { monitor } from "../orders/monitor.js";
 import { recover } from "../finance/recovery.js";
 import { manageWallet, reviewSender } from "../finance/wallets.js";
 import { socialLogin, socialOptions } from "./auth/social.js";
@@ -250,6 +251,7 @@ export default {
     await settleDue(env.DB);
     await expireUnreserved(env.DB);
     await scanAll(env);
+    execution.waitUntil(monitor(env, _event.scheduledTime));
     await reconcile(env);
     await reconcileRefunds(env);
     execution.waitUntil(sendMatchNotifications({ db: env.DB, env }));

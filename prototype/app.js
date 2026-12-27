@@ -257,7 +257,7 @@ function myHub(){
 }
 function linkExistingDemo(account){
  if(!account||account.email||!['Apple ID','GitHub','Telegram','X'].includes(account.demoProvider))return '';
- return panel('关联已有账户','<p>'+safe(account.demoProvider)+' · '+(language==='en'?'Keep your existing UID, orders and balance. Demo only.':'保留原 UID、订单和余额。仅演示，不会发送邮件。')+'</p>'+
+ return panel('关联已有账户','<p>'+safe(account.demoProvider)+' · '+(language==='en'?'Use the linking code in this same session. Keep your UID, orders and balance. Sessions on the empty account will close. Demo only.':'请在同一登录会话中输入关联验证码。保留原 UID、订单和余额，空账户的所有会话将退出。仅演示，不会发送邮件。')+'</p>'+
  form('profile-link',field('原账户邮箱','email','required','email')+codeInput()+
  '<div class="full">'+btn('获取演示验证码','otp')+'</div><label class="full"><input type="checkbox" required name="confirm">'+(language==='en'?'Allow this sign-in method':'允许当前登录方式访问原账户')+'</label>','验证并关联已有账户'));
 }

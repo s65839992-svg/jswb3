@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 
 const endpoint = "https://api.cloudflare.com/client/v4/accounts/3f936d5e498e806fb6f514c7436dd091/workers/scripts/jswb3-staging/";
 const token = process.env.CLOUDFLARE_API_TOKEN;
+if (process.env.GITHUB_REF !== "refs/heads/codex/jswb3-batch-17") throw Error("Unexpected staging branch");
 if (!token || !process.env.GITHUB_SHA) throw Error("Missing staging deployment context");
 
 async function request(path, body) {

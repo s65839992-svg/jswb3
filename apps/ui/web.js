@@ -33,7 +33,7 @@ export function profilePage(user, counts, returnTo = "/my",provider=null) {
   const identity=provider?hidden("provider",provider)+hidden("expectedUser","U"+String(user.id).padStart(5,"0")):"";
   const linking=provider?`<section id="link-existing"><h2>${words("关联已有账户","Link existing account")}</h2>
     <p>${words("当前登录方式","Current sign-in")} · ${name}</p>
-    <p>${words("输入原账户已验证的邮箱。验证后将切换至原 UID，保留原订单、余额和其他登录方式。当前空账户的所有会话将退出。","Enter your existing account email. Verification switches to its original UID, preserving orders, balances and other sign-ins. All sessions on this empty account will close.")}</p>
+    <p>${words("请在同一登录会话中收取并输入关联验证码。输入原账户已验证的邮箱。验证后将切换至原 UID，保留原订单、余额和其他登录方式。当前空账户的所有会话将退出。","Use the linking code in this same session. Enter your existing account email. Verification switches to its original UID, preserving orders, balances and other sign-ins. All sessions on this empty account will close.")}</p>
     ${form("/api/email/code",identity+hidden("purpose","link")+emailInput()+submit("发送关联验证码","Send linking code"),'data-copy-email="link-confirm"')}
     ${form("/api/user/link-existing",identity+emailInput()+input("code",["关联验证码","Linking code"],"text",{autocomplete:"one-time-code"})+
       '<label><input type="checkbox" name="confirm" value="yes" required>'+words("我确认允许当前 "+name+" 身份登录该邮箱的已有账户。","Allow this "+name+" identity to sign in to my existing account.")+'</label>'+
