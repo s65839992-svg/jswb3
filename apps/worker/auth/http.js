@@ -89,11 +89,17 @@ export async function sessionCookie(context, kind, id) {
   return cookie(url, sessionNames[kind], token, seconds);
 }
 
-export async function sessionId({ db, request }, kind) {
+export async function sessionDigest(request, kind) {
   const token = cookieValue(request, sessionNames[kind]);
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  return digest(token);
+}
+
+export async function sessionId({ db, request }, kind) {
+  const key = await sessionDigest(request,kind);
+  if (!key) return null;
   const row = await db.prepare("SELECT actor FROM sessions WHERE digest = ? AND kind = ? AND expires_at > ?")
-    .bind(await digest(token), kind, now()).first();
+    .bind(key, kind, now()).first();
   return row?.actor ?? null;
 }
 

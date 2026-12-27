@@ -1,4 +1,5 @@
-import { clean,json,requireCondition,uid } from "../worker/auth/http.js";
+import { financeAuthority } from "./authority.js";
+import { clean,json,requireCondition,uid,sessionDigest } from "../worker/auth/http.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { configurations,payoutFailure,payoutReceipt,verifyIncoming } from "../orders/chain.js";
 import { listingId } from "../listings/service.js";
@@ -34,6 +35,7 @@ export async function depositAction(context,body){
     return actor;
   }
   const actor=await authorize();
+  const session=await sessionDigest(context.request,"admin");
   const ref=listingId(body.ref);
   const reason=clean(body.reason??"",500);
   verified(body);
@@ -54,13 +56,13 @@ export async function depositAction(context,body){
     await authorize();
     guard(await db.prepare(`INSERT INTO deposit_actions(network,tx,event_index,token,destination,source,height,micros,kind,beneficiary,applicant,evidence,state)
       SELECT e.network,e.tx,e.event_index,e.token,e.address,?5,e.block_height,e.final_micros,?6,?7,?8,?9,'pending'
-      FROM disposable_deposits e WHERE e.ref=?1 AND e.tx=?2 AND e.event_index=?3 AND e.final_micros=?4
+      FROM disposable_deposits e WHERE ${financeAuthority(permission,15,{actor:8,reviewerOnly:true})} AND e.ref=?1 AND e.tx=?2 AND e.event_index=?3 AND e.final_micros=?4
         AND ${sourceAllowed} AND e.network=?10 AND e.token=?11 AND e.address=?12 AND e.block_height=?13
         AND coalesce((SELECT max(d.id) FROM deposit_actions d WHERE d.network=e.network AND d.tx=e.tx AND d.event_index=e.event_index),0)=?14
         AND (?7 IS NULL OR e.order_id IS NULL OR EXISTS(SELECT 1 FROM orders o WHERE o.id=e.order_id AND o.buyer=?7))
         AND (?7 IS NULL OR EXISTS(SELECT 1 FROM users u WHERE u.id=?7 AND u.frozen=0))
       ON CONFLICT DO NOTHING RETURNING id`).bind(ref,event.tx,event.event_index,event.final_micros,source,kind,
-        beneficiary,actor.id,reason,event.network,event.token,event.address,event.block_height,Number(body.previous)).first());
+        beneficiary,actor.id,reason,event.network,event.token,event.address,event.block_height,Number(body.previous),session).first());
     return route(ref);
   }
   const id=listingId(body.id);
@@ -70,8 +72,8 @@ export async function depositAction(context,body){
   requireCondition(item.applicant!==actor.id,403,"forbidden");
   let changed;
   if(action==="reject"){
-    changed=await db.prepare(`UPDATE deposit_actions SET state='rejected',approver=?,decision=?,decided=unixepoch()
-      WHERE id=? AND state='pending' RETURNING id`).bind(actor.id,reason,id).first();
+    changed=await db.prepare(`UPDATE deposit_actions SET state='rejected',approver=?1,decision=?2,decided=unixepoch()
+      WHERE id=?3 AND state='pending' AND ${financeAuthority(permission,4,{actor:1})} RETURNING id`).bind(actor.id,reason,id,session).first();
   } else if(action==="approve"){
     guard(item.state==="pending");
     const event=await db.prepare("SELECT * FROM disposable_deposits WHERE ref=?").bind(ref).first();
@@ -80,29 +82,29 @@ export async function depositAction(context,body){
     changed=await db.prepare(`UPDATE deposit_actions SET approver=?2,decision=?3,decided=unixepoch(),
       state=CASE kind WHEN 'credit' THEN 'credited' ELSE 'approved' END,
       posted=CASE WHEN kind='credit' THEN unixepoch() END
-      WHERE id=?1 AND state='pending' AND applicant<>?2 AND source=?5
+      WHERE id=?1 AND ${financeAuthority(permission,6)} AND state='pending' AND applicant<>?2 AND source=?5
       AND (beneficiary IS NULL OR EXISTS(SELECT 1 FROM users WHERE id=beneficiary AND frozen=0))
       AND EXISTS(SELECT 1 FROM disposable_deposits e WHERE e.ref=?4 AND ${sourceAllowed}
         AND e.tx=deposit_actions.tx AND e.network=deposit_actions.network AND e.event_index=deposit_actions.event_index
         AND e.token=deposit_actions.token AND e.address=destination AND e.block_height=height AND e.final_micros=micros)
-      RETURNING id`).bind(id,actor.id,reason,ref,item.source).first();
+      RETURNING id`).bind(id,actor.id,reason,ref,item.source,session).first();
   } else {
     requireCondition(actor.id!==item.approver,403,"forbidden");
     if(action==="claim"){
-      changed=await db.prepare(`UPDATE deposit_actions SET state='processing',handler=?,started=unixepoch()
-        WHERE id=? AND state='approved' AND kind='refund' AND handler IS NULL
+      changed=await db.prepare(`UPDATE deposit_actions SET state='processing',handler=?1,started=unixepoch()
+        WHERE id=?2 AND ${financeAuthority(permission,3,{actor:1})} AND state='approved' AND kind='refund' AND handler IS NULL
         AND NOT EXISTS(SELECT 1 FROM payout_wallets p WHERE p.address=source AND p.network=deposit_actions.network)
-        RETURNING id`).bind(actor.id,id).first();
+        RETURNING id`).bind(actor.id,id,session).first();
     } else {
       const hash=clean(body.hash,66)?.toLowerCase();
       requireCondition(/^0x[0-9a-f]{64}$/.test(hash),400,"invalid");
       changed=await db.prepare(`UPDATE deposit_actions SET state='broadcast',refund_tx=?3,issue=NULL
-        WHERE id=?1 AND handler=?2 AND kind='refund' AND state IN ('processing','checking') AND refund_tx IS NULL
+        WHERE id=?1 AND ${financeAuthority(permission,5)} AND handler=?2 AND kind='refund' AND state IN ('processing','checking') AND refund_tx IS NULL
         AND NOT EXISTS(SELECT 1 FROM withdrawals WHERE network=?4 AND tx=?3)
         AND NOT EXISTS(SELECT 1 FROM payout_cases WHERE network=?4 AND (tx=?3 OR replacement=?3))
         AND NOT EXISTS(SELECT 1 FROM chain_events WHERE network=?4 AND tx=?3)
         AND NOT EXISTS(SELECT 1 FROM deposit_actions WHERE network=?4 AND refund_tx=?3)
-        RETURNING id`).bind(id,actor.id,hash,item.network).first();
+        RETURNING id`).bind(id,actor.id,hash,item.network,session).first();
     }
   }
   guard(changed);

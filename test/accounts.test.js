@@ -72,7 +72,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql","0021_staging_corrections.sql","0022_apple_link.sql","0023_social_email_link.sql","0024_notification_queue.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql","0021_staging_corrections.sql","0022_apple_link.sql","0023_social_email_link.sql","0024_notification_queue.sql","0025_paid_events.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -1102,7 +1102,25 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
     await owner(recoveryPath,{body:approval,status:409});
     assert.equal((await funds()).reserved,2510000);
     logs=resolution==="replace"?[recoveryLog(address7,10000)]:originalLogs;
-    if(kind==="external" && resolution==="retry") receiptFailures=1;
+    if(kind==="external" && resolution==="retry"){
+      // Simulate revocation between permission checks and the final RPC response.
+      const ownerId=Number(ownerUID.slice(1));
+      for(const [change,restore] of [
+        ["UPDATE admins SET enabled=0 WHERE id=?","UPDATE admins SET enabled=1 WHERE id=?"],
+        ["UPDATE admins SET role_id=2 WHERE id=?","UPDATE admins SET role_id=1 WHERE id=?"],
+        ["UPDATE sessions SET expires_at=0 WHERE kind='admin' AND actor=?",
+          "UPDATE sessions SET expires_at=unixepoch()+3600 WHERE kind='admin' AND actor=? AND expires_at=0"]
+      ]){
+        duringReceipt=()=>db.prepare(change).bind(ownerId).run();
+        await owner(recoveryPath,{body:approval,status:409});
+        assert.equal(duringReceipt,null);
+        assert.equal((await last()).attempt,1);
+        assert.equal((await funds()).reserved,2510000);
+        assert.equal(await getId(),approval.caseId);
+        await db.prepare(restore).bind(ownerId).run();
+      }
+      receiptFailures=1;
+    }
     if(kind==="returned"){
       blockTx=original;
       for(blockMode of ["wrong","duplicate"]){

@@ -23,8 +23,13 @@ export async function monitor(env, scheduledTime, report = console.error) {
   if (new Date(scheduledTime).getUTCMinutes() !== 0) return;
   const checks = {
     settlement_mismatch: `SELECT 1 FROM settlements s JOIN orders o ON o.id=s.order_id
-      WHERE o.payable_amount IS NOT (s.credit+s.revenue) OR o.state!='paid' LIMIT 1`,
+      WHERE o.payable_amount IS NOT (s.credit+s.revenue) OR o.state!='paid'
+        OR s.beneficiary IS NOT (CASE WHEN s.reason='refund' THEN o.buyer ELSE o.seller END)
+        OR (s.reason='refund' AND s.revenue<>0) LIMIT 1`,
     negative_balance: "SELECT 1 FROM funds WHERE available<0 OR reserved<0 LIMIT 1",
+    payout_audit_missing: `SELECT 1 FROM withdrawals w WHERE w.status='paid'
+      AND NOT EXISTS(SELECT 1 FROM withdrawal_events e WHERE e.withdrawal=w.id
+        AND e.status='paid' AND e.tx=w.tx) LIMIT 1`,
     duplicate_payout: `SELECT 1 FROM withdrawal_events WHERE status='paid'
       GROUP BY withdrawal HAVING count(*)>1 LIMIT 1`
   };

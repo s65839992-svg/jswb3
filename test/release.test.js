@@ -106,11 +106,20 @@ test("0024 reservation contention, stale cursor, restore and ledger alarms",asyn
     assert.deepEqual(copy.prepare("PRAGMA foreign_key_check").all(),[]);
     console.log("restore replay and verify ms",(performance.now()-start).toFixed(2));
   } finally {copy.close();}
-  sql.exec(`UPDATE settlements SET revenue=revenue+1;
-    CREATE TEMP TABLE withdrawal_events(withdrawal,status);
-    INSERT INTO withdrawal_events VALUES(1,'paid'),(1,'paid')`);
+  sql.exec("UPDATE settlements SET beneficiary=1 WHERE order_id=1");
+  await check();
+  assert.deepEqual(alerts,["settlement_mismatch"]);
+  alerts.length=0;
+  sql.exec(`UPDATE settlements SET beneficiary=2,revenue=revenue+1;
+    CREATE TEMP TABLE withdrawal_events(withdrawal,status,tx);
+    INSERT INTO withdrawal_events VALUES(1,'paid','sample'),(1,'paid','sample')`);
   await check();
   assert.deepEqual(alerts,["settlement_mismatch","duplicate_payout"]);
+  alerts.length=0;
+  sql.exec(`CREATE TEMP TABLE withdrawals(id,status,tx);
+    INSERT INTO withdrawals VALUES(2,'paid','other')`);
+  await check();
+  assert.ok(alerts.includes("payout_audit_missing"));
 });
 
 test("BSC backlog survives rate limiting and resumes from last coverage",async t=>{
@@ -147,8 +156,8 @@ test("monitor isolates unavailable checks and redacts storage errors",async t=>{
   await monitor(env,60000,report);
   assert.deepEqual(alerts,["monitor_unavailable BEP20","scan_unconfigured TRC20"]);
   alerts.length=0;
-  sql.exec(`CREATE TEMP TABLE withdrawal_events(withdrawal,status);
-    INSERT INTO withdrawal_events VALUES(1,'paid'),(1,'paid')`);
+  sql.exec(`CREATE TEMP TABLE withdrawal_events(withdrawal,status,tx);
+    INSERT INTO withdrawal_events VALUES(1,'paid','sample'),(1,'paid','sample')`);
   await monitor(env,0,report);
   assert.deepEqual(alerts,["monitor_unavailable BEP20","scan_unconfigured TRC20",
     "monitor_unavailable negative_balance","duplicate_payout"]);

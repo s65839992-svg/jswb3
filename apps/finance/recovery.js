@@ -1,3 +1,5 @@
+import { financeAuthority } from "./authority.js";
+import { sessionDigest } from "../worker/auth/http.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { configurations,payoutReceipt,payoutFailure } from "../orders/chain.js";
@@ -66,19 +68,19 @@ export async function recover(context,body) {
       handler,started,expected,kind,resolution,replacement,evidence,reviewer)
       SELECT id,attempt,network,tx,confirmed_block,actual_sender,actual_recipient,actual_micros,transfer_index,
         handler,started,amount-fee-delivered,note,?6,?7,?8,?2 FROM withdrawals w
-      WHERE w.id=?1 AND ${eligible} AND ${linked}
+      WHERE w.id=?1 AND ${financeAuthority("withdrawals.review",9,{reviewerOnly:true})} AND ${eligible} AND ${linked}
         AND NOT EXISTS(SELECT 1 FROM deposit_actions d WHERE d.network=w.network AND
           (d.refund_tx=?7 OR (d.tx=?7 AND d.state<>'rejected')))
         AND NOT EXISTS(SELECT 1 FROM withdrawals x WHERE x.network=w.network AND x.tx=?7)
         AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.network=w.network AND c.tx=?7 AND c.decision='approve')
-      ON CONFLICT DO NOTHING RETURNING id`).bind(...args,body.resolution,replacement,reason).first();
+      ON CONFLICT DO NOTHING RETURNING id`).bind(...args,body.resolution,replacement,reason,await sessionDigest(context.request,"admin")).first();
   } else {
     const proposal=await db.prepare("SELECT * FROM payout_cases WHERE id=? AND withdrawal=? AND attempt=? AND decision IS NULL")
       .bind(listingId(body.caseId),id,row.attempt).first();
     noConflict(proposal&&proposal.reviewer!==actor.id);
     if(body.action==="approve") await verify(env,db,row,proposal);
     changed=await db.prepare(`UPDATE payout_cases SET decision=?6,approver=?2,explanation=?7,decided=unixepoch()
-      WHERE id=?8 AND withdrawal=?1 AND reviewer<>?2 AND decision IS NULL
+      WHERE id=?8 AND ${financeAuthority("owner",9)} AND withdrawal=?1 AND reviewer<>?2 AND decision IS NULL
       AND EXISTS(SELECT 1 FROM withdrawals w WHERE w.id=?1 AND ${eligible}
         AND (?6='reject' OR (${linked} AND w.confirmed_block IS payout_cases.block
           AND w.actual_sender IS payout_cases.sender AND w.actual_recipient IS payout_cases.recipient
@@ -87,7 +89,7 @@ export async function recover(context,body) {
           AND NOT EXISTS(SELECT 1 FROM payout_cases x WHERE x.network=w.network AND x.tx=payout_cases.replacement AND x.decision='approve')
           AND NOT EXISTS(SELECT 1 FROM deposit_actions d WHERE d.network=w.network AND d.refund_tx=payout_cases.replacement)
           AND NOT EXISTS(SELECT 1 FROM chain_events x WHERE x.network=w.network AND x.tx=payout_cases.replacement))))
-      RETURNING id`).bind(...args,body.action,reason,proposal.id).first();
+      RETURNING id`).bind(...args,body.action,reason,proposal.id,await sessionDigest(context.request,"admin")).first();
   }
   noConflict(changed);
   return json({ok:true,destination:"/admin/withdrawals?id="+id});

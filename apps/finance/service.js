@@ -1,3 +1,5 @@
+import { financeAuthority } from "./authority.js";
+import { sessionDigest } from "../worker/auth/http.js";
 import { parameters } from "../admin/parameters.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { currentUser } from "../worker/auth/users.js";
@@ -35,9 +37,11 @@ export async function apply(context,body) {
   const db=context.db;
   const row=await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee)
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8 FROM funds f JOIN users u ON f.id=u.id
-    WHERE NOT EXISTS(SELECT 1 FROM payout_wallets WHERE network=?3 AND token=?4 AND address=?6 AND revoked IS NULL) AND u.id=?1 AND u.frozen=0 AND f.available>=?7 AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
+    WHERE NOT EXISTS(SELECT 1 FROM payout_wallets WHERE network=?3 AND token=?4 AND address=?6 AND revoked IS NULL) AND u.id=?1 AND u.frozen=0
+      AND u.email IS NOT NULL AND EXISTS(SELECT 1 FROM sessions WHERE digest=?9 AND kind='user' AND actor=?1 AND expires_at>unixepoch())
+      AND f.available>=?7 AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
     ON CONFLICT(applicant,submission) DO NOTHING RETURNING id`)
-    .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee).first();
+    .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee,await sessionDigest(context.request,"user")).first();
   if (!row) {
     const prior=await db.prepare("SELECT id FROM withdrawals WHERE applicant=? AND submission=? AND network=? AND recipient=? AND amount=?")
       .bind(user.id,key,network,recipient,amount).first();
@@ -85,7 +89,7 @@ export async function handle(context,body) {
   const row=await context.db.prepare(`UPDATE withdrawals SET suggested=coalesce(?8,suggested),status=?1,operator=?2,note=?3,updated=unixepoch(),
       started=CASE WHEN ?1='processing' THEN unixepoch() ELSE started END,
       handler=CASE WHEN ?1='processing' THEN ?2 ELSE handler END,tx=coalesce(?4,tx),checked=0
-    WHERE id=?5 AND attempt=?10 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
+    WHERE id=?5 AND ${financeAuthority(review?"withdrawals.review":"withdrawals.manage",11)} AND attempt=?10 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
       AND (?7!='claim' OR (operator<>?2 AND EXISTS(
         SELECT 1 FROM withdrawal_events e WHERE e.withdrawal=withdrawals.id
           AND e.status='approved' AND e.actor=withdrawals.operator)))
@@ -100,7 +104,7 @@ export async function handle(context,body) {
       AND NOT EXISTS(SELECT 1 FROM chain_events e WHERE e.network=withdrawals.network AND e.tx=?4 AND e.order_id IS NOT NULL)
       AND (?1 NOT IN ('approved','processing') OR EXISTS(SELECT 1 FROM users WHERE id=applicant AND frozen=0))
       AND NOT EXISTS(SELECT 1 FROM withdrawals w WHERE w.network=withdrawals.network AND w.tx=?4)
-    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId,attempt).first();
+    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId,attempt,await sessionDigest(context.request,"admin")).first();
   requireCondition(row,409,"withdraw_conflict");
   return json({ok:true,destination:"/admin/withdrawals"});
 }
