@@ -1,6 +1,8 @@
 # JSwb3 项目进度
 
 > 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](batch-17-staging.md) · [PRD v0.36](https://docs.google.com/document/d/1UXmo-wadKscODfYwr9BD8mPRLskt2ojD/edit)。仅限 staging，暂不合并。
+> 第 17 批第七轮完成申请服务往返优化、预发绑定检查和隔离告警演练。详见[尾延迟和权限验证](batch-17-staging.md#第七轮独立验收--尾延迟告警积压与资金处理权限)。真实值班实收、独立签名托管及长期远程容量仍待验。
+
 
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 
