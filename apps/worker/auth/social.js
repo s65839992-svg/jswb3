@@ -1,7 +1,8 @@
+import {finishSignIn} from "./registration.js";
 import { appleSettings, appleSecret, appleMailbox, appleLinks } from "./apple.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { digest, randomToken } from "./crypto.js";
-import { cookie, cookieValue, destination, limit, now, redirect, requireCondition, sessionCookie } from "./http.js";
+import { cookie, cookieValue, destination, limit, now, redirect, requireCondition } from "./http.js";
 
 const providers = {
   apple: { name: "Apple ID", scope: "email", authorize: "https://appleid.apple.com/auth/authorize",
@@ -151,8 +152,8 @@ export async function socialLogin(context, provider, action) {
     console.info("apple-link-status "+outcome);
   }
   requireCondition(user && !user.frozen, 403, "credentials");
-  const headers = new Headers({ Location: destination(flow.destination), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
-  headers.append("Set-Cookie", await sessionCookie(context, "user", user.id));
+  const {headers,target}=await finishSignIn(context,user.id,flow.destination);
+  headers.set("Location",target);
   headers.append("Set-Cookie", flowCookie("",0));
   return new Response(null, { status: 303, headers });
 }

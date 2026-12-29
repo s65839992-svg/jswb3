@@ -76,7 +76,7 @@ function invitationDetails(terms, buyer, showPrincipal=true) {
     fact("质保天数","Warranty days",terms.warrantyDays);
 }
 
-export async function invitations(db,user,before,{role,status,q,query,invites},route="/my/orders") {
+export async function invitations(db,user,before,{role,status,q,query,invites},route="/my/orders",launch={}) {
   const {results} = await db.prepare(`
     SELECT count(*) OVER() AS filtered_total, i.*,o.id AS order_id,o.principal AS current_principal,o.created_at AS ordered_at,o.paid_at,o.deadline,o.state,o.result,o.hold,o.submitted,o.cycle,o.review_until FROM invitations i LEFT JOIN fulfillment o ON o.invitation_id=i.id
     WHERE ?1 IN (creator,recipient) ${orderWhere(true)}
@@ -85,13 +85,14 @@ export async function invitations(db,user,before,{role,status,q,query,invites},r
       coalesce((SELECT changed FROM trade_activity WHERE source='order' AND ref=o.id),0)) DESC,i.id DESC
     LIMIT ${tradePageSize} OFFSET coalesce(?2,0)
   `).bind(user.id,before,role,status,q).all();
-  if (!results.length && before) return invitations(db,user,null,{role,status,q,query,invites},route);
+  if (!results.length && before) return invitations(db,user,null,{role,status,q,query,invites},route,launch);
   const items = results.map(item=>{
     const until = item.created_at+3600;
     let action = words("等待对方确认","Awaiting acceptance");
     if (item.order_id && ["ready","pay"].includes(item.state) && item.deadline && item.deadline<=now()) action = words("付款已到期，等待核对","Payment window ended, checking")+orderLink(item.order_id);
     else if (item.order_id) action = orderLink(item.order_id);
     else if (now()>=until) action = words("邀请已超时关闭","Invitation expired");
+    else if (launch.orders===false) action=words("新订单已暂停","New orders paused");
     else if (item.recipient===user.id) action = form("/api/orders/accept",
       hidden("id",item.id)+submit("确认上述条款","Accept these terms"));
     const terms = JSON.parse(item.terms);
@@ -178,8 +179,8 @@ export async function orderPage(context,id) {
     fact("基准金额","Original amount",money(order.original_amount)+" USDT")+
     fieldRow("平台优惠承担方","Discount payer",order.discount_payer==="seller"?words("商家","Merchant"):words("平台","Platform"));
   if (timed && !due) content += countdown(order.deadline,"付款剩余","Time left");
-  if (order.state==="ready" && buyer && !due) {
-    const configs = configurations(context.env);
+  if (context.launch?.orders!==false && order.state==="ready" && buyer && !due) {
+    const configs = configurations(context.env).filter(c=>!context.launch||context.launch.networks.includes(c.network));
     content += timed ? "<p>"+words("仅限测试网。选择网络不会重置付款倒计时。","Testnet only. Choosing a network does not reset the timer.")+"</p>" : "<p>"+words("仅限测试网。选择网络后生成固定金额并开始 45 分钟付款计时。",
       "Testnet only. Selecting a network fixes the amount and starts a 45-minute window.")+"</p>";
     if (!configs.length) content += words("测试网配置待补齐","Testnet configuration pending");
@@ -199,7 +200,7 @@ export async function orderPage(context,id) {
     const awaitingArm=stagingHost(context.url) && order.state==="pay" && order.network==="BEP20" &&
       terms.kind==="sell-account" && terms.title===sampleTitle && !drill;
     if(awaitingArm) content+='<p class="notice">'+words("预发样本尚未启用，请先联系超级管理员，暂勿转账。","Staging sample not armed. Contact the super admin before sending.")+'</p>';
-    if (buyer && order.state==="pay" && !due && !awaitingArm) {
+    if ((!context.launch||context.launch.networks.includes(order.network)) && buyer && order.state==="pay" && !due && !awaitingArm) {
       const address = await displayAddress(order.network,order.address);
       content += fact("测试代币合约","Test token contract",await displayAddress(order.network,order.token))+
         fact("测试收款地址","Test recipient",address)+
@@ -476,10 +477,10 @@ export async function adminOrders({db,url},manager) {
   return {...page(["交易订单","Orders"],html+(total?"":words("暂无记录","No records"))+pager(url,n,total)),admin:true};
 }
 
-export async function escrowPage({db,url},user,overview) {
+export async function escrowPage({db,url,launch={}},user,overview) {
   const cursor=url.searchParams.get("invites");
   const list=await invitations(db,user,cursor?listingId(cursor):null,
-    {role:"",status:"",q:"",query:""},url.pathname);
+    {role:"",status:"",q:"",query:""},url.pathname,launch);
   const intro=overview?words("双方确认条款后付款，凭证验收后放款。","Agree on terms before payment. Release follows acceptance."):
     '<a href="/my">← '+words("个人中心","My account")+'</a>';
   const config=await parameters(db);
@@ -488,7 +489,7 @@ export async function escrowPage({db,url},user,overview) {
       ["邀请确认","Invitation",words("60 分钟","60 min")],["付款时限","Payment",words("45 分钟","45 min")]]
       .map(([zh,en,value])=>'<dt>'+words(zh,en)+'</dt><dd>'+value+'</dd>').join("")+'</dl></aside>';
   return page(overview?["担保交易","Escrow"]:["担保邀请","Invitations"],
-    '<div class="between detail-meta">'+intro+'<a class="btn primary" href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a></div>'+
+    '<div class="between detail-meta">'+intro+(launch.orders===false?"":'<a class="btn primary" href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a>')+'</div>'+
     '<div class="listing-detail escrow"><section id="invites">'+
     (overview?'<h2>'+words("我的担保订单与邀请","My escrow orders and invitations")+'</h2>':"")+
     (list||words("暂无担保订单或邀请。","No escrow orders or invitations yet."))+'</section>'+rules+'</div>');

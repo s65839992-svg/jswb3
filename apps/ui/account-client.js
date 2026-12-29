@@ -1,6 +1,9 @@
 "use strict";
 
 const messages = {
+  registration_expired:["注册验证已失效，请返回登录并重新验证。","Registration expired. Return to sign-in and verify again."],
+  registration_changed:["审核稿已更新，请刷新页面重新阅读。","The drafts changed. Refresh and review them again."],
+  registration_required:["请确认用户协议并阅读隐私政策。","Accept the terms and acknowledge the privacy notice."],
   withdraw_self_claim:["你已审核本单，请由其他有出款权限的管理员领取。","You approved this request. Another authorized payout operator must claim it."],
   admin_changed:["当前登录账号与页面不一致。请刷新页面，核对账号后再操作。","The signed-in account changed. Refresh and verify the account."],
   price_conflict:["订单或付款状态已变化，或暂时无法生成新付款金额。请刷新后核对。","Order changed or no new payment amount is available. Refresh and check."],
@@ -13,6 +16,12 @@ const messages = {
   balance_low:["可提现余额不足或申请已变化，请刷新。","Insufficient available funds or request changed. Refresh."],
   withdraw_conflict:["状态已变化或交易哈希已使用，请核查原申请。","State changed or hash already used. Check the original request."],
   delivery_period:["交付期限请填写整数天或小时，如 3 天。","Use whole days or hours, e.g. 3 days."],
+  login_unknown:["未收到登录确认。请刷新核对登录状态，若仍未登录，请重新登录。","Sign-in unconfirmed. Refresh to check your session before signing in again."],
+  mail_unknown:["未收到发送确认，请先查看邮箱和垃圾邮件，稍后再试。","Delivery unconfirmed. Check your inbox and spam before retrying."],
+  offline:["网络已断开。已保留当前页面内容，请联网后核对状态再提交。","Offline. Your entries remain on this page. Check the status before retrying."],
+  case_unknown:["未收到售后提交确认，请先查看订单状态，勿重复提交。","Case submission unconfirmed. Check the order before submitting again."],
+  upload_expired:["续传已过期，尚未提交申请。请手动重试以重新上传所有截图。","Resume expired. No case was submitted. Retry manually to upload all screenshots again."],
+  upload_interrupted:["截图上传中断，尚未提交申请。请保留本页，联网后重试。","Upload interrupted. No case was submitted. Keep this page open and retry when connected."],
   images:["最多 10 张 PNG、JPEG 或 WebP 截图，每张不超过 5 MB。","Up to 10 PNG, JPEG or WebP images, 5 MB each."],
   match_type:["请先选择联系方式类型","Choose a contact type first"],
   invite_same:["请检查买家/商家邮箱是否正确，请输入正确的邮箱。","Check the buyer and merchant emails and enter the correct addresses."],
@@ -36,6 +45,9 @@ const messages = {
   password_length: ["密码须为 12–128 个字符。", "Use a password with 12–128 characters."],
   email_unavailable: ["预发邮件服务暂不可用。", "Staging email is unavailable."],
   admin_unavailable: ["预发管理员凭证尚未配置。", "Staging administrator credentials are unavailable."],
+  launch_changed: ["配置已更新或名单无效，请刷新并核对。","Refresh and verify the current policy and roster."],
+  launch_paused: ["当前阶段、账户资格或暂停设置不允许此操作。","This action is unavailable under the current stage, eligibility or pause settings."],
+  launch_limit: ["已超过交易、提现或未结算限额。","A trading, withdrawal or outstanding balance limit was exceeded."],
   email_conflict: ["此邮箱已有归属，请联系客服核验。", "This email already belongs to an account. Contact support for verification."],
   email_already_bound: ["该账号已有验证邮箱。", "This account already has a verified email."],
   rate: ["操作过于频繁，请稍后再试。", "Too many attempts. Try again later."],
@@ -69,6 +81,15 @@ function copyFor(element, zh, en) {
   return element;
 }
 
+// Translate the message and action independently so switching languages
+// never replaces the link or progress indicator with plain text.
+function richFeedback(output,zh,en){
+  delete output.dataset.zh;
+  delete output.dataset.en;
+  output.dataset.error=true;
+  output.replaceChildren(copyFor(make("span"),zh,en));
+}
+
 function feedback(output, code, error = false) {
   copyFor(output, ...(messages[code] ?? messages.error));
   output.dataset.error = error;
@@ -80,7 +101,8 @@ document.querySelector("#language").addEventListener("click", async event => {
   const next = localize("en", "zh");
   try {
     const response = await fetch("/api/language?lang=" + next);
-    if (!response.ok) return;
+    if (!response.ok) throw Error("language");
+    document.querySelector("#language-status")?.remove();
     document.body.dataset.locale = next;
     document.documentElement.lang = next === "en" ? "en" : "zh-CN";
     document.title = localize(document.body.dataset.titleZh, document.body.dataset.titleEn);
@@ -93,15 +115,50 @@ document.querySelector("#language").addEventListener("click", async event => {
     const url = new URL(location.href);
     url.searchParams.delete("lang");
     history.replaceState(null, "", url);
+  } catch {
+    const status=document.querySelector("#language-status")||document.createElement("p");
+    status.id="language-status";
+    status.setAttribute("role","alert");
+    copyFor(status,"语言切换失败，请重试。","Language change failed. Please retry.");
+    document.querySelector("main").prepend(status);
   } finally {
     button.disabled = false;
   }
 });
 
+async function timedJson(url,options,ms) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),ms);
+  try {
+    const response=await fetch(url,{...options,redirect:"error",signal:controller.signal});
+    return {response,result:await response.json()};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function api(endpoint, body) {
-  const response = await fetch(endpoint, body == null ? undefined : {
+  const options=body == null ? undefined : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+  };
+  if(endpoint==="/api/orders/dispute"){
+    if(navigator.onLine===false)throw Error("offline");
+    const {response,result}=await timedJson(endpoint,options,20000).catch(()=>{throw Error("case_unknown");});
+    if(response.status>=400&&response.status<500&&result?.error)throw Error(result.error);
+    if(!response.ok||result?.ok!==true||result.destination!=="/orders/"+body.id)throw Error("case_unknown");
+    return result;
+  }
+  const login=endpoint==="/api/user/login";
+  if(login||endpoint==="/api/email/code"){
+    const unknown=login?"login_unknown":"mail_unknown";
+    const {response,result}=await timedJson(endpoint,options,20000).catch(()=>{throw Error(unknown);});
+    if(!response.ok)throw Error(result?.error||unknown);
+    if(result?.ok!==true||login&&(typeof result.destination!=="string"||
+       !result.destination.startsWith("/")||new URL(result.destination,location.href).origin!==location.origin))
+      throw Error(unknown);
+    return login?result:{ok:true};
+  }
+  const response=await fetch(endpoint,options);
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
   return result;
@@ -121,6 +178,12 @@ function payload(form) {
   for (const group of form.querySelectorAll("[data-multiple]")) {
     const name = group.dataset.multiple;
     values[name] = new FormData(form).getAll(name);
+  }
+  if(form.hasAttribute("data-launch")){
+    values.revision=Number(values.revision);
+    if(values.id) values.id=Number(values.id);
+    if(values.action==="configure") values.members=values.members.split(/[\s,，]+/).filter(Boolean);
+    for(const key of ["approved","trc","networkApproved","reconciled"]) values[key]=values[key]==="on";
   }
   values.language = document.body.dataset.locale;
   return values;
@@ -182,9 +245,31 @@ function validateListing(form) {
   return true;
 }
 
+// Keep progress in memory only. Never retry a financial or case submission automatically.
+const uploads=new WeakMap();
+window.addEventListener("online",()=>{
+  for(const output of document.querySelectorAll("output[data-upload-progress]")){
+    const state=uploads.get(output.closest("form"));
+    if(!state||output.querySelector("[data-online-hint]"))continue;
+    const hint=make("span");
+    hint.dataset.onlineHint="true";
+    if(Date.now()<state.started||Date.now()-state.started>=3000000){
+      output.replaceChildren();
+      uploads.delete(output.closest("form"));
+      delete hint.dataset.onlineHint;
+      copyFor(hint,"续传已过期，请手动重试，将重新上传全部截图。","Resume expired. Retry manually to upload all screenshots again.");
+    }else copyFor(hint,"网络已重新连接，请手动重试。","Back online. Retry manually.");
+    output.append(" ",hint);
+  }
+});
+window.addEventListener("offline",()=>{
+  for(const hint of document.querySelectorAll("[data-online-hint]"))hint.remove();
+});
+const invalidImages=files=>files.length>10||files.some(f=>!f.size||f.size>5242880||!["image/png","image/jpeg","image/webp"].includes(f.type));
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (!form.dataset.api) return;
+  if(form.dataset.unconfirmed||form.getAttribute("aria-busy")==="true"){event.preventDefault();return;}
   if (form.hasAttribute("data-release")) {
     event.preventDefault();
     const action=event.submitter?.textContent.trim()||"";
@@ -215,11 +300,22 @@ document.addEventListener("submit", async event => {
   }
   if (form.matches("[data-listing-form]") && !validateListing(form)) return;
   if (Object.hasOwn(form.dataset, "confirmListing") && !confirm(localize("确认取消此发布？", "Cancel this listing?"))) return;
-  const button = event.submitter ?? form.querySelector("button");
+  const button = event.submitter ?? form.querySelector('button[type="submit"],button:not([type])');
+  if(!button)return;
+  form.setAttribute("aria-busy","true");
   button.disabled = true;
   const output = form.querySelector("output");
+  const picker=form.querySelector('input[type="file"]');
+  if(output)delete output.dataset.uploadProgress;
+  const locked=[];
   try {
     const body = payload(form);
+    if(form.dataset.api==="/api/orders/dispute"){
+      for(const field of form.querySelectorAll("input:enabled,textarea:enabled,select:enabled,button:enabled")){
+        locked.push(field);
+        field.disabled=true;
+      }
+    }
     if (form.hasAttribute("data-payout")) {
       body.recipient=body.recipient.trim();
       const net=netAmount(body.amount,body.fee);
@@ -229,23 +325,45 @@ document.addEventListener("submit", async event => {
         localize("净到账","Net")+" "+net+" USDT",localize("确认申请测试提现？","Submit test withdrawal?")];
       if (!confirm(lines.join("\n"))) return;
     }
-    const pictures = form.querySelector('input[type="file"]')?.files;
-    if (pictures?.length) {
-      if (pictures.length>10 || [...pictures].some(f=>f.size>5242880)) throw new Error("images");
-      body.batch=crypto.randomUUID();
-      body.count=pictures.length;
-      for (let slot=0;slot<pictures.length;slot++) {
-        const query=new URLSearchParams({id:body.id,batch:body.batch,slot});
-        const response=await fetch("/api/orders/evidence?"+query,{method:"POST",body:pictures[slot]});
-        if (!response.ok) {
-          const {error}=await response.json();
-          throw new Error(response.status===409 && error==="conflict" ? "evidence_conflict" : error);
-        }
+    if (picker?.files.length) {
+      const files=Array.from(picker.files);
+      if(invalidImages(files))throw Error("images");
+      picker.disabled=true;
+      let state=uploads.get(form);
+      if(!state||state.id!==body.id||state.started>Date.now()||Date.now()-state.started>=3000000||
+         files.length!==state.files.length||files.some((file,i)=>file!==state.files[i])){
+        state={id:body.id,batch:crypto.randomUUID(),started:Date.now(),files,next:0};
+        uploads.set(form,state);
       }
+      if(navigator.onLine===false)throw Error(state.next?"upload_interrupted":"offline");
+      const checkExpiry=()=>{
+        const age=Date.now()-state.started;
+        if(age<0||age>=3000000){
+          uploads.delete(form);
+          throw Error("upload_expired");
+        }
+      };
+      body.batch=state.batch;
+      body.count=files.length;
+      for(;state.next<files.length;state.next++){
+        if(navigator.onLine===false)throw Error("upload_interrupted");
+        checkExpiry();
+        const slot=state.next;
+        copyFor(output,"正在上传截图 "+(slot+1)+"/"+files.length,"Uploading screenshot "+(slot+1)+"/"+files.length);
+        const query=new URLSearchParams({id:body.id,batch:state.batch,slot});
+        const {response,result}=await timedJson("/api/orders/evidence?"+query,
+          {method:"POST",body:files[slot]},30000).catch(()=>({}));
+        if(response?.status===409&&result?.error==="conflict"){
+          uploads.delete(form);
+          throw Error("evidence_conflict");
+        }
+        if(!response?.ok||result?.ok!==true)throw Error(result?.error||"upload_interrupted");
+      }
+      checkExpiry();
     }
     const result = await api(form.dataset.api, body);
-    if(form.hasAttribute("data-parameters")&&!confirm(localize("确认保存系统参数？已有订单、邀请及提现申请保持原规则。","Save parameters? Existing orders, invitations and withdrawals retain their terms.")))return;
-  if(form.dataset.api==="/api/admin/role" && body.id===1){
+    uploads.delete(form);
+    if(form.dataset.api==="/api/admin/role" && body.id===1){
       location.reload();
       return;
     }
@@ -271,7 +389,7 @@ document.addEventListener("submit", async event => {
     feedback(output, form.dataset.copyEmail ? "sent" : "done");
     if (form.dataset.reloadList) await lists.get(form.dataset.reloadList)?.load();
   } catch (error) {
-    const code=form.hasAttribute("data-invite") && error.message==="invalid_email" ? "invite_invalid" : error.message;
+    const code=error instanceof TypeError&&typeof navigator!=="undefined"&&navigator.onLine===false?"offline":form.hasAttribute("data-invite") && error.message==="invalid_email" ? "invite_invalid" : error.message;
     if(code==="market_min"||code==="escrow_min"){
       const field=form.elements.amount||form.elements.price||form.elements.min;
       showProblem(form,field,localize("发布金额不能低于 "+form.dataset.floor+" USDT，请刷新核对。","Minimum amount: "+form.dataset.floor+" USDT. Refresh to confirm."));
@@ -286,11 +404,36 @@ document.addEventListener("submit", async event => {
     if(form.matches("[data-listing-form]") && name) {
       showProblem(form,form.querySelector('[name="'+name+'"]'),localize(...messages[code]));
     } else {
-      feedback(output,error.message,true);
+      if((code==="upload_interrupted"||code==="offline"&&uploads.get(form)?.next)&&picker&&uploads.has(form)){
+        const state=uploads.get(form);
+        richFeedback(output,...messages[code]);
+        const progress=make("span");
+        output.append(" ",copyFor(progress,"已确认 "+state.next+"/"+state.files.length+" 张。","Confirmed "+state.next+"/"+state.files.length+" images."));
+        output.dataset.uploadProgress="true";
+      }else if((code==="upload_expired"||code==="evidence_conflict")&&picker){
+        feedback(output,code,true);
+        output.dataset.uploadProgress="true";
+      }else if(code==="case_unknown"&&form.dataset.api==="/api/orders/dispute"){
+        form.dataset.unconfirmed="true";
+        richFeedback(output,...messages[code]);
+        const link=make("a");
+        const id=form.elements.namedItem("id")?.value;
+        link.href=/^[1-9][0-9]*$/.test(id)?"/orders/"+id:"/my/orders";
+        output.append(" ",copyFor(link,"查看订单","Check order"));
+        link.focus();
+      }else if(code==="email_conflict"&&form.id==="bind-email"&&document.querySelector("#link-existing")){
+        richFeedback(output,"该邮箱已注册。请重新获取关联验证码，绑定码不能用于关联。","This email is registered. Request a new linking code. Binding codes cannot be used here.");
+        const link=make("a");
+        link.href="#link-existing";
+        output.append(" ",copyFor(link,"关联已有账户","Link existing account"));
+      }else feedback(output,code,true);
       if(form.matches("[data-listing-form]")) output.scrollIntoView({block:"center"});
     }
   } finally {
-    button.disabled = false;
+    for(const field of locked)field.disabled=false;
+    if(picker&&!locked.includes(picker)&&form.dataset.api!=="/api/orders/dispute")picker.disabled=false;
+    form.removeAttribute("aria-busy");
+    button.disabled = !!form.dataset.unconfirmed;
   }
 });
 
@@ -600,17 +743,31 @@ for (const form of document.querySelectorAll("[data-listing-form]")) {
   update();
 }
 const watch=document.querySelector("[data-watch-order]");
+let paymentCheck=0;
+function clearCopyFeedback(){
+  for(const button of document.querySelectorAll("[data-copy]")){
+    const output=button.parentElement.querySelector("output");
+    if(!output) continue;
+    output.textContent="";
+    for(const key of ["zh","en","error"]) delete output.dataset[key];
+  }
+}
 async function paymentCurrent() {
   if(!watch) return true;
+  const check=++paymentCheck;
   try {
     const row=await api("/api/orders/version?id="+watch.dataset.watchOrder);
+    if(check!==paymentCheck) return false;
     if((watch.dataset.armed && String(row.armed)!==watch.dataset.armed) || String(row.price_version)!==watch.dataset.version || row.state!==watch.dataset.state){
+      clearCopyFeedback();
       location.reload();
       return false;
     }
     watch.textContent="";
     return true;
   } catch {
+    if(check!==paymentCheck) return false;
+    clearCopyFeedback();
     watch.textContent=localize("无法核对最新金额，请暂停付款并刷新。","Cannot verify the amount. Do not pay until refreshed.");
     return false;
   }
@@ -623,12 +780,18 @@ if(watch){
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     const output = button.parentElement.querySelector("output");
+    let check;
     try {
-      if(watch && !await paymentCurrent()) return;
+      if(watch){
+        clearCopyFeedback();
+        const valid=paymentCurrent();
+        check=paymentCheck;
+        if(!await valid || check!==paymentCheck) return;
+      }
       await navigator.clipboard.writeText(button.dataset.copy);
-      feedback(output,"copied");
+      if(!watch||check===paymentCheck) feedback(output,"copied");
     } catch {
-      feedback(output,"error",true);
+      if(!watch||check===paymentCheck) feedback(output,"error",true);
     }
   });
 }
@@ -636,17 +799,52 @@ for (const button of document.querySelectorAll("[data-copy]")) {
 for (const preview of document.querySelectorAll(".previews")) {
   const input = preview.closest("form").querySelector('input[type="file"]');
   input.addEventListener("change", () => {
+    uploads.delete(input.form);
+    const progress=input.form.querySelector("output[data-upload-progress]");
+    if(progress){
+      progress.replaceChildren();
+      delete progress.dataset.uploadProgress;
+      delete progress.dataset.zh;
+      delete progress.dataset.en;
+    }
     preview.replaceChildren();
     const files = [...input.files];
-    if (files.length>10 || files.some(file=>file.size>5242880 || !["image/png","image/jpeg","image/webp"].includes(file.type))) {
-      input.value="";
+    input.removeAttribute("aria-invalid");
+    if(files.length){
+      const remove=copyFor(make("button"),"移除全部截图","Remove all screenshots");
+      remove.type="button";
+      remove.addEventListener("click",()=>{
+        if(input.disabled)return;
+        input.value="";
+        input.dispatchEvent(new Event("change"));
+        input.focus();
+      });
+      preview.append(remove);
+    }
+    if(invalidImages(files)){
+      input.setAttribute("aria-invalid","true");
       preview.append(copyFor(make("p"),"请重新选择最多 10 张 PNG、JPEG 或 WebP，每张不超过 5 MB。","Choose up to 10 PNG, JPEG or WebP files, 5 MB each."));
       return;
     }
-    for (const file of files) {
+    for (const [index,file] of files.entries()) {
+      const card=make("div");
+      preview.append(card);
       const image = make("img");
       image.alt = file.name;
-      preview.append(image);
+      card.append(image);
+      if(files.length>1&&typeof DataTransfer==="function"){
+        const drop=copyFor(make("button"),"移除第 "+(index+1)+" 张","Remove image "+(index+1));
+        drop.type="button";
+        drop.addEventListener("click",()=>{
+          if(input.disabled)return;
+          const next=new DataTransfer();
+          files.forEach((f,i)=>{if(index!==i)next.items.add(f);});
+          input.files=next.files;
+          input.dispatchEvent(new Event("change"));
+          input.focus();
+        });
+        card.append(drop);
+      }
       const reader = new FileReader();
       reader.onload = () => { if (image.isConnected) image.src = reader.result; };
       reader.readAsDataURL(file);

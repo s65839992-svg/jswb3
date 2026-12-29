@@ -37,3 +37,15 @@ test("Sign-in and binding codes stay out of subjects, previews and links",()=>{
     }
   }
 });
+
+import {destination} from "../apps/worker/auth/http.js";
+test("transaction links survive sign-in without allowing arbitrary redirect parameters",()=>{
+  for(const event of Object.keys(messages)){
+    const mail=noticeMail(sender,event,42);
+    const link=new URL(mail.text.match(/https:\/\/[^\s]+/)[0]);
+    assert.equal(destination(link.pathname+link.search),link.pathname+link.search,event);
+  }
+  for(const bad of ["/my/orders?match=0","/my/orders?match=12&next=https://example.invalid",
+    "/my/balance?view=activity&ref=1#bad","//example.invalid","/my/orders?tab=invites&q=-1"])
+    assert.equal(destination(bad),"/my");
+});

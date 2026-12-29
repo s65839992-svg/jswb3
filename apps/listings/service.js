@@ -121,7 +121,7 @@ export async function moderateListing(context, body) {
 
 export const listingNumber = id => "L" + String(id).padStart(6,"0");
 
-export async function listListings({ db, url }, scope, actor) {
+export async function listListings({ db, url, launch }, scope, actor) {
   const q = (url.searchParams.get("q") ?? "").trim().slice(0,120);
   const publicList = scope === "market" || scope === "demand";
   const platform = publicList ? url.searchParams.get("platform") : null;
@@ -129,6 +129,7 @@ export async function listListings({ db, url }, scope, actor) {
   const status = url.searchParams.get("status");
   const number=scope==="admin"?(url.searchParams.get("number")||"").slice(0,20):"";
   const where = [];
+  if(publicList && launch?.accounts===false) where.push("kind NOT IN ('sell-account','buy-account')");
   const values = [];
   if(number){where.push("id=?");values.push(number.replace(/^L/i,""));}
   if (scope === "market" || scope === "demand") {
@@ -189,7 +190,7 @@ export async function adminListings(context) {
 export async function listingDetail(context, id) {
   const item = await context.db.prepare("SELECT id,owner_id,kind,title,channel,contact,details,status,created_at FROM listings WHERE id=?").bind(id).first();
   requireCondition(item, 404, "not_found");
-  if (item.status !== "open") {
+  if (item.status !== "open" || (context.launch?.accounts===false && item.kind.endsWith("-account"))) {
     const user = await currentUser(context);
     requireCondition(user?.id === item.owner_id, 404, "not_found");
   }

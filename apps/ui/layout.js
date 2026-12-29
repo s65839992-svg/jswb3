@@ -4,9 +4,9 @@ import { styles } from "./styles.js";
 import { escape, words } from "./markup.js";
 export * from "./markup.js";
 
-export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, customHeading, sitemap, links, sidebar, toolbar }) {
+export function layout({ title, heading, locale, content, admin = false, path, signedIn, home, customHeading, sitemap, launch, links, sidebar, toolbar }) {
   const english = locale === "en";
-  const site = admin ? null : shell(path, signedIn, english, links);
+  const site = admin ? null : shell(path, signedIn, english, links, launch);
   const nav = '<a href="/admin/">' + words("管理工作台", "Admin workspace") + "</a>";
   if (sitemap) content = site.map;
   const headingText = words(...heading);
@@ -76,7 +76,7 @@ ${adminStyles}
 ` : styles}
 ${tradeStyles}
 </style>
-<script src="/assets/account.js?v=29" defer></script>
+<script src="/assets/account.js?v=46" defer></script>
 </head>
 <body data-locale="${locale}" data-title-zh="${escape(title[0])}" data-title-en="${escape(title[1])}">
 ${admin ? `${translate(sidebar||"")}<header>${translate(toolbar||nav)}<a href="/">${translate(words("返回前台","Back to site"))}</a>

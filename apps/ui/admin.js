@@ -65,6 +65,7 @@ export function adminPage(admin,key) {
         permissionCheckbox("users.read", ["查看用户", "View users"]) +
         permissionCheckbox("users.write", ["编辑和冻结用户", "Edit and freeze users"]) +
         permissionCheckbox("audit.read", ["查看操作记录", "View audit log"]) +
+        permissionCheckbox("launch.review",["独立复核开放策略","Review rollout requests"]) +
         permissionCheckbox("finance.read",["查看资金","View funds"]) +
         permissionCheckbox("withdrawals.review",["审核提现","Review withdrawals"]) +
         permissionCheckbox("withdrawals.manage",["处理出款","Process payouts"]) +

@@ -1,6 +1,6 @@
-import { parameters } from "../admin/parameters.js";
+import { financeAuthority } from "./authority.js";
+import { sessionDigest } from "../worker/auth/http.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
-import { currentUser } from "../worker/auth/users.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { listingId } from "../listings/service.js";
 import { configurations,payoutReceipt,payoutFailure } from "../orders/chain.js";
@@ -18,7 +18,14 @@ export function micros(input,fee) {
 }
 
 export async function apply(context,body) {
-  const user=await currentUser(context);
+  const db=context.db;
+  const session=await sessionDigest(context.request,"user");
+  // One preflight read. The reservation below still checks mutable state atomically.
+  const user=session && await db.prepare(`SELECT u.id,u.email,p.enabled,p.withdraw_fee
+    FROM sessions s JOIN users u ON u.id=s.actor
+    LEFT JOIN system_parameters p ON p.id=1
+    WHERE s.digest=? AND s.kind='user' AND s.expires_at>unixepoch() AND u.frozen=0`)
+    .bind(session).first();
   requireCondition(user,401,"login_required");
   requireCondition(user.email,403,"verify_email");
   const config=configurations(context.env).find(c=>c.network===body.network);
@@ -26,18 +33,26 @@ export async function apply(context,body) {
   const {network,address,token}=config;
   const recipient=await destination(network,body.recipient);
   requireCondition(![address,token,"0x"+"0".repeat(40)].includes(recipient),400,"address_invalid");
-  const policy=await parameters(context.db);
+  const policy=user;
   requireCondition(policy.enabled,409,"withdraw_paused");
   requireCondition(String(policy.withdraw_fee)===(body.fee??"2500000"),409,"parameters_changed");
   const amount=micros(body.amount,policy.withdraw_fee);
   const key=clean(body.submission,22);
   requireCondition(/^[\w-]{22}$/.test(key),400,"invalid");
-  const db=context.db;
+  // Same ledger as funds.available, scoped before aggregation. Keep balance and
+  // reservation in one statement so concurrent submissions cannot overspend.
   const row=await db.prepare(`INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount,fee)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8 FROM funds f JOIN users u ON f.id=u.id
-    WHERE NOT EXISTS(SELECT 1 FROM payout_wallets WHERE network=?3 AND token=?4 AND address=?6 AND revoked IS NULL) AND u.id=?1 AND u.frozen=0 AND f.available>=?7 AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8 FROM users u
+    WHERE NOT EXISTS(SELECT 1 FROM payout_wallets WHERE network=?3 AND token=?4 AND address=?6 AND revoked IS NULL) AND u.id=?1 AND u.frozen=0
+      AND u.email IS NOT NULL AND EXISTS(SELECT 1 FROM sessions WHERE digest=?9 AND kind='user' AND actor=?1 AND expires_at>unixepoch())
+      AND (SELECT coalesce(sum(credit),0) FROM (
+        SELECT credit FROM settlements WHERE beneficiary=?1
+        UNION ALL SELECT amount FROM staging_credits WHERE user_id=?1
+        UNION ALL SELECT micros FROM deposit_actions WHERE beneficiary=?1 AND state='credited'
+      )) - (SELECT coalesce(sum(amount),0) FROM withdrawals WHERE applicant=?1 AND status<>'released') >= ?7
+      AND EXISTS(SELECT 1 FROM system_parameters WHERE enabled=1 AND withdraw_fee=?8)
     ON CONFLICT(applicant,submission) DO NOTHING RETURNING id`)
-    .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee).first();
+    .bind(user.id,key,network,token,address,recipient,amount,policy.withdraw_fee,session).first();
   if (!row) {
     const prior=await db.prepare("SELECT id FROM withdrawals WHERE applicant=? AND submission=? AND network=? AND recipient=? AND amount=?")
       .bind(user.id,key,network,recipient,amount).first();
@@ -85,7 +100,7 @@ export async function handle(context,body) {
   const row=await context.db.prepare(`UPDATE withdrawals SET suggested=coalesce(?8,suggested),status=?1,operator=?2,note=?3,updated=unixepoch(),
       started=CASE WHEN ?1='processing' THEN unixepoch() ELSE started END,
       handler=CASE WHEN ?1='processing' THEN ?2 ELSE handler END,tx=coalesce(?4,tx),checked=0
-    WHERE id=?5 AND attempt=?10 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
+    WHERE id=?5 AND ${financeAuthority(review?"withdrawals.review":"withdrawals.manage",11)} AND attempt=?10 AND (status=?6 OR (?7='register' AND status='checking' AND tx IS NULL))
       AND (?7!='claim' OR (operator<>?2 AND EXISTS(
         SELECT 1 FROM withdrawal_events e WHERE e.withdrawal=withdrawals.id
           AND e.status='approved' AND e.actor=withdrawals.operator)))
@@ -100,7 +115,7 @@ export async function handle(context,body) {
       AND NOT EXISTS(SELECT 1 FROM chain_events e WHERE e.network=withdrawals.network AND e.tx=?4 AND e.order_id IS NOT NULL)
       AND (?1 NOT IN ('approved','processing') OR EXISTS(SELECT 1 FROM users WHERE id=applicant AND frozen=0))
       AND NOT EXISTS(SELECT 1 FROM withdrawals w WHERE w.network=withdrawals.network AND w.tx=?4)
-    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId,attempt).first();
+    RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId,attempt,await sessionDigest(context.request,"admin")).first();
   requireCondition(row,409,"withdraw_conflict");
   return json({ok:true,destination:"/admin/withdrawals"});
 }

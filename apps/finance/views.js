@@ -202,7 +202,7 @@ async function history(context,admin,user,groups) {
   const search=(url.searchParams.get("q")||"").trim().slice(0,100);
   const status=url.searchParams.get("status")||"";
   const filter=` FROM withdrawals w JOIN users u ON u.id=w.applicant
-    WHERE (?1=0 OR w.applicant=?1) AND (?2='' OR w.status=?2 OR (?2='active' AND w.status NOT IN ('paid','released'))) AND (?4='' OR w.id=?4)
+    WHERE ${user?"w.applicant=?1":"?1=0"} AND (?2='' OR w.status=?2 OR (?2='active' AND w.status NOT IN ('paid','released'))) AND (?4='' OR w.id=?4)
     AND (?3='' OR w.id=?3 OR instr(lower(u.email),lower(?3)) OR instr(lower(u.username),lower(?3))
       OR upper(?3)=printf('U%05d',u.id) OR ?3=cast(u.id as text))`;
   const args=[user?.id??0,status,search,admin?url.searchParams.get("id")||"":""];
@@ -273,7 +273,7 @@ async function credits({db,url},user) {
     UNION ALL SELECT beneficiary,micros,posted,NULL,'deposit',id FROM deposit_actions WHERE state='credited') c
     JOIN users u ON u.id=c.beneficiary LEFT JOIN orders o ON o.id=c.order_id
     LEFT JOIN users b ON b.id=o.buyer LEFT JOIN users s ON s.id=o.seller
-    WHERE (?1=0 OR c.beneficiary=?1) AND (?2='' OR instr(lower(u.email),lower(?2)) OR instr(lower(u.username),lower(?2))
+    WHERE ${user?"c.beneficiary=?1":"?1=0"} AND (?2='' OR instr(lower(u.email),lower(?2)) OR instr(lower(u.username),lower(?2))
       OR instr(lower(b.email),lower(?2)) OR instr(lower(s.email),lower(?2))
       OR instr(lower(b.username),lower(?2)) OR instr(lower(s.username),lower(?2))
       OR upper(?2) IN (printf('U%05d',u.id),printf('U%05d',b.id),printf('U%05d',s.id))
@@ -331,9 +331,23 @@ async function activity({db,url},user){
       (r.held?item("预留变动","Reserved change",signed(r.held)):"")+"</article>").join("")+pager(url,n,total);
 }
 
+// Scope each input before aggregation. The shared funds view groups every account.
+export const personalFunds=`SELECT * FROM (WITH income AS (
+  SELECT credit FROM settlements WHERE beneficiary=?1
+  UNION ALL SELECT amount FROM staging_credits WHERE user_id=?1
+  UNION ALL SELECT micros FROM deposit_actions WHERE beneficiary=?1 AND state='credited'
+), debits AS (
+  SELECT coalesce(sum(CASE WHEN status='paid' THEN amount END),0) withdrawn,
+    coalesce(sum(CASE WHEN status='paid' THEN fee END),0) fees,
+    coalesce(sum(CASE WHEN status NOT IN ('paid','released') THEN amount END),0) reserved
+  FROM withdrawals WHERE applicant=?1
+)
+SELECT ?1 id,coalesce((SELECT sum(credit) FROM income),0)-withdrawn-reserved available,
+  reserved,withdrawn,fees FROM debits)`;
+
 export async function financePage(context,user,admin) {
   const {db,url,env}=context;
-  const row=await db.prepare(user?"SELECT * FROM funds WHERE id=?1":
+  const row=await db.prepare(user?personalFunds:
     "SELECT coalesce(sum(available),0) available,coalesce(sum(reserved),0) reserved,coalesce(sum(withdrawn),0) withdrawn,coalesce(sum(fees),0) fees FROM funds WHERE ?1=0")
     .bind(user?.id??0).first();
   let html=summary(row,admin);
@@ -342,8 +356,8 @@ export async function financePage(context,user,admin) {
   if(user) {
     const config=await parameters(db);
     const fee=units(config.withdraw_fee);
-    const options=Object.fromEntries(configurations(env).map(c=>[c.network,networks[c.network]]));
-    if(!config.enabled) html+='<p class="notice">'+words("提现申请已暂停，已有申请可继续查询。","New withdrawals paused. Existing requests remain available.")+'</p>';
+    const options=Object.fromEntries(configurations(env).filter(c=>context.launch?.stage!=="S2"||c.network!=="TRC20"||context.launch.trc).map(c=>[c.network,networks[c.network]]));
+    if(!config.enabled||context.launch?.withdraw===false) html+='<p class="notice">'+words("提现申请已暂停，已有申请可继续查询。","New withdrawals paused. Existing requests remain available.")+'</p>';
     else html+='<details class="payout"><summary>'+words("申请测试提现","Request test withdrawal")+"</summary>"+
       "<p>"+words(`金额须大于单笔手续费 ${fee} USDT，整笔预留，手续费内扣。仅限测试网。`,`Testnet only. Enter more than the ${fee} USDT fee, deducted from the amount reserved.`)+"</p>"+
       form("/api/withdrawals",hidden("fee",config.withdraw_fee)+hidden("submission",randomToken(16))+select("network",["网络","Network"],options,"")+

@@ -12,6 +12,10 @@ export function requireCondition(condition, status, code) {
 }
 
 export function json(data, status = 200, headers = {}) {
+  if(headers instanceof Headers){
+    headers.set("Cache-Control","no-store");
+    return Response.json(data,{status,headers});
+  }
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
@@ -62,6 +66,8 @@ export function emailAddress(value) {
 }
 
 export function destination(value) {
+  // Preserve only the exact relative paths emitted by transaction notifications.
+  if(typeof value==="string"&&/^\/my\/(?:orders\?(?:match=|tab=invites&q=)[1-9]\d{0,14}|balance\?view=(?:requests|activity&ref=[1-9]\d{0,14}))$/.test(value))return value;
   if (["/my", "/my/listings", "/my/invitations", "/my/cases", "/my/orders", "/my/balance", "/escrow", "/publish"].includes(value)) return value;
   if (typeof value === "string" && /^\/(orders|listings)\/[1-9][0-9]*$/.test(value)) return value;
   return typeof value === "string" && /^\/publish\?kind=(sell-app|service|sell-account|buy-app|buy-account)$/.test(value) ? value : "/my";
@@ -79,7 +85,7 @@ export function cookie(url, name, value, seconds, path = "/") {
 }
 
 const sessionNames = { user: "jswb3_user", admin: "jswb3_admin" };
-const sessionDurations = { user: 86400 * 7, admin: 3600 * 8 };
+export const sessionDurations = { user: 86400 * 7, admin: 3600 * 8 };
 
 export async function sessionCookie(context, kind, id) {
   const { db, url } = context;
@@ -89,11 +95,17 @@ export async function sessionCookie(context, kind, id) {
   return cookie(url, sessionNames[kind], token, seconds);
 }
 
-export async function sessionId({ db, request }, kind) {
+export async function sessionDigest(request, kind) {
   const token = cookieValue(request, sessionNames[kind]);
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  return digest(token);
+}
+
+export async function sessionId({ db, request }, kind) {
+  const key = await sessionDigest(request,kind);
+  if (!key) return null;
   const row = await db.prepare("SELECT actor FROM sessions WHERE digest = ? AND kind = ? AND expires_at > ?")
-    .bind(await digest(token), kind, now()).first();
+    .bind(key, kind, now()).first();
   return row?.actor ?? null;
 }
 

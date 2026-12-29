@@ -1,3 +1,4 @@
+import { permittedRead } from "./rpc-policy.js";
 import { stagingBuild } from "./staging.js";
 const networks = { BEP20: 97, TRC20: 3448148188 };
 const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -43,6 +44,7 @@ export function payoutFailure(error) {
 }
 
 async function post(url, data) {
+  if (!permittedRead(url,data)) throw new ScanFailure("RPC method denied");
   const method = data.method ?? "getnowblock";
   let response;
   try {
@@ -139,6 +141,7 @@ export async function scan(db, config) {
   const target = "0x" + address.slice(2).padStart(64,"0");
   const logs = await call("eth_getLogs", {address:token,topics:[transfer,null,target],fromBlock:hex(from),toBlock:hex(to)});
   if (!Array.isArray(logs)) throw new ScanFailure("Invalid log page");
+  let held=false;
   for (const log of logs) {
     const height = quantity(log.blockNumber);
     const tx = log.transactionHash?.toLowerCase();
@@ -156,9 +159,17 @@ export async function scan(db, config) {
           JSON.stringify(entry.topics)===JSON.stringify(log.topics))) throw new ScanFailure("Unverified transfer");
     const raw = BigInt(log.data);
     const exact = raw % scale === 0n && raw/scale <= BigInt(Number.MAX_SAFE_INTEGER);
-    await record(db,config,{height,tx,index,decimals,raw:raw.toString(),micros:exact?Number(raw/scale):null,
-      time:quantity(header.timestamp),final:height<=solid});
+    const event={height,tx,index,decimals,raw:raw.toString(),micros:exact?Number(raw/scale):null,
+      time:quantity(header.timestamp),final:height<=solid};
+    try { await record(db,config,event); }
+    catch(error){
+      if(!event.final || !/\blaunch_paused\b/.test(String(error?.message))) throw error;
+      // Keep payment evidence pending. Replay this range before expiring any order.
+      await record(db,config,{...event,final:false});
+      held=true;
+    }
   }
+  if(held) throw new ScanFailure("Automatic credit paused");
   const covered = await block(hex(finalHeight));
   if (quantity(covered.number)!==finalHeight) throw new ScanFailure("Invalid coverage");
   const time = quantity(covered.timestamp);

@@ -1,3 +1,5 @@
+import { financeAuthority } from "./authority.js";
+import { sessionDigest } from "../worker/auth/http.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
 import { checkFinanceActor,requireAdmin } from "../worker/auth/admin.js";
 import { configurations } from "../orders/chain.js";
@@ -26,13 +28,13 @@ export async function manageWallet(context,body) {
   if(body.action==="add"){
     requireCondition(["0","1"].includes(body.preferred),400,"invalid");
     changed=await db.prepare(`INSERT INTO payout_wallets(network,token,address,preferred,creator)
-      SELECT ?1,?2,?3,?4,?5 WHERE (SELECT count(*) FROM payout_wallets WHERE network=?1 AND token=?2 AND revoked IS NULL)<20
+      SELECT ?1,?2,?3,?4,?5 WHERE ${financeAuthority("walletOwner",6,{actor:5})} AND (SELECT count(*) FROM payout_wallets WHERE network=?1 AND token=?2 AND revoked IS NULL)<20
       AND NOT EXISTS(SELECT 1 FROM withdrawals WHERE network=?1 AND token=?2 AND recipient=?3 AND status NOT IN ('paid','released'))
-      ON CONFLICT DO NOTHING RETURNING id`).bind(network,token,wallet,Number(body.preferred),admin.id).first();
+      ON CONFLICT DO NOTHING RETURNING id`).bind(network,token,wallet,Number(body.preferred),admin.id,await sessionDigest(context.request,"admin")).first();
   } else {
     requireCondition(body.action==="revoke",400,"invalid");
-    changed=await db.prepare("UPDATE payout_wallets SET revoked=unixepoch(),revoker=? WHERE id=? AND network=? AND token=? AND address=? AND revoked IS NULL RETURNING id")
-      .bind(admin.id,listingId(body.id),network,token,wallet).first();
+    changed=await db.prepare(`UPDATE payout_wallets SET revoked=unixepoch(),revoker=?1 WHERE id=?2 AND network=?3 AND token=?4 AND address=?5 AND revoked IS NULL AND ${financeAuthority("walletOwner",6,{actor:1})} RETURNING id`)
+      .bind(admin.id,listingId(body.id),network,token,wallet,await sessionDigest(context.request,"admin")).first();
   }
   requireCondition(changed,409,"withdraw_conflict");
   return success();
@@ -54,11 +56,11 @@ export async function reviewSender(context,body) {
   requireCondition(reason&&body.verified==="yes"&&[body.tx,body.sender,body.block].every(v=>typeof v==="string"),400,"invalid");
   const row=await context.db.prepare(`INSERT INTO payout_reviews(withdrawal,tx,sender,block,stage,actor,reason)
     SELECT id,tx,actual_sender,confirmed_block,?1,?2,?3 FROM withdrawals w
-    WHERE id=?4 AND status='checking' AND note='unauthorized' AND tx=?5 AND actual_sender=?6 AND confirmed_block=?7
+    WHERE id=?4 AND ${financeAuthority(first?"withdrawals.review":"owner",8)} AND status='checking' AND note='unauthorized' AND tx=?5 AND actual_sender=?6 AND confirmed_block=?7
       AND NOT EXISTS(SELECT 1 FROM payout_cases c WHERE c.withdrawal=w.id AND c.decision IS NULL)
       AND handler<>?2 AND (?1='attest' OR EXISTS(SELECT 1 FROM payout_reviews r WHERE r.withdrawal=w.id
         AND r.tx=w.tx AND r.sender=w.actual_sender AND r.block=w.confirmed_block AND r.stage='attest' AND r.actor<>?2))
-    ON CONFLICT DO NOTHING RETURNING withdrawal`).bind(body.stage,admin.id,reason,listingId(body.id),body.tx,body.sender,body.block).first();
+    ON CONFLICT DO NOTHING RETURNING withdrawal`).bind(body.stage,admin.id,reason,listingId(body.id),body.tx,body.sender,body.block,await sessionDigest(context.request,"admin")).first();
   requireCondition(row,409,"withdraw_conflict");
   return success();
 }

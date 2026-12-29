@@ -1,3 +1,4 @@
+import {exclusive,canAdmin} from "./grants.js";
 import {
   decryptTotp, digest, encryptTotp, equal, hashPassword, newTotpSecret, randomToken,
   totpStep, validPassword, verifyPassword,
@@ -8,8 +9,7 @@ import {
 import { auditLabels } from "../../admin/audit-labels.js";
 import { userView } from "./users.js";
 
-const exclusive = ["admins.manage","payments.correct"];
-const permissions = [...exclusive,"parameters.manage","users.security","orders.reprice","orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
+const permissions = [...exclusive,"launch.review","parameters.manage","users.security","orders.reprice","orders.read","payments.review","settings.manage","users.read", "users.write", "audit.read", "listings.manage", "payments.read","disputes.manage","finance.read","withdrawals.review","withdrawals.manage"];
 
 function adminName(value) {
   const name = clean(value, 40).toLowerCase();
@@ -31,8 +31,7 @@ export async function currentAdmin(context) {
 export async function requireAdmin(context, permission) {
   const admin = await currentAdmin(context);
   requireCondition(admin, 401, "admin_login");
-  requireCondition(permission === "owner" ? admin.owner :
-    admin.permissions.includes(permission) && (!exclusive.includes(permission) || admin.owner), 403, "forbidden");
+  requireCondition(canAdmin(admin,permission), 403, "forbidden");
   return admin;
 }
 
@@ -239,14 +238,20 @@ export async function saveRole(context, body) {
     return json({ok:true});
   }
   requireCondition(id == null || (Number.isSafeInteger(id) && id > 1), 400, "invalid");
+  const previous=id==null?null:await db.prepare("SELECT name,permissions FROM admin_roles WHERE id=?").bind(id).first();
+  if(id!=null)requireCondition(previous,409,"conflict");
+  const before=JSON.parse(previous?.permissions??"[]"),after=JSON.parse(data);
+  const target=[id==null?name:"#"+id+" "+previous.name+" → "+name,
+    ...after.filter(p=>!before.includes(p)).map(p=>"+"+p),
+    ...before.filter(p=>!after.includes(p)).map(p=>"-"+p)].join(" ");
   const mutation = id == null
     ? db.prepare("INSERT INTO admin_roles(name, permissions,created_at) VALUES (?, ?,unixepoch()) ON CONFLICT(name) DO NOTHING").bind(name, data)
-    : db.prepare("UPDATE admin_roles SET name = ?, permissions = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM admin_roles WHERE name = ? AND id <> ?)")
-      .bind(name, data, id, name, id);
+    : db.prepare("UPDATE admin_roles SET name = ?, permissions = ? WHERE id = ? AND name=? AND permissions=? AND NOT EXISTS (SELECT 1 FROM admin_roles WHERE name = ? AND id <> ?)")
+      .bind(name, data, id, previous.name, previous.permissions, name, id);
   const [result] = await db.batch([mutation, db.prepare(`
     INSERT INTO admin_audit(occurred_at, action, target, admin_id, admin_username)
     SELECT ?, ?, ?, ?, ? WHERE changes() = 1
-  `).bind(now(), id == null ? "role.create" : "role.update", name, admin.id, admin.username)]);
+  `).bind(now(), id == null ? "role.create" : "role.update", target, admin.id, admin.username)]);
   requireCondition(result.meta.changes === 1, 409, "conflict");
   return json({ ok: true });
 }
@@ -257,16 +262,19 @@ export async function updateAdmin(context, body) {
   const { id, roleId, enabled } = body;
   requireCondition(Number.isSafeInteger(id) && id > 1 && Number.isSafeInteger(roleId) && roleId > 1 &&
     typeof enabled === "boolean", 400, "invalid");
-  const [result] = await db.batch([
-    db.prepare("UPDATE admins SET role_id = ?, enabled = ? WHERE id = ? AND role_id <> 1 AND EXISTS (SELECT 1 FROM admin_roles WHERE id = ?)")
-      .bind(roleId, Number(enabled), id, roleId),
-    db.prepare(`
-      INSERT INTO admin_audit(occurred_at, action, target, admin_id, admin_username)
-      SELECT ?, ?, ?, ?, ? WHERE changes() = 1
-    `).bind(now(), enabled ? "admin.update" : "admin.disable", uid(id, "A"), actor.id, actor.username),
-    db.prepare("DELETE FROM sessions WHERE kind = 'admin' AND actor = ? AND ? = 0").bind(id, Number(enabled)),
+  const old=await db.prepare("SELECT role_id,enabled FROM admins WHERE id=? AND role_id<>1").bind(id).first();
+  requireCondition(old,404,"not_found");
+  const target=uid(id,"A")+" role "+old.role_id+" → "+roleId+" enabled "+old.enabled+" → "+Number(enabled);
+  // Audit and invalidate sessions only if the previously observed assignment still matches.
+  const [result]=await db.batch([
+    db.prepare(`UPDATE admins SET role_id=?1,enabled=?2 WHERE id=?3 AND role_id=?4 AND enabled=?5
+      AND EXISTS(SELECT 1 FROM admin_roles WHERE id=?1)`).bind(roleId,Number(enabled),id,old.role_id,old.enabled),
+    db.prepare(`INSERT INTO admin_audit(occurred_at,action,target,admin_id,admin_username)
+      SELECT ?,?,?,?,? WHERE changes()=1`).bind(now(),enabled?"admin.update":"admin.disable",target,actor.id,actor.username),
+    db.prepare("DELETE FROM sessions WHERE kind='admin' AND actor=? AND changes()=1 AND ?=1")
+      .bind(id,Number(!enabled||old.role_id!==roleId||old.enabled!==Number(enabled)))
   ]);
-  requireCondition(result.meta.changes === 1, 404, "not_found");
+  requireCondition(result.meta.changes===1,404,"not_found");
   return json({ ok: true });
 }
 

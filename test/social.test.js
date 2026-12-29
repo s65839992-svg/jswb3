@@ -169,7 +169,10 @@ test("Four social providers use separate identities and one-use browser-bound ca
       return "jswb3_user="+token;
     };
     const first=await session(),second=await session();
-    assert.match(await (await get("/my",first)).text(),/id="link-existing"/);
+    const profile=await (await get("/my",first)).text();
+    assert.match(profile,/id="link-existing"/);
+    assert.match(profile,/绑定新邮箱/);
+    assert.match(profile,/href="#link-existing"/);
     const fields={provider,expectedUser:"U"+String(id).padStart(5,"0"),email:"protected@example.test",confirm:"yes"};
     const send=async()=>{
       assert.equal((await post("/api/email/code",first,{...fields,purpose:"link"})).status,200);

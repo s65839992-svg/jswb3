@@ -50,7 +50,11 @@ const emailCodes=new Set();
 const oauthProviders=['Google','Apple ID','Telegram','GitHub','X'];
 try { demoActorId=sessionStorage.getItem('jswb3-demo-actor')||demoActorId; } catch {}
 const demoActor=()=>state.users.find(x=>x.id===demoActorId&&x.status==='正常');
+let pendingDemo;
 function signIn(account){
+ if(account.pendingDraft){
+  pendingDemo=account;route('/register/confirm');return;
+ }
  demoActorId=account.id;
  sessionStorage.setItem('jswb3-demo-actor',demoActorId);
  save();
@@ -186,7 +190,7 @@ function operatorDemo(){
 }
 function shell(path,body){
   if(path.startsWith('/admin'))return `<div class="wrap admin"><aside class="rail">${brand('/admin', true)}<span class="eyebrow">管理后台</span>${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</aside><main class="adminmain"><div class="adminbar"><div>${brand('/admin')} <small>管理后台 · 演示</small></div>${operatorDemo()}<div class="actions">${currentAdmin()?btn('退出后台','admin-logout'):''}${languageButton()}${link('/','返回前台','btn')}</div></div><nav class="adminnav" aria-label="后台导航">${currentAdmin()?nav(adminNav.filter(([,name])=>roleAccess(name)),path):''}</nav>${body}</main></div>`;
-  return `<header class="top"><div class="top-inner">${brand()}<nav class="nav" aria-label="前台导航">${nav(mainNav.slice(0,-1),path)}${accountNav(path)}</nav><div class="actions">${languageButton()}${demoActor()?'':link('/login','登录','btn subtle')}${link('/publish','发布','btn primary')}</div></div></header><main class="wrap">${body}</main><footer class="foot"><div class="top-inner"><nav class="nav">${link('/sitemap','网站地图')}${link('/admin','管理后台')}</nav><div class="nav">${state.links.filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a href="${safe(x.url)}" target="_blank" rel="noopener">${safe(x.name)} ↗</a>`).join('')}</div><small>交互原型 · 请勿转账</small></div></footer>`;
+  return `<header class="top"><div class="top-inner">${brand()}<nav class="nav" aria-label="前台导航">${nav(mainNav.slice(0,-1),path)}${accountNav(path)}</nav><div class="actions">${languageButton()}${demoActor()?'':link('/login','登录','btn subtle')}${link('/publish','发布','btn primary')}</div></div></header><main class="wrap">${body}</main><footer class="foot"><div class="top-inner"><nav class="nav">${link('/sitemap','网站地图')}${link('/support','投诉与客服')}${draftLinks()}${link('/admin','管理后台')}<a href="launch.html">S1 / S2</a></nav><div class="nav">${state.links.filter(x=>/^https?:\/\//i.test(x.url)).map(x=>`<a href="${safe(x.url)}" target="_blank" rel="noopener">${safe(x.name)} ↗</a>`).join('')}</div><small>交互原型 · 请勿转账</small></div></footer>`;
 }
 const statusById = item => getOrders().find(o=>o.source===item.id && o.status!=='已关闭');
 function getOrders(){return [...state.orders,...Object.values(samples).filter(x=>!state.orders.some(y=>y.id===x.id))];}
@@ -257,7 +261,7 @@ function myHub(){
 }
 function linkExistingDemo(account){
  if(!account||account.email||!['Apple ID','GitHub','Telegram','X'].includes(account.demoProvider))return '';
- return panel('关联已有账户','<p>'+safe(account.demoProvider)+' · '+(language==='en'?'Keep your existing UID, orders and balance. Demo only.':'保留原 UID、订单和余额。仅演示，不会发送邮件。')+'</p>'+
+ return panel('关联已有账户','<p>'+safe(account.demoProvider)+' · '+(language==='en'?'Use the linking code in this same session. Keep your UID, orders and balance. Sessions on the empty account will close. Demo only.':'请在同一登录会话中输入关联验证码。保留原 UID、订单和余额，空账户的所有会话将退出。仅演示，不会发送邮件。')+'</p>'+
  form('profile-link',field('原账户邮箱','email','required','email')+codeInput()+
  '<div class="full">'+btn('获取演示验证码','otp')+'</div><label class="full"><input type="checkbox" required name="confirm">'+(language==='en'?'Allow this sign-in method':'允许当前登录方式访问原账户')+'</label>','验证并关联已有账户'));
 }
@@ -302,6 +306,20 @@ function publish(kind){
  return back('/publish','发布中心')+title(name+'发布','填写交易信息，提交前核对担保费承担方。')+panel('',form('publish',f,'提交发布',kind));
 }
 const codeInput=()=>field('邮箱验证码','code','inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="演示验证码 123456"');
+function draftLinks(){
+ return link('/terms',language==='en'?'Terms of Use':'用户协议')+' · '+link('/privacy',language==='en'?'Privacy Notice':'隐私政策');
+}
+function draftPage(key){
+ const en=language==='en',draft=window.s1Drafts[key];
+ return title(key==='privacy'?(en?'Privacy Notice':'隐私政策'):(en?'Terms of Use':'用户协议'),draft.version)+
+  panel(en?'Staging draft · Not in effect':'预发审核稿 · 尚未生效',draft.rows.map(([tag,zh,english])=>'<'+tag+'>'+safe(en?english:zh)+'</'+tag+'>').join(''))+
+  link(pendingDemo?'/register/confirm':'/login',en?'Back':'返回','btn');
+}
+function draftConfirmation(){
+ const en=language==='en';
+ return title(en?'Confirm registration':'确认注册',en?'Staging draft · Test only':'预发审核稿 · 仅供测试')+panel('',draftLinks()+
+  form('draft-confirm','<label class="full"><input type="checkbox" required name="terms">'+(en?'I agree to the Terms of Use':'我同意用户协议')+'</label><label class="full"><input type="checkbox" required name="privacy">'+(en?'I have read the Privacy Notice':'我已阅读隐私政策')+'</label>',en?'Confirm and register':'确认并完成注册'));
+}
 function authPage(){
  const inputs=field('邮箱','email','required','email')+`<div class="actions full" role="group" aria-label="邮箱验证">${btn('邮箱验证码','login-mode|code','primary')}${btn('密码','login-mode|password')}</div><div class="stack full" data-credential="code">${codeInput()}<div>${btn('获取演示验证码','otp')}</div></div><div class="full" data-credential="password" hidden>${field('密码','password','disabled autocomplete="current-password"','password')}</div>`;
  return `<div class="center">${title('邮箱登录 / 注册','Apple ID 共享的已验证邮箱、Gmail 或同域 Google Workspace 邮箱可登录已有账户。隐藏邮箱不会匹配真实地址。')}${panel('',form('login',inputs,'继续')+`<div class="divider"><div class="actions">${oauthProviders.map(x=>btn(x,'oauth|'+x)).join('')}</div><small>第三方授权为演示操作。</small></div>`)}</div>`;
@@ -748,7 +766,7 @@ function adminRisk(){
  return title('敏感词管理')+`<div class="split">${panel('词条',paged(state.words,(x,i)=>`<div class="between divider"><span>${safe(x)}</span><div class="actions">${btn('编辑','word-edit|'+i)}${btn('删除','word-remove|'+i)}</div></div>`))}${panel('维护词条',form('risk',field('敏感词','word','required maxlength="80"')+'<input name="index" type="hidden" value="">','保存词条'))}</div>`;
 }
 function sitemap(){
- return title('网站地图')+`<div class="grid">${[...mainNav,['/publish','发布中心'],['/admin','管理后台']].map(([p,n])=>link(p,'<h3>'+n+' →</h3>','card')).join('')}</div>`;
+ return title('网站地图')+`<div class="grid">${[...mainNav,['/publish','发布中心'],['/support','投诉与客服'],['/terms','用户协议'],['/privacy','隐私政策'],['/admin','管理后台']].map(([p,n])=>link(p,'<h3>'+n+' →</h3>','card')).join('')}</div>`;
 }
 function render(){
  applyEscrowDeadlines();
@@ -778,7 +796,9 @@ function render(){
  else if(path==='/market'||path==='/demand')html=listing(first==='demand');
  else if(first==='market'||first==='demand')html=detail(getItem(second));
  else if(first==='publish')html=publish(second);
- else if(first==='login')html=authPage();
+ else if(first==='login')html=authPage()+draftLinks();
+ else if(path==='/terms'||path==='/privacy')html=draftPage(first);
+ else if(path==='/register/confirm')html=draftConfirmation();
  else if(path==='/my')html=myHub();
  else if(path==='/my/profile')html=profile();
  else if(path==='/my/invitations')html=back('/my','个人中心')+title('担保邀请','',link('/escrow/new','+ 发起担保','btn primary'))+tradePages(myOrders().filter(x=>x.type==='担保订单'),invitationCard);
@@ -801,6 +821,7 @@ function render(){
  else if(path==='/admin/parameters')html=systemParameters();
  else if(path==='/admin/risk')html=adminRisk();
  else if(path==='/admin/audit')html=title('操作记录')+panel('',paged(newest(state.audit),x=>`<div class="between divider"><span>${safe(x.message)}</span><small><span>${safe(x.adminName||'系统')}</span> · ${safe(x.adminId||'—')} · ${safe(/^\d{4}-/.test(x.time)?displayTime(x.time):x.time)}</small></div>`));
+ else if(path==='/support')html=title('投诉与客服')+panel('官方客服','<p>请说明问题、发生时间及相关发布编号。请勿发送密码、验证码或私钥。</p>'+supportLinks());
  else if(path==='/sitemap')html=sitemap();
  else html=title('未找到页面','',link('/','返回首页','btn primary'));
  app.innerHTML=shell(path,html);
@@ -979,7 +1000,7 @@ app.addEventListener('click',async e=>{
   let account=state.users.find(x=>x.demoProvider===id||x.linkedProviders?.includes(id));
   if(!account){
    account={id:nextUserId(),name:id+' 演示用户',role:'普通用户',status:'正常',registration:'注册',loginType:'授权登入',demoProvider:id,email:'',createdAt:new Date().toISOString()};
-   state.users.push(account);
+   account.pendingDraft=true;state.users.push(account);
   }
   if(account.status!=='正常'){flash('账号已冻结');return;}
   signIn(account);
@@ -1134,6 +1155,14 @@ app.addEventListener('submit',async e=>{
   for(const k of Object.keys(cfg))cfg[k]=typeof cfg[k]==='number'?Number(v[k]):v[k];
   audit('修改系统参数');save();render();flash('系统参数已保存');return;
  }
+ if(action==='draft-confirm'){
+  if(!pendingDemo){route('/login');return;}
+  if(!v.terms||!v.privacy)return;
+  const user=pendingDemo;pendingDemo=null;
+  delete user.pendingDraft;
+  user.demoConfirmation={terms:window.s1Drafts.terms.version,privacy:window.s1Drafts.privacy.version,at:new Date().toISOString()};
+  signIn(user);return;
+ }
  if(action==='admin-login'){
   const account=state.admins.find(x=>x.name===v.adminName.trim()&&x.status==='启用');
   const passwordOk=account?.passwordHash?await passwordDigest(v.password,account.passwordSalt)===account.passwordHash
@@ -1163,7 +1192,7 @@ app.addEventListener('submit',async e=>{
    if(v.code!=='123456'||!emailCodes.delete('login|'+email)){flash('请先获取并填写有效邮箱验证码');return;}
    if(!account){
     account={id:nextUserId(),name:email.split('@')[0],email,role:'普通用户',status:'正常',registration:'注册',loginType:'邮箱注册登入',createdAt:new Date().toISOString()};
-    state.users.push(account);
+    account.pendingDraft=true;state.users.push(account);
    }
   }
   signIn(account);
