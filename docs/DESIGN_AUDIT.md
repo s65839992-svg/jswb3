@@ -1,8 +1,7 @@
 # 原型验收差异清单
 
-> 2026-12-29 · [第 17 批正式验收报告](batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+> 第 17 批 · [PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [预发部署](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116) · [验收报告](batch-17-acceptance.md)。第 66 轮预发已部署，S1 仍余 5 项，未放行生产。以下按轮次保留历史状态。
 
-> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](batch-17-staging.md) · [PRD v0.36](https://docs.google.com/document/d/1UXmo-wadKscODfYwr9BD8mPRLskt2ojD/edit)。仅限 staging，暂不合并。
 
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 

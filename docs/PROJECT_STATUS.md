@@ -1,6 +1,6 @@
 # JSwb3 项目进度
 
-> 2026-12-29 · [第 17 批正式验收报告](batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+> 第 17 批 · [PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [预发部署](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116) · [验收报告](batch-17-acceptance.md)。第 66 轮预发已部署，S1 仍余 5 项，未放行生产。以下按轮次保留历史状态。
 
 > [第 64 轮 S1 收口清单](s1-closeout.md#第-64-轮结果) · 期初 5，关闭 0，新增 0，剩余 5。S2 另批，历史待办不累加。
 
@@ -84,7 +84,6 @@
 >
 > [第十六轮账户写入额度保护](batch-17-staging.md#第十六轮账户写入额度保护) · 2026-12-28 用户已恢复写入测试。仅限 staging 和隔离数据。业务复查与压测分开，先核实账户额度和共享预算，禁止挤占正常业务。暂不推送、部署或开通付费服务。
 
-> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](batch-17-staging.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [首发决策](launch-policy.md)。仅限 staging，暂不合并。
 > [第十五轮离线验收](batch-17-staging.md#第十五轮离线验收)本地修复付款地址核对响应乱序，加入恢复余额重算及撤权检查。22 项离线测试通过，未推送或部署。
 >
 > [第十四轮离线验收](batch-17-staging.md#第十四轮离线验收)补充异常入账分岗、监控快照完整性、恢复检查点 v2 和断网付款提示与附件预览。继续暂停写入测试和推送。

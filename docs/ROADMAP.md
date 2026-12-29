@@ -1,6 +1,6 @@
 # 第 9～14 批建议计划
 
-> 2026-12-29 · [第 17 批正式验收报告](batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+> 第 17 批 · [PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [预发部署](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116) · [验收报告](batch-17-acceptance.md)。第 66 轮预发已部署，S1 仍余 5 项，未放行生产。以下按轮次保留历史状态。
 
 > 第 1～15 批已合并至 d5815e9。第 16 批依据 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit) 完成付款金额隔离、四项差异和增量迁移 0016，ab7d0a9 仅部署 staging。[验收结果及发布阻断项](batch-16-staging.md)优先于下方历史记录。
 

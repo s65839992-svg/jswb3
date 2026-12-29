@@ -1,6 +1,6 @@
 # 第 17 批发布前验收
 
-> 2026-12-29 · [第 17 批正式验收报告](batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+> 第 17 批 · [PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [预发部署](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116) · [验收报告](batch-17-acceptance.md)。第 66 轮预发已部署，S1 仍余 5 项，未放行生产。以下按轮次保留历史状态。
 
 > [第 64 轮 S1 收口清单](s1-closeout.md#第-64-轮结果) · 期初 5，关闭 0，新增 0，剩余 5。S2 另批，历史待办不累加。
 

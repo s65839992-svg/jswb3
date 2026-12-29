@@ -1,8 +1,28 @@
 # JSwb3
 
-> 2026-12-29 · [第 17 批正式验收报告](docs/batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+JSwb3 是中英文 Web/H5 应用信息市场。S1 首发范围包括注册、个人中心、浏览、搜索、发布与撤销。真实撮合、下单、担保和资金功能留待 S2 单独放行。
 
-> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](docs/batch-17-staging.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [首发决策](docs/launch-policy.md)。仅限 staging，暂不合并。
+## 第 17 批交付
+
+[PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [预发部署](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116) · [交互图册](prototype/gallery.html) · [原型下载](https://drive.google.com/file/d/143e0hJo1QtiE9eqxqIc-wNAt-94eGghC/view)
+
+**仅限 staging，尚未放行生产。** 预发运行 504fbff，与 750db43 文件树一致，D1 已迁移至 0029。共享预发保留 sandbox 阶段以兼容存量测试，不能用它证明 S1 资金入口已关闭。
+
+|范围|本批变化及验收|
+|---|---|
+|账号与通知|Apple ID 关联原账号、订单 #27 交付和确认放款已验。完善双语登录邮件、付款通知队列、重试及回执处理。|
+|Web/H5|补齐历史链接、异常状态、弱网和图片上传提示。[用户协议](https://jswb3-staging.bitmorgan.workers.dev/terms)、[隐私政策](https://jswb3-staging.bitmorgan.workers.dev/privacy)和[投诉客服](https://jswb3-staging.bitmorgan.workers.dev/support)已可访问。|
+|S1 与权限|新用户验证身份后分别确认协议及隐私已阅，版本与会话原子记录。阶段控制、独立复核、紧急停用、撤权及审计已实现。正文为未生效的 0.1 审核稿。|
+|可靠性|增加 D1 账户预算、隔离压测、告警重试、恢复验证和对账演练。托管、签名和联合恢复的模拟结果不能替代 S2 真体验收。|
+
+[预发首页](https://jswb3-staging.bitmorgan.workers.dev/) · [登录](https://jswb3-staging.bitmorgan.workers.dev/login) · [管理后台](https://jswb3-staging.bitmorgan.workers.dev/admin/) · [健康检查](https://jswb3-staging.bitmorgan.workers.dev/api/health)
+
+隔离全量测试 168 项通过。部署后 Chrome 实测 80 个双语布局组合、20 次触屏模拟切换及 13 个匿名访问检查通过，未做真机 Safari 验收。冻结的 8 项已关 3 项，剩余真实岗位、协议审批、客服回复、密钥隔离证据、独立公网告警连续性。
+
+[收口清单](docs/s1-closeout.md) · [正式验收报告](docs/batch-17-acceptance.md) · [分阶段决策](docs/launch-policy.md)
+
+<details>
+<summary>第 16 批及此前版本记录</summary>
 
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 
@@ -26,9 +46,11 @@
 
 > 第 16 批更新 · [PRD v0.27](https://docs.google.com/document/d/1MdQRVIsEEPZgb16AOJt59lhCTd3SR3DP/edit)。独立提现 #4 已在 BSC Testnet 结清。0017 增加多钱包与双人复核，建议钱包不限制核销，实际以转账事件为准。见[验收与限制](docs/batch-16-staging.md)。
 
+</details>
+
 JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮合、履约、售后及资金管理，支持中英文 Web 和 H5。
 
-## 第 16 批进展
+## 第 16 批进展（历史）
 
 
 本批需求基线为 [PRD v0.26](https://docs.google.com/document/d/11PULYyXWcmvRM8QmwA6O7XX29G1aMTCj/edit)。开发或部署前，请在 [Google Drive 原目录](https://drive.google.com/drive/folders/0AEoT2715R2asUk9PVA) 确认并读取最新版本。
@@ -58,7 +80,7 @@ JSwb3 提供 APP 交易市场、需求大厅和担保交易，覆盖发布、撮
 
 正式开发代码、数据库迁移及部署配置统一提交到本仓库，在根目录下按项目结构组织。`prototype/` 专用于原型图、交互演示和原型使用说明。入口见 [原型说明](prototype/README.md)。
 
-## 生产部署链路
+## 生产部署链路（规划，尚未放行）
 
 GitHub 管理源码和发布。Cloudflare 运行正式前台、管理后台与交易服务。Google Drive 保存 PRD、运营资料及获授权的脱敏归档。链上节点或索引服务提供交易数据，托管签名服务负责收款地址、签名与广播。以下是部署规划。
 
@@ -72,7 +94,7 @@ GitHub 管理源码和发布。Cloudflare 运行正式前台、管理后台与�
 | 提现申请 → 人工审批 → 托管签名 → 链上确认 | 应用生成幂等提现单并预留余额，客服审核后交托管方签名和广播。记录原交易并查询确认结果，按结果结算或释放预留。广播结果未查明期间保留预留，通过原交易核查后决定后续操作。生产私钥保存在托管方或隔离签名服务内。 |
 | OAuth、事务邮件与 Google Drive | 接入实际启用的 OAuth 提供商。通过事务邮件服务发送注册登录、邮箱绑定验证码以及订单和售后通知。Google 登录与 Drive 授权分别配置。Drive 存放 PRD、运营文档及脱敏归档，线上订单和仲裁材料由 D1／R2 提供。自动归档可使用策略允许的 Shared Drive 服务账号或授权用户 OAuth。 [Drive API](https://developers.google.com/workspace/drive/api/guides/about-sdk) · [Shared Drive](https://developers.google.com/workspace/drive/api/guides/about-shareddrives) |
 
-## 上线检查清单
+## 历史全功能上线检查清单（按阶段适用）
 
 - [ ] 确认订单状态、费用结算、退款仲裁、身份权限和异常入账规则。逐项记录触发人、时限、可执行操作、资金变化和审计字段。
 - [ ] 在现有[预发流水线](.github/workflows/staging.yml)基础上完善生产审批流程。PR 执行类型检查、构建和交易测试。先部署预发并跑冒烟测试，再经审批发布生产。按环境配置最小权限部署凭证，将运行密钥存入 Cloudflare Secrets。 [GitHub Actions 部署 Workers](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/)

@@ -1,8 +1,8 @@
 # JSwb3 第 17 批正式验收报告
 
-2026-12-29 · S1 预发候选版本 · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · 分支 codex/jswb3-batch-17
+2026-12-29 · S1 预发候选版本 · [PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · 分支 codex/jswb3-batch-17
 
-**结论为本地隔离回归通过，S1 发布验收未通过。** 暂不合并、不部署。基线 main 为 a86bef9，应用、迁移和测试取自 d271f6f。后续本轮变更仅限原型与文档。共享 staging 未部署本轮候选包，不以历史部署证明当前版本已上线。
+**结论为本地隔离回归通过，S1 发布验收未通过。** 用户已授权合并 PR #18，仅部署 staging。基线 main 为 a86bef9，应用、迁移和测试取自 d271f6f。750db43 为候选包，504fbff 仅触发预发部署，两者 Git 文件树相同。
 
 ## 1. 验收范围及统计
 
@@ -32,9 +32,15 @@
 
 ## 3. 归档及复核
 
-此前 Apple ID 关联至 U00145 和订单 #27 确认放款均已通过，未重复操作。[历史验收证据](https://github.com/s65839992-svg/jswb3/blob/codex/jswb3-batch-17/docs/batch-17-staging.md)与[逐项收口清单](https://github.com/s65839992-svg/jswb3/blob/codex/jswb3-batch-17/docs/s1-closeout.md)保留分轮范围及限制。最终推送和 CI 记录见草稿 PR 的 Checks。
+此前 Apple ID 关联至 U00145 和订单 #27 确认放款均已通过，未重复操作。[历史验收证据](https://github.com/s65839992-svg/jswb3/blob/codex/jswb3-batch-17/docs/batch-17-staging.md)与[逐项收口清单](https://github.com/s65839992-svg/jswb3/blob/codex/jswb3-batch-17/docs/s1-closeout.md)保留分轮范围及限制。最终推送及 CI 见 PR #18 的 Checks。
 
 - [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit)　MD5 59cab71fd4b7816c730cd430de95b3ff
 - [交互原型与图册 v0.38](https://drive.google.com/file/d/143e0hJo1QtiE9eqxqIc-wNAt-94eGghC/view)　MD5 bf85fde54b2a4d3830db79cba7cf48a6
 
-本报告用于预发交接。五项未完条件分别保留原编号，后续仅补齐对应证据。未获明确批准不得合并或发布。
+## 4. 第 66 轮部署补充
+
+[分支部署工作流](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116)构建、部署、验证均通过。预发 Worker 版本 1e565524-4dd1-4e5c-a77d-743d533a4380 承接 100% 预发流量。已应用 0027～0029，阶段 sandbox、修订 0，未提交阶段变更请求。账户当日写入观测从 3891 至 3949，含统计延迟和全账户活动，不代表该部署独占用量。
+
+公开预发和 404 共 10 类，中文和英文各测 4 档宽度，共 80 个组合通过。触屏模拟切换 20 次、匿名入口 13 项通过。隔离库复测 S1 和岗位专项 3 项通过。共享预发不触发 S1 新用户强制确认。生产与 S2 保持关闭，合并不会自动切换预发阶段。
+
+第 65 轮 [Drive 报告存档](https://drive.google.com/file/d/1SpbNsLOAtxxVeY80AxEtGzOJqLeMfUAV/view)记录部署前状态。之后以本补充为准。

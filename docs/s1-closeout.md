@@ -1,6 +1,6 @@
 # 第 17 批 S1 收口
 
-> 2026-12-29 · [第 17 批正式验收报告](batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+> 第 17 批 · [PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [预发部署](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116) · [验收报告](batch-17-acceptance.md)。第 66 轮预发已部署，S1 仍余 5 项，未放行生产。以下按轮次保留历史状态。
 
 依照 [首发决策](launch-policy.md) 和用户确认冻结八项。账号关联、登录邮件已验，S2 另批。以下为修改前核查，子检查不新增计数。
 
@@ -104,3 +104,7 @@
 - [独立验收脚本](../scripts/isolated/public-monitor-check.mjs)使用临时 SQLite，模拟 503、回执丢失、转发进程重启、恢复、探针停采及恢复。六个独立事件按序确认，待发为零。接收器为模拟，未向外部发信。
 - 在具备公网出站权限的独立值守机上，保留 scripts 目录结构，Node 24 执行 node scripts/isolated/public-monitor-check.mjs --public。仅需该文件和上级目录 staging-health.mjs、staging-health-relay.mjs、staging-response.mjs。默认不出网。显式 --public 仅请求一次固定预发健康接口，失败返回非零退出码。禁止携带业务凭据。
 - 后续验收需同一独立主机运行探针与外部转发器，使用独立持久目录及授权 HTTPS 回执端。Mac 休眠时核对公网时间序列及隔离故障、恢复外部实收。现有异机服务绑定检查和 Mac 恢复后邮件补发不替代该证据。
+
+## 第 65～66 轮与 PR #18 交接
+
+两轮各期初 5，关闭 0，新增 0，剩余 5。1、7、8 维持关闭。第 65 轮完成 PRD v0.38 及原型同步和隔离回归。第 66 轮部署 504fbff，未切换共享阶段。详见[验收报告](batch-17-acceptance.md)。待办仅保留 2、3、4、5、6。用户授权合并代码，生产和资金开放仍未授权。

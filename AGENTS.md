@@ -1,10 +1,20 @@
 # JSwb3 开发约定
 
-> 2026-12-29 · [第 17 批正式验收报告](docs/batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+## 第 17 批之后的工作基线
 
-> [第十六轮账户写入额度保护](docs/batch-17-staging.md#第十六轮账户写入额度保护) · 2026-12-28 用户已恢复写入测试。仅限 staging 和隔离数据。业务复查与压测分开，先核实账户额度和共享预算，禁止挤占正常业务。暂不推送、部署或开通付费服务。
+[PR #18](https://github.com/s65839992-svg/jswb3/pull/18) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [预发部署](https://github.com/s65839992-svg/jswb3/actions/runs/52545869116)
 
-> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](docs/batch-17-staging.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [首发决策](docs/launch-policy.md)。仅限 staging，暂不合并。
+- 从最新 main 核实分支、工作树和 PR 状态，保留本地修改。第 17 批部署 504fbff 与 750db43 同树。预发数据库 0024～0026 为通知与监控，0027～0029 为阶段策略、独立审批和注册确认。共享 staging 为 sandbox，勿切换阶段或真实权限制造测试条件。
+- 冻结 S1 范围，原编号 1、7、8 已关闭。仅跟进 2 真实岗位、3 协议审批、4 客服回复、5 密钥隔离、6 独立公网监控。每轮记录期初、关闭、新增、剩余。S2 独立安排。未变更的已通过项目不重复验收。Apple 关联和订单 #27 已完成，禁止重放。
+- 协议未生效。获批后更新 docs/s1-terms-review.md 和 docs/s1-privacy-review.md，并同步 scripts/s1-legal.mjs 的版本校验与审核稿标记，生成应用和原型正文。不得把测试记录当正式同意。复测新用户、旧账号、超时、错版和回滚。
+- 仅 staging，优先本地隔离数据。先核对账户监测与共享预留。D1 日写入 5 万预警、7 万停止演练，遥测缺失或过期停止。远程写入压测保持暂停。测试不可影响存量交易。禁止开通付费、操作生产、主网和独立隐私站。
+- 告警区分本机公网采样、异机服务绑定与实际外部收件。休眠期间的采样缺口不能判定站点停机。第 17 批本机任务结束前核对后续值守安排，避免重复发送。异机观察窗口到北京时间 2027-01-04 11:09:55，届时核对并按授权处理独立调度，不修改共享任务。
+- 在干净目录执行 npm ci、两次 npm run build 比对输出、两次 npm run migrate:local 和 npm test。浏览器回归设置 JSWB3_S1_BROWSER=1，需 Playwright 及 Chrome。核对工作流的分支限制，代码合并不授权生产发布。
+
+[收口清单](docs/s1-closeout.md) · [正式验收报告](docs/batch-17-acceptance.md) · [分阶段决策](docs/launch-policy.md)
+
+<details>
+<summary>第 16 批及此前版本记录</summary>
 
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 
@@ -21,6 +31,8 @@
 
 
 > [PRD v0.30](https://docs.google.com/document/d/1-J4pwaB37-W_TxBvoFpTe3FQnbyBRujg/edit) · 0018 出款异常处理。原哈希跨轮次隔离，提现审核员提交依据，超级管理员独立复核。回流未核清前保持预留，禁止补转或补单。
+
+</details>
 
 ## 从这里开始
 
