@@ -1,3 +1,4 @@
+import {legalLinks} from "./legal.js";
 import { escape, form, hidden, input, submit, words } from "./layout.js";
 
 const email = ["邮箱", "Email"];
@@ -13,7 +14,7 @@ export function loginPage(next, googleEnabled, providers = []) {
   return {
     title: ["JSwb3 登录", "JSwb3 sign in"],
     heading: ["注册与登录", "Register or sign in"],
-    content: `<div class="grid"><section><h2>${words("邮箱验证码登录", "Email code")}</h2>${codeRequest}
+    content: `<p>${words("S1 新账户验证后需确认注册。","New S1 accounts require confirmation after verification.")} ${legalLinks()}</p><div class="grid"><section><h2>${words("邮箱验证码登录", "Email code")}</h2>${codeRequest}
       ${form("/api/user/login", emailInput() + input("code", code, "text", { autocomplete: "one-time-code" }) +
         hidden("method", "code") + returnTo + submit("验证并登录", "Verify and sign in"), 'id="login-email"')}</section>
       <section><h2>${words("密码登录", "Password sign-in")}</h2>
@@ -60,7 +61,8 @@ export function profilePage(user, counts, returnTo = "/my",provider=null) {
       ].map(([key,zh,en])=>'<a href="/my/'+key+'">'+words(zh,en)+'<b>'+(counts[key]??"0/0")+'</b></a>').join("")}</div>
       <div class="between"><h2>${words("账号设置","Account settings")}</h2><a href="#security">${words("账号安全","Security")}</a></div>
       ${linking}<div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
-      <section><h2>${words("邮箱绑定", "Email binding")}</h2>${binding}</section>
+      <section><h2>${provider?words("绑定新邮箱","Bind a new email"):words("邮箱绑定", "Email binding")}</h2>
+      ${provider?'<p>'+words("仅限未注册的邮箱。已有账户请使用","For an unused email only. Already registered? Use ")+'<a href="#link-existing">'+words("关联已有账户","Link existing account")+'</a></p>':""}${binding}</section>
       <section id="security"><h2>${words("密码", "Password")}</h2>${credentials}</section></div>
       <section>${form("/api/user/logout", submit("退出登录", "Sign out"))}</section>`,
   };

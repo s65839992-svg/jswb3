@@ -31,6 +31,14 @@ test("deployment rejects unreviewed bindings before inheritance",()=>{
     "GOOGLE_OAUTH_ENABLED","GOOGLE_CLIENT_ID","GOOGLE_REDIRECT_URI","AUTH_EMAIL_FROM",
     "TRC20_ADDRESS","TRC20_TOKEN","TRC20_START_BLOCK","BEP20_ADDRESS","BEP20_TOKEN","BEP20_START_BLOCK"])
     bindings.push({name,type:"plain_text"});
+  for(const provider of ["google","apple"]){
+    const callback=bindings.find(b=>b.name===provider.toUpperCase()+"_REDIRECT_URI");
+    assert.throws(()=>checkedBindings(bindings),/OAuth callback/);
+    callback.text="https://jswb3-staging.bitmorgan.workers.dev/auth/"+provider+"/callback";
+    for(const text of [callback.text+"?next=other",callback.text.replace(".dev/",".dev.invalid/")]){
+      assert.throws(()=>checkedBindings(bindings.map(b=>b===callback?{...b,text}:b)),/OAuth callback/);
+    }
+  }
   assert.equal(checkedBindings(bindings).length,32);
   for(const change of [{name:"WALLET_PRIVATE_KEY",type:"secret_text"},{name:"SIGNER",type:"service"},
     {...bindings[1],type:"plain_text"},bindings[2]]){

@@ -1,9 +1,12 @@
 import { now } from "../worker/auth/http.js";
 import { noticeMail } from "../mail/template.js";
 
-export async function sendMatchNotifications({ db, env }) {
+export async function sendMatchNotifications({ db, env, request }) {
   if (!env.RESEND_API_KEY || !env.AUTH_EMAIL_FROM) return;
-  for (const table of ["match_notifications","order_mail"]) {
+  // Let the triggering order request start its own queue before any slow
+  // matching batch. Keep scheduled fairness, retry slots and concurrency bounds.
+  const orderFirst=request&&new URL(request.url).pathname.startsWith("/api/orders/");
+  for (const table of orderFirst?["order_mail","match_notifications"]:["match_notifications","order_mail"]) {
     await sendBatch(db,env,table);
   }
 }
@@ -39,7 +42,7 @@ async function sendBatch(db,env,table) {
     }
     const mail = noticeMail(env.AUTH_EMAIL_FROM,item.event,reference);
     const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
+      method: "POST", redirect:"manual",
       headers: {
         Authorization: "Bearer " + env.RESEND_API_KEY,
         "Content-Type": "application/json",
@@ -50,8 +53,11 @@ async function sendBatch(db,env,table) {
         ...mail, to: [recipient.email],
       }),
     }).catch(() => null);
-    if (response?.ok) {
-      await db.prepare(`UPDATE ${table} SET sent_at = ? WHERE id = ?`).bind(now(), item.id).run();
+    // HTTP success alone does not acknowledge the queued message. A retry
+    // keeps the same key if the response body was lost in transit.
+    const receipt=response?.ok?await response.json().catch(()=>null):null;
+    if (typeof receipt?.id==="string"&&receipt.id.trim()&&!receipt.error) {
+      await db.prepare(`UPDATE ${table} SET sent_at = ? WHERE id = ? AND sent_at IS NULL AND attempted_at = ?`).bind(now(), item.id,time).run();
     }
   }));
 }

@@ -72,7 +72,7 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   }));
   t.after(() => runtime.dispose());
   const db = await runtime.getD1Database("DB");
-  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql","0021_staging_corrections.sql","0022_apple_link.sql","0023_social_email_link.sql","0024_notification_queue.sql","0025_paid_events.sql","0026_monitor_state.sql"]) {
+  for (const filename of ["0001_staging_health.sql", "0002_accounts.sql", "0002_accounts.sql", "0003_listings.sql", "0004_listing_matches.sql", "0005_orders.sql", "0006_fulfillment.sql","0007_withdrawals.sql","0008_payment_window.sql","0009_admin.sql","0010_payment_corrections.sql","0011_admin_history.sql","0012_admin_edits.sql","0013_owner_permissions.sql","0014_delivery_cycles.sql","0015_parameters.sql","0016_quote_cents.sql","0017_payout_wallets.sql","0018_payout_recovery.sql","0019_payment_lookup.sql","0020_deposit_actions.sql","0021_staging_corrections.sql","0022_apple_link.sql","0023_social_email_link.sql","0024_notification_queue.sql","0025_paid_events.sql","0026_monitor_state.sql","0027_launch_policy.sql","0028_launch_reviews.sql","0029_s1_registration.sql"]) {
     const sql = await readFile("migrations/" + filename, "utf8");
     const statements = sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(block =>
       block.startsWith("CREATE TRIGGER") ? [block] : block.split(";").map(statement => statement.trim()).filter(Boolean));
@@ -221,7 +221,41 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const pending = await (await owner("/api/admin/enroll/start", { body: { ...viewerData, roleId } })).json();
   await owner("/api/admin/enroll/finish", { body: { code: await totp(pending.secret, currentStep) } });
   await viewer("/api/admin/login", { body: { ...viewerData, code: await totp(pending.secret, currentStep + 1) } });
-  for(const path of ["","users","admins","roles","audit","orders","settings","words","withdrawals","payments","listings","disputes"]) {
+  async function reviewed(body,verdict="approve"){
+    const proposal=await (await owner("/api/admin/launch/change",{body,status:202})).json();
+    assert.equal(proposal.revision,body.revision);
+    const review="/api/admin/launch/review";
+    const decision={id:proposal.pending,action:verdict,expectedAdmin:"A00002",reason:"checked",revision:body.revision};
+    await owner(review,{body:decision,status:403});
+    await viewer(review,{body:decision,status:403});
+    const permissions=await db.prepare("SELECT permissions FROM admin_roles WHERE id=2").first("permissions");
+    await db.prepare("UPDATE admin_roles SET permissions=json_insert(permissions,'$[#]','launch.review') WHERE id=2").run();
+    assert.match(await (await viewer("/admin/launch-review")).text(),/待独立复核/);
+    await viewer(review,{body:decision});
+    await viewer(review,{body:decision,status:409});
+    await db.prepare("UPDATE admin_roles SET permissions=? WHERE id=2").bind(permissions).run();
+  }
+  {
+    const change="/api/admin/launch/change";
+    const initial=await (await owner("/api/admin/launch")).json();
+    assert.equal(initial.stage,"sandbox");
+    const stop={action:"stop",operations:["publish"],revision:initial.revision,expectedAdmin:initial.expectedAdmin,reason:"isolated hold"};
+    await viewer("/api/admin/launch",{status:403});
+    await viewer(change,{body:stop,status:403});
+    await owner(change,{body:{...stop,expectedAdmin:"A99999"},status:409});
+    await owner(change,{body:stop});
+    await owner(change,{body:stop,status:409});
+    const paused=await (await owner("/api/admin/launch")).json();
+    assert.deepEqual(paused.stopped,["publish"]);
+    assert.match(await (await anonymous("/")).text(),/已暂停/);
+    const resume={...stop,revision:paused.revision,action:"resume",approved:true};
+    await owner(change,{body:resume,status:400});
+    await reviewed({...resume,reconciled:true},"reject");
+    assert.equal(await db.prepare("SELECT revision FROM launch_current").first("revision"),paused.revision);
+    await reviewed({...resume,reconciled:true});
+    assert.equal(await db.prepare("SELECT count(*) AS n FROM launch_history").first("n"),3);
+  }
+  for(const path of ["","users","admins","roles","audit","orders","settings","words","withdrawals","payments","listings","disputes","launch"]) {
     const html=await (await owner("/admin/"+path)).text();
     assert.match(html,/class="rail"/);
     if(path && path!=="users") await viewer("/admin/"+path,{status:403});
@@ -1929,14 +1963,37 @@ test("Worker accounts, D1, OAuth and admin permissions", async t => {
   const audit = await (await owner("/api/admin/audit")).json();
   assert.equal(audit.records[0].action, "user.freeze");
   assert.equal(audit.records[0].admin_username, "owner");
-  await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
-  await viewer("/api/admin/users", { status: 401 });
   assert.ok(deliveriesByKey.size>0);
   for(const [key,count] of deliveriesByKey) {
     assert.match(key,/^jswb3-staging-(order|match)-[0-9]+$/);
     assert.equal(count,1,key);
   }
   t.diagnostic("Mock mail requests with distinct keys: "+deliveriesByKey.size);
+  // Exercise irreversible stage changes only after the sandbox workflow finishes.
+  {
+    const path="/api/admin/launch/change";
+    const snapshot=async()=> (await owner("/api/admin/launch")).json();
+    const before=await snapshot();
+    const body={action:"configure",stage:"S0",members:[],trc:false,reason:"isolated rollout",
+      expectedAdmin:ownerUID,revision:before.revision,approved:true};
+    await owner(path,{body:{...body,stage:"S1"},status:400});
+    await reviewed(body);
+    await reviewed({...body,stage:"S1",revision:++body.revision});
+    assert.doesNotMatch(await (await anonymous("/")).text(),/href="\/escrow" class="art-card"/);
+    const ids=Array.from({length:20},(_,i)=>70001+i);
+    await db.batch(ids.map(id=>db.prepare("INSERT INTO users(id,registration_method,created_at) VALUES(?,'email',unixepoch())").bind(id)));
+    const pilot={...body,stage:"S2",revision:++body.revision,members:ids.map(id=>"U"+id)};
+    await owner(path,{body:{...pilot,members:[...pilot.members.slice(1),"U99999"]},status:409});
+    await reviewed(pilot);
+    assert.deepEqual((await snapshot()).members,pilot.members);
+    const change={...pilot,trc:true,revision:pilot.revision+1};
+    await owner(path,{body:change,status:400});
+    await reviewed({...change,networkApproved:true});
+    assert.equal((await snapshot()).trc,true);
+    await owner(path,{body:{...body,stage:"sandbox",revision:change.revision+1},status:400});
+  }
+  await owner("/api/admin/account", { body: { id: 2, roleId, enabled: false } });
+  await viewer("/api/admin/users", { status: 401 });
   const health = await (await owner("/api/health")).json();
   assert.deepEqual(health, { status: "ok", environment: "staging", schemaVersion: "1", accountsSchemaVersion: "2", listingsSchemaVersion: "3", matchingSchemaVersion: "4", ordersSchemaVersion: "5", fulfillmentSchemaVersion:"6", withdrawalsSchemaVersion:"7", windowSchemaVersion:"8",adminSchemaVersion:"11",editsSchemaVersion:"12",ownerPermissionsVersion:"13",deliveryCyclesVersion:"14",depositVersion:"20",paymentLookupVersion:"19",recoveryVersion:"18",payoutVersion:"17",quoteVersion:"16",parametersVersion:"15" });
 });

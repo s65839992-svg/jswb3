@@ -1,3 +1,4 @@
+import {finishSignIn} from "./registration.js";
 import { codeMail } from "../../mail/template.js";
 import { digest, hashPassword, numericCode, randomToken, sign, validPassword, verifyPassword } from "./crypto.js";
 import {
@@ -127,8 +128,8 @@ export async function userLogin(context, body) {
     requireCondition(valid, 401, "credentials");
   }
   requireCondition(user && !user.frozen, 401, "credentials");
-  return json({ ok: true, destination: destination(body.destination) }, 200,
-    { "Set-Cookie": await sessionCookie(context, "user", user.id) });
+  const {headers,target}=await finishSignIn(context,user.id,body.destination);
+  return json({ok:true,destination:target},200,headers);
 }
 
 export async function saveProfile(context, body) {
@@ -166,7 +167,8 @@ export async function linkExisting(context,body){
         AND NOT EXISTS(SELECT 1 FROM oauth_identities i WHERE i.user_id=t.id AND i.provider=?3))
     RETURNING user_id`).bind(email,user.id,provider,session).first();
   requireCondition(target,409,"link_blocked");
-  return json({ok:true,destination:"/my"},200,{"Set-Cookie":await sessionCookie(context,"user",target.user_id)});
+  const signin=await finishSignIn(context,target.user_id,"/my");
+  return json({ok:true,destination:signin.target},200,signin.headers);
 }
 
 export async function bindEmail(context, body) {
@@ -266,11 +268,10 @@ export async function finishGoogle(context) {
   `).bind(subject).first();
   requireCondition(user, 409, "email_conflict");
   requireCondition(!user.frozen, 401, "credentials");
-  const headers = new Headers();
-  headers.append("Set-Cookie", await sessionCookie(context, "user", user.id));
+  const {headers,target}=await finishSignIn(context,user.id,flow.destination);
   headers.append("Set-Cookie", cookie(url, "jswb3_oauth", "", 0, "/auth/google/callback"));
   headers.set("Referrer-Policy","no-referrer");
-  headers.set("Location", flow.destination);
+  headers.set("Location", target);
   headers.set("Cache-Control", "no-store");
   return new Response(null, { status: 303, headers });
 }

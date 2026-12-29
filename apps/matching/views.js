@@ -14,16 +14,16 @@ export function matchControl(item, user,policy) {
     select("contactType",["联系方式类型","Contact type"],Object.fromEntries(["Telegram","WhatsApp","Wechat","QQ"].map(v=>[v,[v,v]])),"")+input("contact",["联系方式（必填）","Contact (required)"]) + (item.role === "buyer" ? submit("商家拍下需求","Accept request") : submit("买家拍下商品","Buy listing")),"data-match");
 }
 
-export function matchPage(item,user) {
+export function matchPage(item,user,launch) {
   const heading = ["匹配 #"+item.id,"Match #"+item.id];
   return { title:heading, heading, content:`<a href="/my/orders">← ${words("我的订单","My orders")}</a>
-    <div class="listing-detail"><section>${matchCard(item,user,true)}</section>
+    <div class="listing-detail"><section>${matchCard(item,user,true,launch)}</section>
     <aside><h2>${words("交易概览","Trade overview")}</h2>
     ${words("挂单编号","Listing")} #${item.listing_id}
     ${detailFields(item.kind,JSON.parse(item.details))}</aside></div>` };
 }
 
-function matchCard(item, user, detail=false) {
+function matchCard(item, user, detail=false,launch={}) {
   const ownsListing = user.id === item.owner_id;
   const demand = item.quote_deadline != null;
   const active = item.expired_at == null && item.cancelled_at == null;
@@ -50,10 +50,10 @@ function matchCard(item, user, detail=false) {
   const quote=item.quote_cents==null ? item.quote_usdt : item.quote_cents/100;
   const controls = item.order_id ? [orderLink(item.order_id)] : [];
   const id = hidden("id", item.id);
-  if (!item.order_id && active && buyer && (!demand || item.confirmed_at) && !item.payment_evidence_at && !item.paid_at) {
+  if (launch.orders!==false && !item.order_id && active && buyer && (!demand || item.confirmed_at) && !item.payment_evidence_at && !item.paid_at) {
     controls.push(form("/api/orders/resume",id+submit("生成订单","Create order")));
   }
-  if (active && demand && !item.confirmed_at) {
+  if (launch.quotes!==false && active && demand && !item.confirmed_at) {
     if (ownsListing) {
       controls.push(form("/api/matches/quote", id +
         `<label>${words("协商价（USDT，最多两位小数）","Agreed price (USDT, up to two decimals)")}<input name="price" type="number" required min="0.01" max="999999999.99" step="0.01" value="${escape(quote??"")}"></label>` +
@@ -63,7 +63,7 @@ function matchCard(item, user, detail=false) {
         submit("确认当前报价", "Confirm current quote")));
     }
   }
-  if(canCancel && item.confirmed_at && item.order_id && ["ready","pay"].includes(item.order_state))
+  if(launch.orders!==false && canCancel && item.confirmed_at && item.order_id && ["ready","pay"].includes(item.order_state))
     controls.push('<a class="btn primary" href="/orders/'+item.order_id+'">'+words("去付款","Pay now")+'</a>');
   if (canCancel) controls.push(form("/api/matches/cancel", id + submit("取消求购并下架", "Cancel and unlist request")));
   const deadline = active && demand && !item.confirmed_at
@@ -88,7 +88,7 @@ function timestamp(seconds) {
   return '<time datetime="' + iso + '">' + iso.slice(0, 16).replace("T", " ") + " UTC</time>";
 }
 
-export function ordersPage(items, user, invitations, filters) {
+export function ordersPage(items, user, invitations, filters,launch={}) {
   const pagination = tradePager("/my/orders","matches",filters.offset,items[0]?.filtered_total || 0,filters.query);
   return {
     title: ["我的订单", "My orders"],
@@ -97,8 +97,8 @@ export function ordersPage(items, user, invitations, filters) {
       <a aria-current="${filters.invites}" href="?tab=invites&amp;${escape(filters.query)}">${words("担保邀请","Invitations")}</a>
       <a aria-current="${!filters.invites}" href="?tab=matches&amp;${escape(filters.query)}">${words("挂单交易","Marketplace trades")}</a>
     </nav>`+filters.form.replace(">",">"+hidden("tab",filters.invites?"invites":"matches"))+
-      (filters.invites?'<section id="invites"><a class="btn primary" href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a>'+
+      (filters.invites?'<section id="invites">'+(launch.orders===false?"":'<a class="btn primary" href="/escrow?new=1">+ '+words("发起担保","New escrow")+'</a>')+
         (invitations||words("暂无邀请","No invitations"))+'</section>':
-        '<section>'+(items.map(item=>matchCard(item,user)).join("")||words("暂无匹配记录。","No matches yet."))+pagination+'</section>'),
+        '<section>'+(items.map(item=>matchCard(item,user,false,launch)).join("")||words("暂无匹配记录。","No matches yet."))+pagination+'</section>'),
   };
 }

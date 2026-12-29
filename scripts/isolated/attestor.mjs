@@ -2,7 +2,12 @@
 import {generateKeyPairSync,sign,createPublicKey,verify} from "node:crypto";
 if(!process.send || !process.permission || process.permission.has("fs.write") ||
   process.permission.has("child") || process.permission.has("worker")) throw Error("Isolation required");
-const custodyKey=createPublicKey({key:JSON.parse(process.argv[2]),format:"jwk"});
+// Accept only the public fixture descriptor. Do not silently import a private JWK.
+const pin=JSON.parse(process.argv[2]);
+if(!pin||Object.keys(pin).sort().join()!=="crv,kty,x"||pin.kty!=="OKP"||
+  pin.crv!=="Ed25519"||typeof pin.x!=="string"||pin.x.length!==43||
+  Buffer.from(pin.x,"base64url").toString("base64url")!==pin.x)throw Error("Public fixture pin required");
+const custodyKey=createPublicKey({key:pin,format:"jwk"});
 const {privateKey,publicKey}=generateKeyPairSync("ed25519");
 process.send({ready:true,publicKey:publicKey.export({format:"jwk"}),pid:process.pid});
 process.on("message",item=>{
@@ -14,6 +19,7 @@ process.on("message",item=>{
   }
   const record=JSON.stringify(["jswb3-isolated-hold-v1",item.sequence,item.id,item.amount]);
   if(typeof item.proof!=="string"||item.proof.length!==88||
+     Buffer.from(item.proof,"base64").toString("base64")!==item.proof||
      !verify(null,Buffer.from(record),custodyKey,Buffer.from(item.proof,"base64"))){
     process.send({error:"invalid_proof"});return;
   }

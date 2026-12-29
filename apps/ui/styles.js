@@ -1,4 +1,9 @@
 export const styles = `
+.legal{max-width:760px;margin:24px auto;line-height:1.8;overflow-wrap:anywhere}
+.legal h2{margin-top:1.6em}.legal label{display:flex;align-items:flex-start;gap:8px;min-height:44px}
+.legal input[type=checkbox]{width:18px;height:18px;flex:none;margin-top:5px}
+footer nav{flex-wrap:wrap;white-space:normal}
+
 :root{color-scheme:light;--paper:#f7f8f4;--white:#fff;--ink:#172921;--muted:#596860;--line:#dce4dc;--green:#154d39;--leaf:#dfff8e;--mint:#e8f2e8;--amber:#fff2cf;font:15px/1.55 "Inter","PingFang SC","Microsoft YaHei",sans-serif}
 .brand{font-size:23px;font-weight:860;letter-spacing:-.8px;display:inline-flex;align-items:center;gap:9px;white-space:nowrap}
 .mark{width:36px;height:30px;flex:0 0 36px;position:relative;display:block;overflow:hidden}

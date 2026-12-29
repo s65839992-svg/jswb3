@@ -1,3 +1,4 @@
+import { canAdmin } from "../worker/auth/grants.js";
 import { parameters, units } from "./parameters.js";
 import { words, escape, form, submit } from "../ui/layout.js";
 import { logo } from "../ui/logo.js";
@@ -19,10 +20,11 @@ export const modules = {
   roles:["owner","角色管理","Roles"],
   audit:["audit.read","操作记录","Audit log"],
 };
-const allowed=(admin,key)=>!key || (modules[key][0]==="owner"?admin.owner:admin.permissions.includes(modules[key][0]));
+const allowed=(admin,key)=>!key || canAdmin(admin,modules[key][0]);
 const label=key=>words(...modules[key].slice(1));
 
 const permissionNames={
+  "launch.review":["独立复核开放策略","Review rollout requests"],
   "payments.correct":["人工补单","Payment corrections"],"users.security":["账号安全","Account security"],
   "orders.reprice":["订单改价","Repricing"],"payments.review":["异常复核","Payment exceptions"],
   "users.write":["编辑和冻结用户","Edit and freeze users"],"withdrawals.review":["审核提现","Review withdrawals"],
@@ -31,7 +33,7 @@ const permissionNames={
 
 function operatorPanel(admin) {
   const modulesByPermission=Object.fromEntries(Object.values(modules).map(([key,...names])=>[key,names]));
-  const grants=admin.permissions.map(key=>words(...(permissionNames[key]||modulesByPermission[key]||[key,key])));
+  const grants=admin.permissions.filter(key=>canAdmin(admin,key)).map(key=>words(...(permissionNames[key]||modulesByPermission[key]||[key,key])));
   if(admin.owner) grants.push(words("角色管理","Role management"));
   if(admin.owner&&admin.permissions.includes("finance.read")) grants.push(words("出款钱包管理及最终复核","Payout wallets and countersigning"));
   return '<section class="operator-panel"><div><strong>'+escape(admin.username)+'</strong> · '+escape(admin.uid)+
@@ -44,7 +46,7 @@ export function workspace(admin,path,page) {
     const href="/admin/"+key;
     return '<a href="'+href+'" '+(path===href?'aria-current="page"':'')+'>'+label(key)+'</a>';
   }).join("");
-  return {...page,admin:true,sidebar:'<aside class="rail"><strong><img src="'+logo+'" alt="">JSwb3</strong><small>'+words("管理后台","Administration")+'</small>'+links+'</aside>',
+  return {...page,admin:true,sidebar:'<aside class="rail"><strong><img src="'+logo+'" alt="">JSwb3</strong><small>'+words("管理后台","Administration")+'</small>'+links+(admin.owner?'<a href="/admin/launch">'+words('开放与紧急停用','Rollout controls')+'</a>':admin.permissions.includes('launch.review')?'<a href="/admin/launch-review">'+words('独立复核','Rollout review')+'</a>':'')+'</aside>',
     toolbar:'<b>JSwb3 · '+words("管理后台","Admin")+'</b>'+operatorPanel(admin)+form("/api/admin/logout",submit("退出后台","Sign out"))};
 }
 

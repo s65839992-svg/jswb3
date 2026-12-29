@@ -19,7 +19,7 @@ test("invite email errors stay inline on the counterparty field for both roles",
         createElement:()=>({setAttribute(){}}),
       };
       runInNewContext(client,{
-        document, setTimeout(){},
+        document, window:{addEventListener(){}}, setTimeout(){},
         FormData:class extends Array {},
         async fetch(){
           requests++;
@@ -34,13 +34,18 @@ test("invite email errors stay inline on the counterparty field for both roles",
         setAttribute(){},focus(){focused=name;},
       };
       const elements=Object.assign([field],{role:{value:role}});
+      const attributes=new Map();
       const form={
+        getAttribute:key=>attributes.get(key),
+        setAttribute:(key,value)=>attributes.set(key,value),
+        removeAttribute:key=>attributes.delete(key),
         elements,dataset:{api:"/api/orders/invite"},
         hasAttribute:key=>key==="data-invite",matches:key=>key==="[data-listing-form]",
         querySelector:selector=>selector==='[name="'+name+'"]'?field:null,
         querySelectorAll:()=>[],
       };
       await submit({target:form,submitter:{},preventDefault(){}});
+      assert.equal(attributes.has("aria-busy"),false);
       assert.equal(requests,failure==="typeMismatch"?0:1);
       assert.equal(focused,name);
       assert.equal(message,"您输入的买家/商家邮箱不存在，请输入正确的邮箱。");

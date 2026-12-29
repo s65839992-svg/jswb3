@@ -2,13 +2,29 @@
 import {setTimeout as pause} from "node:timers/promises";
 import {alertQueue} from "./staging-alerts.mjs";
 
+import {boundedJson} from "./staging-response.mjs";
+
+export async function readFeed(res,now=()=>Math.floor(Date.now()/1000)){
+  const rows=await boundedJson(res);
+  if(!Array.isArray(rows))return null;
+  const current=now();
+  return rows.map(row=>{
+    if(row?.health!=="ok")return row;
+    const maxAge=row.name?.startsWith?.("launch_")?180:["BEP20","TRC20"].includes(row.name)?900:4500;
+    if(!Number.isSafeInteger(row.scheduled)||row.scheduled<1||
+       row.scheduled>current||current-row.scheduled>maxAge)
+      return {...row,health:"heartbeat_stale"};
+    return row;
+  });
+}
+
 export async function poll({queue,read,deliver,interval=60000,signal,limit=Infinity,onCycle=()=>{}}){
   if(!Number.isSafeInteger(interval)||interval<1)throw Error("Invalid interval");
   for(let n=0;n<limit&&!signal?.aborted;n++){
     const started=Date.now();
     let rows=null;
     try{rows=await read();}catch{/* Feed failures are queued as incidents. */}
-    const valid=queue.observe(rows,started);
+    const valid=queue.observe(rows,started,{resident:true});
     let pending=null;
     try{pending=await deliver();}catch{/* Retain original event for next attempt. */}
     onCycle({valid,pending,elapsedMs:Date.now()-started,backlog:queue.status()});
@@ -28,19 +44,15 @@ if(import.meta.main){
     }
     const stop=new AbortController();
     for(const name of ["SIGINT","SIGTERM"])process.once(name,()=>stop.abort());
-    queue=alertQueue(file);
+    const profile=process.env.JSWB3_ALERT_PROFILE;
+    if(profile==="watch25"&&new URL(source).href===new URL(receiver).href)
+      throw Error("Separate feed and receiver required");
+    queue=alertQueue(file,profile);
     await poll({queue,signal:stop.signal,
       read:async()=>{
         const res=await fetch(source,{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5000)});
-        if(!res.ok)throw Error();
-        const rows=await res.json();
-        if(Array.isArray(rows))for(const row of rows){
-          if(row.health!=="ok")continue;
-          const age=Date.now()/1000-row.scheduled;
-          if(!Number.isSafeInteger(row.scheduled)||age<0||age>(["BEP20","TRC20"].includes(row.name)?900:4500))
-            row.health="heartbeat_stale";
-        }
-        return rows;
+        // watch25 exports ordered state transitions, not ledger heartbeats.
+        return profile==="watch25"?boundedJson(res):readFeed(res);
       },
       deliver:()=>queue.flush(receiver),
       onCycle:state=>console.log(JSON.stringify({time:Date.now(),...state}))

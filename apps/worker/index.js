@@ -1,3 +1,6 @@
+import {actions,capabilities} from "./launch.js";
+import {notice,launchPage} from "../admin/launch-page.js";
+import {decideLaunch,waiting,launchAccess,readLaunch,changeLaunch} from "../admin/launch.js";
 import { paymentBindings } from "../finance/bindings.js";
 import { monitor } from "../orders/monitor.js";
 import { recover } from "../finance/recovery.js";
@@ -25,6 +28,8 @@ import { sendMatchNotifications } from "../matching/notifications.js";
 import { workspace, dashboard, modules } from "../admin/home.js";
 import { adminLoginPage, adminPage } from "../ui/admin.js";
 import { layout, words } from "../ui/layout.js";
+import {confirmRegistration,registrationKey} from "./auth/registration.js";
+import {confirmationPage,legalPage} from "../ui/legal.js";
 import { loginPage, profilePage } from "../ui/web.js";
 import client from "../ui/account-client.js?raw";
 import {
@@ -38,9 +43,10 @@ import {
 
 import { adminListings, cancelListing, createListing, listListings, listingDetail, listingId, moderateListing } from "../listings/service.js";
 import { kinds } from "../listings/schema.js";
-import { detailPage, listingIndex, publishPage } from "../listings/views.js";
+import { supportPage, detailPage, listingIndex, publishPage } from "../listings/views.js";
 
 const get = {
+  "/api/admin/launch":readLaunch,
   "/api/orders/version": paymentVersion,
   "/api/admin/listings": adminListings,
   "/api/admin/access": listAccess,
@@ -57,6 +63,8 @@ const get = {
 const paymentHandlers=new Set([apply,handle,manageWallet,depositAction,recover,reviewSender,armCorrection,correct,reserve]);
 
 const post = {
+  "/api/admin/launch/change":changeLaunch,
+  "/api/admin/launch/review":decideLaunch,
   "/api/withdrawals":apply,
   "/api/admin/parameters":saveParameters,
   "/api/admin/settings":save,
@@ -96,6 +104,7 @@ const post = {
   "/api/email/code": sendCode,
   "/api/user/bind": bindEmail,
   "/api/user/link-existing": linkExisting,
+  "/api/user/confirm-registration":confirmRegistration,
   "/api/user/login": userLogin,
   "/api/user/logout": async context => json({ ok: true, destination: "/" }, 200,
     { "Set-Cookie": await clearSession(context, "user") }),
@@ -117,6 +126,15 @@ async function health(db) {
   return json({ status: "unavailable", environment: "staging" }, 503);
 }
 
+async function publicPolicy(context){
+  if(!context.launch){
+    const row=await context.db.prepare("SELECT stage,stopped,trc FROM launch_current").first();
+    if(!row) throw new HttpError(503,"launch_paused");
+    context.launch=capabilities(row);
+  }
+  return context.launch;
+}
+
 async function render(context, page, status = 200) {
   const { request, url } = context;
   const preference = url.searchParams.get("lang");
@@ -132,33 +150,63 @@ async function render(context, page, status = 200) {
   });
   if (selected) headers.set("Set-Cookie", cookie(url, "jswb3_lang", locale, 31_536_000));
   if (!context.manager && !page.admin) page.links=await configured(context.db,"link");
+  if (!context.manager && !page.admin && url.origin==="https://jswb3-staging.bitmorgan.workers.dev"){
+    page.launch=await publicPolicy(context);
+    page.content=notice(page.launch)+page.content;
+  }
   if (context.manager) page=workspace(context.manager,url.pathname==="/admin/settings" && url.searchParams.get("kind")==="word"?"/admin/words":url.pathname,page);
   return new Response(layout({ ...page, locale, path: url.pathname, signedIn: !page.admin && Boolean(await currentUser(context)) }), { status, headers });
+}
+
+function unavailable(path,status){
+  if(path.startsWith("/admin/"))return [status===404?["后台页面不存在","Admin page not found"]:["没有访问权限","Access denied"],"/admin/",["返回管理后台","Back to administration"]];
+  if(status!==404)return [["没有访问权限","Access denied"],"/",["返回首页","Return home"]];
+  if(path.startsWith("/orders/")||path==="/my/orders")return [["交易记录不可用","Trade unavailable"],"/my/orders",["返回我的订单","Back to my orders"]];
+  if(path.startsWith("/listings/"))return [["发布记录不可用","Listing unavailable"],"/market",["返回市场","Back to market"]];
+  return [["页面不存在","Page not found"],"/",["返回首页","Return home"]];
 }
 
 async function page(context, pathname) {
   const { db, env, url } = context;
   if (pathname === "/sitemap.xml") {
-    const links = ["/", "/market", "/demand", "/sitemap"].map(path => "<url><loc>" + url.origin + path + "</loc></url>");
+    const links = ["/", "/market", "/demand", "/support", "/terms", "/privacy", "/sitemap"].map(path => "<url><loc>" + url.origin + path + "</loc></url>");
     return new Response('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + links.join("") + '</urlset>', { headers: { "Content-Type": "application/xml" } });
+  }
+  if(pathname==="/terms"||pathname==="/privacy")return render(context,legalPage(pathname.slice(1)));
+  if(pathname==="/register/confirm"){
+    const key=await registrationKey(context);
+    const next=destination(url.searchParams.get("next"));
+    if(!key||!await db.prepare("SELECT 1 FROM s1_registration WHERE challenge=? AND expires_at>unixepoch() AND confirmed_at IS NULL").bind(key).first())
+      return redirect("/login?next="+encodeURIComponent(next));
+    return render(context,confirmationPage(key,next));
+  }
+  if (pathname === "/support") {
+    return render(context, supportPage(await configured(db,"support",env.PLATFORM_SUPPORT)));
   }
   if (pathname === "/sitemap") {
     const heading = ["网站地图", "Site map"];
     return render(context, { title: heading, heading, sitemap: true, content: "" });
   }
   if (["/", "/market", "/demand"].includes(pathname)) {
+    const launch=await publicPolicy(context);
     await expireQuotes(db, now());
     const legacy = ["q", "kind", "page", "status", "platform"].some(key => url.searchParams.has(key));
-    if (pathname === "/" && !legacy) return render(context, await homePage(db));
+    if (pathname === "/" && !legacy) return render(context, await homePage(db,launch));
     const scope = pathname !== "/demand" ? "market" : "demand";
-    return render(context, listingIndex(scope, await listListings(context, scope)));
+    return render(context, listingIndex(scope, await listListings(context, scope),launch));
   }
   if (pathname.startsWith("/listings/")) {
+    const launch=await publicPolicy(context);
     await expireQuotes(db, now());
     const item = await listingDetail(context, listingId(pathname.slice("/listings/".length)));
     const user = await currentUser(context);
     const policy=await parameters(db);
-    return render(context, detailPage(item, await configured(db,"support",env.PLATFORM_SUPPORT), matchControl(item, user,policy), user?.id === item.owner_id,policy.market_rate/100));
+    return render(context, detailPage(item, await configured(db,"support",env.PLATFORM_SUPPORT), launch.matches?matchControl(item, user,policy):"", user?.id === item.owner_id,policy.market_rate/100,launch));
+  }
+  if(pathname==="/admin/launch"||pathname==="/admin/launch-review"){
+    const {admin,row}=await launchAccess(context,pathname.endsWith("-review"));
+    context.manager=admin;
+    return render(context,launchPage(row,admin,await waiting(db)));
   }
   const key=pathname.match(/^\/admin\/([a-z]+)$/)?.[1];
   if (key && Object.hasOwn(modules,key)) {
@@ -181,7 +229,11 @@ async function page(context, pathname) {
   }
   if (pathname === "/my/balance") {
     const user=await currentUser(context);
-    if (!user) return redirect("/login?next=/my/balance");
+    if (!user) {
+      const next=destination(pathname+url.search);
+      return redirect("/login?next="+(next==="/my"?pathname:next.includes("?")?encodeURIComponent(next):pathname));
+    }
+    await publicPolicy(context);
     return render(context,await financePage(context,user,null));
   }
   if (["/escrow","/my/invitations","/my/cases"].includes(pathname)) {
@@ -189,23 +241,32 @@ async function page(context, pathname) {
     if (!user) return redirect("/login?next="+pathname);
     if (pathname==="/my/cases") return render(context,await personalCases(context,user));
     if (pathname==="/escrow" && !user.email) return redirect("/my?next=/escrow");
-    if (pathname==="/escrow" && url.searchParams.has("new")) return render(context,invitationPage(user,await parameters(db)));
+    if (pathname==="/escrow" && url.searchParams.has("new")){
+      if(!(await publicPolicy(context)).orders) return redirect("/escrow");
+      return render(context,invitationPage(user,await parameters(db)));
+    }
+    await publicPolicy(context);
     return render(context,await escrowPage(context,user,pathname==="/escrow"));
   }
   if (pathname.startsWith("/orders/")) {
     const id = listingId(pathname.slice(8));
     if (!await currentUser(context)) return redirect("/login?next=/orders/"+id);
+    await publicPolicy(context);
     return render(context,await orderPage(context,id));
   }
   if (pathname === "/my/orders") {
     const user = await currentUser(context);
-    if (!user) return redirect("/login?next=/my/orders");
+    if (!user) {
+      const next=destination(pathname+url.search);
+      return redirect("/login?next="+(next==="/my"?pathname:next.includes("?")?encodeURIComponent(next):pathname));
+    }
     await expireQuotes(db, now());
+    const launch=await publicPolicy(context);
     if (url.searchParams.has("match")) {
       const id = listingId(url.searchParams.get("match"));
       const { results } = await participantMatches(db,user.id,null,{},id);
       if (!results.length) throw new HttpError(404,"not_found");
-      return render(context,matchPage(results[0],user));
+      return render(context,matchPage(results[0],user,launch));
     }
     const before = url.searchParams.get("before");
     const filters = orderFilters(url.searchParams);
@@ -222,9 +283,9 @@ async function page(context, pathname) {
       }
     }
     const list = filters.invites || (!tab && !results.length)
-      ? await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters) : "";
+      ? await invitations(db,user,inviteCursor ? listingId(inviteCursor) : null,filters,"/my/orders",launch) : "";
     if (list) filters.invites = true;
-    return render(context, ordersPage(results, user, list, filters));
+    return render(context, ordersPage(results, user, list, filters,launch));
   }
   if (pathname === "/my" || pathname === "/publish" || pathname === "/my/listings") {
     const requestedKind = url.searchParams.get("kind");
@@ -233,9 +294,12 @@ async function page(context, pathname) {
     const user = await currentUser(context, true);
     if (!user) return redirect("/login?next=" + encodeURIComponent(requestedPage));
     if (pathname === "/publish") {
-      return user.email ? render(context, publishPage(kind,await parameters(db))) : redirect("/my?next=" + encodeURIComponent(requestedPage));
+      const launch=await publicPolicy(context);
+      if(!launch.publish) return redirect("/my/listings");
+      if(!launch.accounts && kind?.endsWith("-account")) return redirect("/publish");
+      return user.email ? render(context, publishPage(kind,await parameters(db),launch)) : redirect("/my?next=" + encodeURIComponent(requestedPage));
     }
-    if (pathname === "/my/listings") return render(context, listingIndex("mine", await listListings(context,"mine",user)));
+    if (pathname === "/my/listings") return render(context, listingIndex("mine", await listListings(context,"mine",user),await publicPolicy(context)));
     return render(context, profilePage(user, await accountCounts(db,user.id), destination(url.searchParams.get("next")),await linkSource(context,user)));
   }
   if (pathname === "/admin" || pathname === "/admin/") {
@@ -245,7 +309,8 @@ async function page(context, pathname) {
     context.manager=admin;
     return render(context, admin ? await dashboard(context,admin) : adminLoginPage(bootstrap));
   }
-  return new Response("Not found", { status: 404 });
+  if(pathname.startsWith("/api/")||pathname.startsWith("/assets/"))return new Response("Not found",{status:404});
+  throw new HttpError(404,"not_found");
 }
 
 export default {
@@ -276,7 +341,16 @@ export default {
       if (request.method === "POST" && Object.hasOwn(post, pathname)) {
         const handler=post[pathname];
         const input=paymentHandlers.has(handler)?{...context,env:paymentBindings(env)}:context;
-        const response = await handler(input, await readBody(request, url));
+        const body=await readBody(request,url);
+        const action=actions.get(pathname);
+        if(action){
+          const policy=await publicPolicy(context);
+          if(!policy[action]||(action==="publish"&&!policy.accounts&&String(body?.kind).endsWith("-account"))||
+             (handler===reserve&&!policy.networks.includes(body?.network))||
+             (handler===apply&&policy.stage==="S2"&&body?.network==="TRC20"&&!policy.trc))
+            throw new HttpError(409,"launch_paused");
+        }
+        const response = await handler(input,body);
         if ((pathname.startsWith("/api/matches/") || pathname.startsWith("/api/orders/") || ["/api/admin/decide","/api/withdrawals","/api/admin/withdrawal"].includes(pathname)) && response.ok) {
           execution?.waitUntil(sendMatchNotifications(context));
         }
@@ -296,11 +370,13 @@ export default {
       if (Object.hasOwn(get, pathname)) return await get[pathname](context);
       return await page(context, pathname);
     } catch (error) {
+      const gate=String(error?.message).match(/\blaunch_(paused|limit|changed)\b/);
+      if (gate) error=new HttpError(409,gate[0]);
       if (error instanceof HttpError) {
         if (!pathname.startsWith("/api/") && (error.status === 401 || error.status === 403 || error.status === 404)) {
           if (error.status === 401 && pathname.startsWith("/admin/")) return redirect("/admin/");
-          const heading = error.status === 404 ? ["发布记录不可用","Listing unavailable"] : ["没有访问权限","Access denied"];
-          return render(context, { title: heading, heading, content: `<p><a href="/">${words("返回首页","Return home")}</a></p>` }, error.status);
+          const [heading,back,label]=unavailable(pathname,error.status);
+          return render(context,{title:heading,heading,content:`<p><a href="${back}">${words(...label)}</a></p>`},error.status);
         }
         if (pathname.startsWith("/auth/") && !pathname.startsWith("/auth/google/")) {
           const title = ["快捷登录", "Social sign-in"];

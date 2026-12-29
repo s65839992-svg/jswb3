@@ -123,9 +123,140 @@ test("independent watchdog distinguishes a stopped poller from stalled delivery"
     queue.observe(null,1);
     assert.ok(inspect(file,180001).pollStale);
     queue.observe(null,300001);
-    assert.deepEqual(inspect(file,300001),{pollStale:false,overdue:true,pending:1});
+    assert.deepEqual(inspect(file,300001),{pollStale:false,feedUnavailable:true,overdue:true,pending:1});
     await queue.flush("https://fixture.invalid",async(_,o)=>Response.json({ack:JSON.parse(o.body).key}));
-    assert.deepEqual(inspect(file,300002),{pollStale:false,overdue:false,pending:0});
+    assert.deepEqual(inspect(file,300002),{pollStale:false,feedUnavailable:true,overdue:false,pending:0});
     assert.ok(inspect(file,300000).pollStale);
   }finally{queue.close();}
+});
+
+test("watch25 resident poller separates stalled polling, missing feeds and target recovery",async t=>{
+  const {inspect}=await import("../scripts/staging-watchdog.mjs");
+  const {poll}=await import("../scripts/staging-poller.mjs");
+  const dir=mkdtempSync(tmpdir()+"/watch52-"),file=dir+"/watch";
+  const queue=alertQueue(file,"watch25");
+  t.after(()=>{queue.close();rmSync(dir,{recursive:true,force:true});});
+  const at=1798427520;
+  let now=at*1000;
+  t.mock.method(Date,"now",()=>now);
+  const events=[],states=[],fault={at,state:"unavailable"},ok={at:at+300,state:"ok"};
+  const samples=[[fault],null,[fault,ok],[fault,ok]];
+  await poll({queue,interval:1,limit:4,read:async()=>samples.shift(),
+    deliver:()=>queue.flush("https://receiver.invalid",async(_,init)=>{
+      const e=JSON.parse(init.body);
+      events.push([e.name,e.health]);
+      return Response.json({ack:e.key});
+    }),onCycle:()=>{
+      states.push(inspect(file,now,"watch25"));
+      now+=150000;
+    }});
+  assert.deepEqual(events,[["watch_target","unavailable"],["watch_feed","unavailable"],
+    ["watch_target","ok"],["watch_feed","ok"]]);
+  assert.deepEqual(states.map(s=>[s.targetUnavailable,s.feedUnavailable]),
+    [[true,false],[true,true],[false,false],[false,false]]);
+  assert.equal(inspect(file,now,"watch25").pollStale,false);
+  assert.equal(inspect(file,now+30000,"watch25").pollStale,true);
+  assert.equal(queue.status().pending,0);
+});
+
+test("resident watch reports a polling interruption after restart and retries in order",async t=>{
+  const {poll}=await import("../scripts/staging-poller.mjs");
+  const dir=mkdtempSync(tmpdir()+"/watch54-"),file=dir+"/watch";
+  let queue=alertQueue(file,"watch25");
+  t.after(()=>{queue.close();rmSync(dir,{recursive:true,force:true});});
+  const first=1798427520000;
+  let now=first;
+  t.mock.method(Date,"now",()=>now);
+  const events=[];
+  const cycle=()=>poll({queue,limit:1,read:()=>[{at:first/1000,state:"ok"}],
+    deliver:()=>queue.flush("https://receiver.invalid",async(_,init)=>{
+      const event=JSON.parse(init.body);
+      events.push(event);
+      if(events.length===1)return new Response(null,{status:503});
+      return Response.json({ack:event.key});
+    })});
+  await cycle();
+  queue.close();
+  queue=alertQueue(file,"watch25");
+  now+=240000;
+  await cycle();
+  assert.equal(queue.status().pending,2);
+  now+=60000;
+  await cycle();
+  assert.deepEqual(events[0],events[1]);
+  assert.deepEqual(queue.receipts().map(e=>[e.name,e.health,e.seen]),[
+    ["watch_feed","heartbeat_stale",first+180000],["watch_feed","ok",first+240000]]);
+  assert.equal(queue.status().pending,0);
+});
+
+test("independent watchdog reports stopped watch25 before restart, then drains its own queue",async t=>{
+  const {supervise}=await import("../scripts/staging-watchdog-poller.mjs");
+  const dir=mkdtempSync(tmpdir()+"/watch55-"),source=dir+"/main",file=dir+"/side";
+  const at=1798427520,rows=[{at,state:"ok"}];
+  let now=at*1000;
+  t.mock.method(Date,"now",()=>now);
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const sample=()=>{
+    const primary=alertQueue(source,"watch25");
+    primary.observe(rows,now);
+    primary.close();
+  };
+  sample();
+  const events=[];
+  const options={source,file,limit:1,endpoint:"https://independent.invalid/notify",send:async(_,init)=>{
+    const event=JSON.parse(init.body);
+    events.push(event);
+    if(events.length===1)return Response.json({ack:"wrong"});
+    return Response.json({ack:event.key});
+  }};
+  await assert.rejects(supervise({...options,file:source}),/configuration/);
+  await supervise(options);
+  assert.equal(events.length,0);
+  now+=180000;
+  await supervise(options);
+  assert.equal(events[0].health,"heartbeat_stale");
+  now+=60000;
+  await supervise(options);
+  assert.deepEqual(events[0],events[1]);
+  now+=60000;
+  sample();
+  await supervise(options);
+  assert.deepEqual(events.map(e=>e.name+":"+e.health),
+    ["poll_stale:heartbeat_stale","poll_stale:heartbeat_stale","poll_stale:ok"]);
+  assert.throws(()=>alertQueue(file,"watch25"),/Dedicated/);
+  const q=alertQueue(file,"watchdog");
+  assert.equal(q.status().pending,0);
+  assert.equal(q.receipts().length,2);
+  q.close();
+});
+
+test("independent watcher distinguishes a missing queue, failed target and overdue delivery",async t=>{
+  const {supervise}=await import("../scripts/staging-watchdog-poller.mjs");
+  const dir=mkdtempSync(tmpdir()+"/watch56-"),source=dir+"/primary",file=dir+"/side";
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const first=1798427520;
+  let now=first*1000;
+  t.mock.method(Date,"now",()=>now);
+  const events=[];
+  const cycle=()=>supervise({source,file,limit:1,endpoint:"https://watchdog.invalid/alert",send:async(_,init)=>{
+    const event=JSON.parse(init.body);
+    events.push(event.name+":"+event.health);
+    return Response.json({ack:event.key});
+  }});
+  await cycle();
+  const q=alertQueue(source,"watch25");
+  t.after(()=>q.close());
+  const rows=[{at:first,state:"unavailable"}];
+  now++;
+  q.observe(rows,now);
+  await cycle();
+  now+=300000;
+  q.observe(rows,now);
+  await cycle();
+  await q.flush("https://primary.invalid/alert",async(_,init)=>Response.json({ack:JSON.parse(init.body).key}));
+  now++;
+  q.observe([...rows,{at:first+300,state:"ok"}],now);
+  await cycle();
+  assert.deepEqual(events,["watchdog_feed:unavailable","watchdog_feed:ok","target_unavailable:unavailable",
+    "delivery_overdue:open","delivery_overdue:ok","target_unavailable:ok"]);
 });

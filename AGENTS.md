@@ -1,6 +1,10 @@
 # JSwb3 开发约定
 
-> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](docs/batch-17-staging.md) · [PRD v0.36](https://docs.google.com/document/d/1UXmo-wadKscODfYwr9BD8mPRLskt2ojD/edit)。仅限 staging，暂不合并。
+> 2026-12-29 · [第 17 批正式验收报告](docs/batch-17-acceptance.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [草稿 PR #18](https://github.com/s65839992-svg/jswb3/pull/18)。第 65 轮隔离回归 168 项通过，关闭 0、新增 0、剩余 5。仅同步分支，暂不合并或部署。
+
+> [第十六轮账户写入额度保护](docs/batch-17-staging.md#第十六轮账户写入额度保护) · 2026-12-28 用户已恢复写入测试。仅限 staging 和隔离数据。业务复查与压测分开，先核实账户额度和共享预算，禁止挤占正常业务。暂不推送、部署或开通付费服务。
+
+> 第 1～16 批已合并至 [PR #17](https://github.com/s65839992-svg/jswb3/pull/17)（a86bef9）。当前 [第 17 批验收](docs/batch-17-staging.md) · [PRD v0.38](https://docs.google.com/document/d/16hqOaYqm-qsgNS_hKEsItfpFpzUTinci/edit) · [首发决策](docs/launch-policy.md)。仅限 staging，暂不合并。
 
 > [PRD v0.35](https://docs.google.com/document/d/1halS1VJ9Qd8mTYWAXRKBDivELLdtx0wX/edit) · 0023 新增快捷登录关联已有账户。适用条件及验收见 docs/batch-16-staging.md。仅限 staging。
 

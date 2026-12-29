@@ -17,5 +17,10 @@ export function checkedBindings(bindings){
      bindings.some(({name,type})=>!expected.has(name)||expected.get(name)!==type)){
     throw Error("Unexpected staging binding set. Review names and types before deployment.");
   }
+  for(const provider of ["google","apple"]){
+    const callback=bindings.find(b=>b.name===provider.toUpperCase()+"_REDIRECT_URI");
+    if(callback.text!=="https://jswb3-staging.bitmorgan.workers.dev/auth/"+provider+"/callback")
+      throw Error("Unexpected staging OAuth callback");
+  }
   return bindings.map(({name})=>({name,type:"inherit"}));
 }

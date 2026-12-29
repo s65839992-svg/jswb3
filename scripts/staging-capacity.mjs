@@ -1,6 +1,8 @@
 // No remote bindings. Exercise the compiled staging HTTP handler and a fresh D1.
 import {Miniflare,convertV4MiniflareOptions} from "miniflare";
-import {readFile,readdir} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {readFile,readdir,mkdtemp,cp,rm} from "node:fs/promises";
 import assert from "node:assert/strict";
 import {digest} from "../apps/worker/auth/crypto.js";
 import {monitor} from "../apps/orders/monitor.js";
@@ -11,13 +13,15 @@ const origin="https://capacity.invalid";
 let outbound=0;
 const bindings={BEP20_RPC:"https://fixture.invalid",BEP20_TOKEN:"0x"+"1".repeat(40),
   BEP20_ADDRESS:"0x"+"2".repeat(40),BEP20_START_BLOCK:"1"};
-const runtime=new Miniflare(convertV4MiniflareOptions({
+const root=await mkdtemp(join(tmpdir(),"jswb3-capacity-"));
+const open=name=>new Miniflare({...convertV4MiniflareOptions({
   modules:true,scriptPath:".cloudflare/output/v1/workers/default/bundle/index.js",
   compatibilityDate:"2026-12-10",compatibilityFlags:["nodejs_compat"],d1Databases:["DB"],
   bindings,outboundService:()=>{outbound++;return new Response(null,{status:503});}
-}));
+}),resourcePersistencePath:join(root,name)});
+let runtime=open("source");
 try{
-  const db=await runtime.getD1Database("DB");
+  let db=await runtime.getD1Database("DB");
   for(const file of (await readdir("migrations")).sort().filter(f=>f.endsWith(".sql"))){
     const sql=await readFile("migrations/"+file,"utf8");
     const statements=sql.split(/(CREATE TRIGGER[\s\S]*?^END;)/gm).flatMap(s=>
@@ -81,9 +85,16 @@ try{
     const pct=q=>Math.round(times[Math.ceil(times.length*q)-1]);
     console.log({concurrency,n:times.length,seconds:elapsed/1000,rps:Math.round(times.length*1000/elapsed),p95:pct(.95),p99:pct(.99),max:times.at(-1)});
   }
+  await runtime.dispose();
+  const cold=performance.now();
+  await cp(join(root,"source"),join(root,"restore"),{recursive:true});
+  runtime=open("restore");
+  db=await runtime.getD1Database("DB");
+  await check(total);
+  console.log({coldRestoreAndCheckMs:performance.now()-cold});
   const faults=[],t=performance.now();
   await monitor({DB:db},0,code=>faults.push(code));
   assert.deepEqual(faults,["scan_unconfigured","scan_unconfigured"]);
   assert.equal(outbound,0);
   console.log({ledgerMs:performance.now()-t,total,outbound});
-}finally{await runtime.dispose();}
+}finally{await runtime.dispose();await rm(root,{recursive:true,force:true});}
