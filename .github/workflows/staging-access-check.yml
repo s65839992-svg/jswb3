@@ -1,0 +1,41 @@
+name: JSwb3 staging access check
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Reviewed main commit SHA
+        required: true
+        type: string
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 's65839992-svg/jswb3' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha && github.run_attempt == '1'
+    environment: staging-worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read only the existing staging Worker identity and deployment metadata
+        env:
+          WORKER_TOKEN: ${{ secrets.STAGING_WORKER_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const token = process.env.WORKER_TOKEN;
+          if (!token) throw Error("Missing staging Worker token");
+          const base = "https://api.cloudflare.com/client/v4/accounts/3f936d5e498e806fb6f514c7436dd091/workers/";
+          const id = "f2a9ef91723140a0bb72502b13deb555";
+          async function get(path) {
+            const res = await fetch(base + path, {method:"GET", redirect:"error",
+              headers:{Authorization:"Bearer "+token},signal:AbortSignal.timeout(12000)});
+            if (!res.ok) throw Error("Staging metadata HTTP "+res.status);
+            const data = await res.json();
+            if (!data.success) throw Error("Staging metadata unavailable");
+            return data.result;
+          }
+          const worker = await get("workers/"+id);
+          if (worker.id !== id || worker.name !== "jswb3-staging") throw Error("Unexpected staging Worker");
+          const active = (await get("scripts/jswb3-staging/deployments")).deployments[0].versions;
+          const latest = (await get("scripts/jswb3-staging/versions")).items[0];
+          if (active.length !== 1 || active[0].percentage !== 100 || active[0].version_id !== latest.id)
+            throw Error("Review staging deployment state");
+          console.log("Staging Worker identity and deployment metadata verified. No write attempted.");
+          JS

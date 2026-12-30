@@ -5,10 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      adopt_api_deployment:
-        description: Replace the existing API-managed staging Worker after checking its settings
-        type: boolean
-        default: false
+      approved_sha:
+        description: Reviewed main commit SHA for staging
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -36,47 +38,31 @@ jobs:
       - name: Verify accounts, listings, matching, orders, testnet payments, fulfillment and withdrawals
         run: npm test
   deploy:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.ref == 'refs/heads/codex/jswb3-batch-17' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy staging]'))))
+    if: github.repository == 's65839992-svg/jswb3' && inputs.approved_sha == github.sha && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
     needs: build
     runs-on: ubuntu-latest
-    environment: staging
+    environment: staging-worker
     concurrency:
       group: jswb3-staging-deployment
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Migrate and deploy staging
+      - name: Deploy only the existing staging Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          ADOPT_API_DEPLOYMENT: ${{ inputs.adopt_api_deployment }}
-        run: |
-          npm run migrate:staging
-          npm run migrate:staging
-          if [ "$ADOPT_API_DEPLOYMENT" = true ]; then
-            test "$GITHUB_REF" = refs/heads/main
-            npm run deploy:staging -- --force
-          elif [ "$GITHUB_REF" = refs/heads/codex/jswb3-batch-17 ]; then
-            node scripts/deploy-staging.mjs
-          else
-            npm run deploy:staging
-          fi
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          SCHEMA_RECEIPT: ${{ vars.STAGING_SCHEMA_RECEIPT }}
+          STAGING_WORKER_TOKEN: ${{ secrets.STAGING_WORKER_TOKEN }}
+        run: npm run deploy:staging
   verify:
-    if: >-
-      always() && needs.build.result == 'success' &&
-      (needs.deploy.result == 'success' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/codex/jswb3-batch-17' &&
-      contains(github.event.head_commit.message, '[verify staging]')))
-    needs: [build, deploy]
+    needs: deploy
     runs-on: ubuntu-latest
     steps:
       - name: Check both pages, D1 and matching access

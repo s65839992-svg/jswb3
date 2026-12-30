@@ -1,0 +1,70 @@
+name: JSwb3 staging D1
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Reviewed main commit SHA
+        required: true
+        type: string
+      digest:
+        description: Reviewed migration manifest SHA256
+        required: true
+        type: string
+      mode:
+        type: choice
+        options: [verify, apply]
+        default: verify
+      confirm:
+        description: For apply only, enter MIGRATE jswb3-staging
+        type: string
+      recovery_ref:
+        description: Reviewed staging recovery point reference (apply only)
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: jswb3-staging-deployment
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 's65839992-svg/jswb3' && inputs.approved_sha == github.sha && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: |
+          test "$GITHUB_SHA" = "$APPROVED_SHA"
+          test "$(node scripts/staging-schema.mjs)" = "$APPROVED_DIGEST"
+          npm ci
+          npm run migrate:local
+          npm run migrate:local
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          APPROVED_DIGEST: ${{ inputs.digest }}
+  database:
+    needs: preflight
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.mode == 'apply' && 'staging-d1-apply' || 'staging-d1-verify' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Check migration history and execute only if explicitly approved
+        run: npm run migrate:staging
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          APPROVED_DIGEST: ${{ inputs.digest }}
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+          RECOVERY_REF: ${{ inputs.recovery_ref }}
+          RESERVATION: ${{ vars.STAGING_D1_RESERVATION }}
+          D1_TOKEN: ${{ secrets.STAGING_D1_TOKEN }}
+          ANALYTICS_TOKEN: ${{ inputs.mode == 'apply' && secrets.STAGING_ANALYTICS_TOKEN || '' }}

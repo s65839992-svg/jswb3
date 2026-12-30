@@ -9,8 +9,8 @@
     "build": "cf build --mode staging",
     "dev": "cf dev --mode staging",
     "migrate:local": "cf d1 migrations apply 74069c96-e73b-4f8d-b4d5-29aed62a6c99 --local",
-    "migrate:staging": "cf d1 migrations apply 74069c96-e73b-4f8d-b4d5-29aed62a6c99",
-    "deploy:staging": "cf deploy --prebuilt --mode staging --no-provision",
+    "migrate:staging": "node scripts/staging-migrate.mjs",
+    "deploy:staging": "node scripts/deploy-staging.mjs",
     "test": "node --test"
   },
   "devDependencies": {

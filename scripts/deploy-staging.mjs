@@ -1,9 +1,10 @@
+import {checkRelease} from "./staging-schema.mjs";
 import { checkedBindings } from "./staging-bindings.mjs";
 import { readFile } from "node:fs/promises";
 
 const endpoint = "https://api.cloudflare.com/client/v4/accounts/3f936d5e498e806fb6f514c7436dd091/workers/scripts/jswb3-staging/";
-const token = process.env.CLOUDFLARE_API_TOKEN;
-if (process.env.GITHUB_REF !== "refs/heads/codex/jswb3-batch-17") throw Error("Unexpected staging branch");
+checkRelease(process.env);
+const token = process.env.STAGING_WORKER_TOKEN;
 if (!token || !process.env.GITHUB_SHA) throw Error("Missing staging deployment context");
 
 async function request(path, body) {
@@ -44,8 +45,10 @@ const metadata = {
 const form = new FormData();
 form.append("metadata", new Blob([JSON.stringify(metadata)], {type:"application/json"}));
 form.append("index.js", new Blob([script], {type:"application/javascript+module"}), "index.js");
+checkRelease(process.env);
 const version = await request("versions?bindings_inherit=strict",form);
 if (await activeVersion() !== previous) throw Error("Staging changed during upload");
+checkRelease(process.env);
 const deployment = await request("deployments", {
   strategy: "percentage", versions: [{version_id:version.id,percentage:100}],
 });
