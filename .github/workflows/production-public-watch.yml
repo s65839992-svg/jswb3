@@ -1,5 +1,5 @@
-# S0 public monitoring only. No deployment, checkout or database access.
-name: Production S0 public checks
+# S1 public monitoring only. No deployment, checkout or database access.
+name: Production S1 public checks
 on:
   workflow_dispatch:
   schedule:
@@ -17,28 +17,24 @@ jobs:
           PING: ${{ secrets.S0_HEARTBEAT_URL }}
         run: |
           node <<'JS'
-          const {createHash} = require("node:crypto");
-          const baseline = '966d5a555c9476d5985505c55d5730288663475ed2b2183b19fd3b3c5925e729';
           async function inspect(route) {
             try {
-              const r = await fetch("https://jswb3.dev"+route, {redirect:"manual",signal:AbortSignal.timeout(10000)});
-              if (route !== "/") return r.status===404 ? "expected" :
-                r.status>=200 && r.status<400 ? "possible exposure" : "unexpected response";
+              const r=await fetch("https://jswb3.dev"+route,{redirect:"manual",signal:AbortSignal.timeout(10000)});
+              if (route==="/admin/" || route==="/my/balance") return r.status===404?"expected":"unexpected response";
               if (r.status!==200) return "unexpected response";
-              const hash=createHash("sha256");
-              let size=0;
-              for await (const part of r.body) {
-                if ((size+=part.length)>16384) return "homepage changed";
-                hash.update(part);
+              if (route==="/api/health") {
+                const data=await r.json();
+                return data.status==="ok" && data.environment==="production" && data.stage==="S1"?"expected":"wrong stage";
               }
-              return hash.digest("hex")===baseline ? "expected" : "homepage changed";
+              const html=await r.text();
+              return html.includes("仅开放信息服务，交易及资金功能关闭。") && !html.includes('href="/my/balance"')?"expected":"homepage changed";
             } catch { return "unknown"; }
           }
           async function run(){
             const ping=process.env.PING;
             if (!/^https:\/\/hc-ping\.com\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(ping))
               throw Error("Missing or invalid heartbeat");
-            const routes=["/","/api/health"];
+            const routes=["/","/api/health","/admin/","/my/balance"];
             const results=await Promise.all(routes.map(inspect));
             const ok=results.every(s=>s==="expected");
             routes.forEach((route,i)=>console.log(route,results[i]));
