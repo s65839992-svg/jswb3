@@ -1,0 +1,62 @@
+name: One-time S0 notification exercise
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/s0-once-95183b4.yml']
+permissions: {}
+jobs:
+  drill:
+    if: github.repository == 's65839992-svg/jswb3' && github.event.before == '95183b42f99c92c858b794e7dfb6c1bd624b6704' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    environment: production-monitor
+    timeout-minutes: 4
+    steps:
+      - name: Verify public baseline, simulate failure once, recheck before recovery
+        env:
+          PING: ${{ secrets.S0_HEARTBEAT_URL }}
+        run: |
+          node <<'JS'
+          const {createHash} = require("node:crypto");
+          const baseline = '966d5a555c9476d5985505c55d5730288663475ed2b2183b19fd3b3c5925e729';
+          async function inspect(route) {
+            try {
+              const r = await fetch("https://jswb3.dev"+route, {redirect:"manual",signal:AbortSignal.timeout(10000)});
+              if (route !== "/") return r.status===404 ? "expected" :
+                r.status>=200 && r.status<400 ? "possible exposure" : "unexpected response";
+              if (r.status!==200) return "unexpected response";
+              const hash=createHash("sha256");
+              let size=0;
+              for await (const part of r.body) {
+                if ((size+=part.length)>16384) return "homepage changed";
+                hash.update(part);
+              }
+              return hash.digest("hex")===baseline ? "expected" : "homepage changed";
+            } catch { return "unknown"; }
+          }
+          async function run(){
+            const ping=process.env.PING;
+            if (!/^https:\/\/hc-ping\.com\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(ping))
+              throw Error("Missing or invalid heartbeat");
+            const routes=["/","/api/health"];
+            async function healthy(){
+              const statuses=await Promise.all(routes.map(inspect));
+              return statuses.every(s=>s==="expected");
+            }
+            async function report(failure){
+              const res=await fetch(ping+(failure?"/fail":""),{
+                method:"POST",body:failure?"SIMULATION ONLY - S0 test":"S0 test complete - public checks passed",
+                redirect:"error",signal:AbortSignal.timeout(10000)
+              });
+              if(res.status!==200 || (await res.text()).trim()!=="OK") throw Error();
+              console.log(failure?"Simulated failure acknowledged":"Verified recovery acknowledged");
+            }
+            if(!await healthy()) throw Error();
+            try { await report(true); }
+            finally {
+              await new Promise(resolve=>setTimeout(resolve,65000));
+              if(!await healthy()) throw Error();
+              await report(false);
+            }
+          }
+          run().catch(()=>{console.error("Exercise incomplete");process.exitCode=1;});
+          JS
