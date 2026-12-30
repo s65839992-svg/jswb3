@@ -1,5 +1,7 @@
 # JSwb3
 
+> 2026-12-31 更新 · PRD v0.39 · S1 已上线，第 17 批 8 项验收全部收口。参见[上线与验收记录](docs/s1-release-20261230.md)和[S2 准备清单](docs/s2-readiness.md)。下文各轮状态按当时记录保留。交易和资金功能仍关闭。
+
 JSwb3 是中英文 Web/H5 应用信息市场。S1 首发范围包括注册、个人中心、浏览、搜索、发布与撤销。真实撮合、下单、担保和资金功能留待 S2 单独放行。
 
 ## 第 17 批交付
@@ -12,7 +14,7 @@ JSwb3 是中英文 Web/H5 应用信息市场。S1 首发范围包括注册、个
 |---|---|
 |账号与通知|Apple ID 关联原账号、订单 #27 交付和确认放款已验。完善双语登录邮件、付款通知队列、重试及回执处理。|
 |Web/H5|补齐历史链接、异常状态、弱网和图片上传提示。[用户协议](https://jswb3-staging.bitmorgan.workers.dev/terms)、[隐私政策](https://jswb3-staging.bitmorgan.workers.dev/privacy)和[投诉客服](https://jswb3-staging.bitmorgan.workers.dev/support)已可访问。|
-|S1 与权限|新用户验证身份后分别确认协议及隐私已阅，版本与会话原子记录。阶段控制、独立复核、紧急停用、撤权及审计已实现。正文为未生效的 0.1 审核稿。|
+|S1 与权限|新用户验证身份后分别确认协议及隐私已阅，版本与会话原子记录。阶段控制、独立复核、紧急停用、撤权及审计已实现。第 17 批部署为 0.1。本地双语审核稿 0.5 未生效，计划全球首发，对外运营方名称为 JSwb3 官方社区，法定名称、联系地址和生效日期待定。|
 |可靠性|增加 D1 账户预算、隔离压测、告警重试、恢复验证和对账演练。托管、签名和联合恢复的模拟结果不能替代 S2 真体验收。|
 
 [预发首页](https://jswb3-staging.bitmorgan.workers.dev/) · [登录](https://jswb3-staging.bitmorgan.workers.dev/login) · [管理后台](https://jswb3-staging.bitmorgan.workers.dev/admin/) · [健康检查](https://jswb3-staging.bitmorgan.workers.dev/api/health)

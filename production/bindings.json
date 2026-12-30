@@ -1,0 +1,14 @@
+{
+  "worker": "jswb3-production",
+  "workerId": "0c0d5dedc91f4049a163224e73672ce8",
+  "databaseId": "a167cb4e-0193-49ac-83eb-25206707c137",
+  "keychainService": "JSwb3 Production · jswb3.dev",
+  "requiredSecretNames": ["ADMIN_TOTP_KEY", "AUTH_CODE_KEY", "RESEND_API_KEY"],
+  "sender": {
+    "keyName": "JSwb3-Production-Send",
+    "permission": "sending_access",
+    "domain": "notify.jswb3.dev"
+  },
+  "variables": {"AUTH_EMAIL_FROM": "no-reply@notify.jswb3.dev"},
+  "deploymentEnabled": false
+}

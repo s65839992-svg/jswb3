@@ -151,6 +151,7 @@ test("S1 authenticated pages and direct actions on an isolated Worker",async t=>
   assert.equal((await accept({terms:false})).status,400);
   assert.equal((await accept({privacy:""})).status,400);
   assert.equal((await accept({privacyVersion:"old"})).status,409);
+  assert.equal((await accept({termsVersion:"old"})).status,409);
   assert.equal((await accept({challenge:"other"})).status,401);
   assert.equal((await db.prepare("SELECT count(*) n FROM s1_registration WHERE confirmed_at IS NOT NULL").first("n")),0);
   await db.prepare("UPDATE s1_registration SET expires_at=1 WHERE challenge=?").bind(challenge).run();
@@ -277,7 +278,11 @@ test("S1 authenticated pages and direct actions on an isolated Worker",async t=>
       assert.equal(r.status,200,path);
       const html=await r.text();
       assert.doesNotMatch(html,/href="\/escrow(?:\?|")|href="\/publish\?kind=\w+-account|action="\/api\/(withdrawals|orders\/(invite|accept|reserve|resume)|matches\/(start|quote|confirm))"/);
-      assert.doesNotMatch(html,/可交易|Pay within 45 minutes|开发者账户|developer account/i);
+      // Only the explicit S1 prohibition may mention this category.
+      const prohibition="S1 excludes developer account sales and purchases.";
+      const termsPage=path==="/terms";
+      if(termsPage)assert.ok(html.includes(locale==="en"?prohibition:"S1 暂不开放开发者账号买卖。"));
+      assert.doesNotMatch(termsPage?html.replaceAll(prohibition,""):html,/可交易|Pay within 45 minutes|开发者账户|developer account/i);
       assert.ok(html.includes('href="/support"'),path);
       if(path.startsWith("/listings/"))assert.match(html,/仅展示|View only/);
       if(path==="/sitemap")assert.match(html,/href="\/publish\?kind=service"/);
@@ -519,5 +524,25 @@ test("S1 authenticated pages and direct actions on an isolated Worker",async t=>
     await upload.evaluate(el=>el.requestSubmit());
     assert.equal(submitted,3);
     assert.deepEqual(errors,[]);
+  }
+});
+
+test("S1 bilingual staging drafts match the app and prototype",()=>{
+  const data=drafts();
+  assert.equal(readFileSync("prototype/legal-drafts.js","utf8"),"window.s1Drafts="+JSON.stringify(data,null,2)+";\n");
+  for(const key of ["terms","privacy"]){
+    assert.ok(versions[key].startsWith("draft-0.6-"));
+    for(const i of [1,2]){
+      const body=data[key].rows.map(row=>row[i]).join(" ");
+      assert.ok(body.includes("support@jswb3.dev"));
+      assert.ok(!body.includes("privacy@jswb3.dev"));
+      assert.ok(body.includes(i===1?"全球":"worldwide"));
+      assert.ok(body.includes(i===1?"平台对外公布的运营方名称为 JSwb3 官方社区":"JSwb3 Official Community"));
+      assert.ok(body.includes(i===1?"客服咨询与隐私请求":"support and privacy requests"));
+      assert.ok(body.includes("https://t.me/jswb3dev"));
+      assert.ok(body.includes(i===1?"S1 不提供交易担保":"S1 does not provide transaction guarantees"));
+      assert.ok(body.includes("jswb3.dev"));
+      assert.ok(body.includes(i===1?"北京时间 2026 年 12 月 30 日 S1":"30 December 2026, Beijing time (UTC+8)"));
+    }
   }
 });

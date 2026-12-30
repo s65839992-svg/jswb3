@@ -1,0 +1,50 @@
+# S1 public monitoring only. No deployment, checkout or database access.
+name: Production S1 public checks
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+permissions: {}
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && github.repository == 's65839992-svg/jswb3'
+    runs-on: ubuntu-latest
+    environment: production-monitor
+    timeout-minutes: 2
+    steps:
+      - name: Check public surface and report a heartbeat
+        env:
+          PING: ${{ secrets.S0_HEARTBEAT_URL }}
+        run: |
+          node <<'JS'
+          async function inspect(route) {
+            try {
+              const r=await fetch("https://jswb3.dev"+route,{redirect:"manual",signal:AbortSignal.timeout(10000)});
+              if (route==="/admin/" || route==="/my/balance") return r.status===404?"expected":"unexpected response";
+              if (r.status!==200) return "unexpected response";
+              if (route==="/api/health") {
+                const data=await r.json();
+                return data.status==="ok" && data.environment==="production" && data.stage==="S1"?"expected":"wrong stage";
+              }
+              const html=await r.text();
+              return html.includes("仅开放信息服务，交易及资金功能关闭。") && !html.includes('href="/my/balance"')?"expected":"homepage changed";
+            } catch { return "unknown"; }
+          }
+          async function run(){
+            const ping=process.env.PING;
+            if (!/^https:\/\/hc-ping\.com\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(ping))
+              throw Error("Missing or invalid heartbeat");
+            const routes=["/","/api/health","/admin/","/my/balance"];
+            const results=await Promise.all(routes.map(inspect));
+            const ok=results.every(s=>s==="expected");
+            routes.forEach((route,i)=>console.log(route,results[i]));
+            const response=await fetch(ping+(ok?"":"/fail"),{
+              method:"POST",body:results.join(", "),redirect:"error",signal:AbortSignal.timeout(10000)
+            });
+            if (response.status!==200 || (await response.text()).trim()!=="OK")
+              throw Error("Unconfirmed ping");
+            console.log("Healthchecks acknowledged: HTTP 200 OK");
+            if (!ok) process.exitCode=1;
+          }
+          run().catch(()=>{console.error("Heartbeat unavailable");process.exitCode=1;});
+          JS

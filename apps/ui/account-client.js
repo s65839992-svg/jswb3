@@ -2,7 +2,7 @@
 
 const messages = {
   registration_expired:["注册验证已失效，请返回登录并重新验证。","Registration expired. Return to sign-in and verify again."],
-  registration_changed:["审核稿已更新，请刷新页面重新阅读。","The drafts changed. Refresh and review them again."],
+  registration_changed:["协议或隐私政策已更新，请刷新页面重新阅读。","The terms or privacy notice changed. Refresh and review them again."],
   registration_required:["请确认用户协议并阅读隐私政策。","Accept the terms and acknowledge the privacy notice."],
   withdraw_self_claim:["你已审核本单，请由其他有出款权限的管理员领取。","You approved this request. Another authorized payout operator must claim it."],
   admin_changed:["当前登录账号与页面不一致。请刷新页面，核对账号后再操作。","The signed-in account changed. Refresh and verify the account."],
@@ -43,8 +43,8 @@ const messages = {
   invalid_code: ["验证码错误、过期或已使用。", "The code is incorrect, expired or already used."],
   credentials: ["登录凭证无效。", "The sign-in credentials are invalid."],
   password_length: ["密码须为 12–128 个字符。", "Use a password with 12–128 characters."],
-  email_unavailable: ["预发邮件服务暂不可用。", "Staging email is unavailable."],
-  admin_unavailable: ["预发管理员凭证尚未配置。", "Staging administrator credentials are unavailable."],
+  email_unavailable: ["邮件服务暂不可用。", "Email is unavailable."],
+  admin_unavailable: ["管理员凭证尚未配置。", "Administrator credentials are unavailable."],
   launch_changed: ["配置已更新或名单无效，请刷新并核对。","Refresh and verify the current policy and roster."],
   launch_paused: ["当前阶段、账户资格或暂停设置不允许此操作。","This action is unavailable under the current stage, eligibility or pause settings."],
   launch_limit: ["已超过交易、提现或未结算限额。","A trading, withdrawal or outstanding balance limit was exceeded."],

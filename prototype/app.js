@@ -312,12 +312,12 @@ function draftLinks(){
 function draftPage(key){
  const en=language==='en',draft=window.s1Drafts[key];
  return title(key==='privacy'?(en?'Privacy Notice':'隐私政策'):(en?'Terms of Use':'用户协议'),draft.version)+
-  panel(en?'Staging draft · Not in effect':'预发审核稿 · 尚未生效',draft.rows.map(([tag,zh,english])=>'<'+tag+'>'+safe(en?english:zh)+'</'+tag+'>').join(''))+
+  panel(en?'Staging draft 0.6 · Not in effect':'预发审核稿 0.6 · 尚未生效',draft.rows.map(([tag,zh,english])=>'<'+tag+'>'+safe(en?english:zh)+'</'+tag+'>').join(''))+
   link(pendingDemo?'/register/confirm':'/login',en?'Back':'返回','btn');
 }
 function draftConfirmation(){
  const en=language==='en';
- return title(en?'Confirm registration':'确认注册',en?'Staging draft · Test only':'预发审核稿 · 仅供测试')+panel('',draftLinks()+
+ return title(en?'Confirm registration':'确认注册',en?'Staging draft 0.6 · Test only':'预发审核稿 0.6 · 仅供测试')+panel('',draftLinks()+
   form('draft-confirm','<label class="full"><input type="checkbox" required name="terms">'+(en?'I agree to the Terms of Use':'我同意用户协议')+'</label><label class="full"><input type="checkbox" required name="privacy">'+(en?'I have read the Privacy Notice':'我已阅读隐私政策')+'</label>',en?'Confirm and register':'确认并完成注册'));
 }
 function authPage(){
