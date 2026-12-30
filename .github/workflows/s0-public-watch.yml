@@ -2,11 +2,8 @@
 name: Production S0 public checks
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/s0-public-watch.yml']
   schedule:
-    - cron: '3,13,23,33,43,53 * * * *'
+    - cron: '7-59/10 * * * *'
 permissions: {}
 jobs:
   probe:
