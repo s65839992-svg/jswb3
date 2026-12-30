@@ -1,0 +1,39 @@
+name: JSwb3 production access check
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Reviewed main commit SHA
+        type: string
+        required: true
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 's65839992-svg/jswb3' && github.ref == 'refs/heads/main' && inputs.approved_sha == github.sha
+    environment: production-worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check production Worker identity and public URL settings without deploying
+        env:
+          WORKER_TOKEN: ${{ secrets.JSWB3_PRODUCTION_WORKER_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const token = process.env.WORKER_TOKEN;
+          if (!token) throw Error('No production Worker token');
+          const path = 'https://api.cloudflare.com/client/v4/accounts/3f936d5e498e806fb6f514c7436dd091/workers/workers/';
+          async function check(id) {
+            const res = await fetch(path+id, {method:'GET', redirect:'error', signal:AbortSignal.timeout(12000),
+              headers:{Authorization:'Bearer '+token}});
+            if (!res.ok) throw Error('Worker check failed: HTTP '+res.status);
+            const {success,result}=await res.json();
+            assert.equal(success,true);
+            assert.equal(result.id,id);
+            assert.equal(result.name,'jswb3-production');
+            assert.equal(result.subdomain.enabled,false);
+            assert.equal(result.subdomain.previews_enabled,false);
+          }
+          await check('0c0d5dedc91f4049a163224e73672ce8');
+          console.log('Worker metadata verified. Review token scope separately. No deployment.');
+          JS
