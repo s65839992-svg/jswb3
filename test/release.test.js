@@ -179,7 +179,7 @@ test("dense BSC page resumes after mid-page failure without duplicating transfer
     if(method==="eth_getTransactionReceipt" && fail && log===logs[50]) return new Response(null,{status:503});
     const result={eth_chainId:"0x61",eth_call:"0x12",eth_blockNumber:"0x64",eth_getLogs:logs,
       eth_getBlockByNumber:{number:"0x64",hash:word(7),timestamp:"0x100"},
-      eth_getTransactionReceipt:{transactionHash:params[0],blockHash:word(7),status:"0x1",logs:[log]}}[method];
+      eth_getTransactionReceipt:{transactionHash:params[0],blockNumber:"0x64",blockHash:word(7),status:"0x1",logs:[log]}}[method];
     return Response.json({id:1,jsonrpc:"2.0",result});
   });
   const count=()=>sql.prepare("SELECT count(*) n FROM chain_events WHERE status='unassigned' AND final_micros=1000000").get().n;

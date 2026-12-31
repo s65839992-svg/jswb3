@@ -2737,3 +2737,47 @@ test("round 24 consent archive at 500 rows stays intact on overflow",async t=>{
   assert.equal(new Set(rows.map(r=>r.account+":"+r.version)).size,500);
   assert.equal(await auditDigest(JSON.stringify({report:"consent",rows})),checksum);
 });
+
+test("XUSDT archived testnet transfer credits and settles once in a fresh isolated database",async t=>{
+  const {header,event}=JSON.parse(readFileSync("test/fixtures/s2-xusdt-148781086.json","utf8"));
+  const {ready,db,run,one,ctx}=await setup(t);
+  await ready();
+  const recipient="0x"+event.topics[2].slice(-40),start=Number(header.timestamp)-182;
+  const config={rpc:"https://rpc.invalid",network:"BEP20",token:event.address,address:recipient,start:Number(header.number)};
+  // Synthetic agreement only. No live order, production address binding or outgoing mail.
+  await run(`INSERT INTO invitations(id,creator,recipient,buyer,seller,submission,terms,principal,payer,created_at)
+    VALUES(1,1,2,1,2,'archive','{"kind":"app","agreedFee":26700}',890000,'seller',?)`,start);
+  await run("UPDATE invitations SET accepted_at=? WHERE id=1",start);
+  await run("UPDATE orders SET state='pay',network='BEP20',token=?,address=?,starts_at=?,coupon_discount=0,payable_amount=original_amount WHERE id=1",event.address,recipient,start);
+  let fault;
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.equal(url,config.rpc);
+    const {id,method,params}=JSON.parse(options.body);
+    if(method==="eth_getLogs"){
+      assert.equal(params[0].address,event.address);
+      assert.equal(params[0].topics[2],event.topics[2]);
+      assert.equal(params[0].fromBlock,header.number);
+      assert.equal(params[0].toBlock,header.number);
+    }
+    const result={eth_chainId:"0x61",eth_call:"0x12",eth_blockNumber:header.number,
+      eth_getBlockByNumber:header,eth_getLogs:[event],eth_getTransactionReceipt:{
+        transactionHash:event.transactionHash,status:"0x1",blockHash:header.hash,
+        blockNumber:fault==="height"?"0x1":header.number,logs:[{...event,...(fault==="height"?{}:fault)}]}}[method];
+    return Response.json({jsonrpc:"2.0",id,result});
+  });
+  for(fault of ["height",{blockHash:null},{removed:true},{transactionHash:null}]){
+    await assert.rejects(scan(db,config),/Unverified transfer/);
+    assert.equal(await one("SELECT height FROM scan_progress"),null);
+    assert.equal(await one("SELECT status FROM chain_events"),null);
+  }
+  fault=null;
+  await scan(db,config);
+  await scan(db,config);
+  assert.deepEqual(await one("SELECT count(*) n,min(final_micros) amount FROM chain_events WHERE status='credited'"),{n:1,amount:890000});
+  assert.equal((await one("SELECT paid_at FROM orders")).paid_at,Number(header.timestamp));
+  assert.equal((await one("SELECT count(*) n FROM order_mail WHERE event='delivery'")).n,1);
+  await deliver(ctx(4),{id:"1",proof:"isolated archive delivery"});
+  await confirmDelivery(ctx(5),{id:"1"});
+  await scan(db,config);
+  assert.deepEqual(await one("SELECT count(*) n,sum(credit) credit,sum(revenue) revenue FROM settlements"),{n:1,credit:863300,revenue:26700});
+});

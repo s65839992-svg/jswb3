@@ -38,6 +38,35 @@ export function checkOverlay(){
     assert.deepEqual(inspect(),clean);
     const schema=()=>db.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name").all();
     const before=schema();
+    // First additive release slice, separate from the disposable overlay.
+    const consent=readFileSync("scripts/s2-consent-review.sql","utf8");
+    db.exec("BEGIN");
+    db.exec(consent);
+    assert.equal(db.prepare("SELECT count(*) n FROM s2_consent_audit").get().n,0);
+    assert.deepEqual(inspect(),{...clean,existing_s2_objects:14});
+    for(const insert of [
+      "INSERT INTO s2_terms(version,zh,en) VALUES(1,'模拟','test')",
+      "INSERT INTO s2_acceptances(account,version,locale) SELECT id,1,'zh' FROM users",
+      "INSERT INTO s2_consent_log(account,version,step,locale,note) SELECT id,1,'withdraw','zh','test' FROM users"
+    ])assert.throws(()=>db.exec(insert),/consent_closed/);
+    assert.throws(()=>db.exec(consent),/already exists/);
+    const events=readFileSync("scripts/s2-event-review.sql","utf8");
+    const seed=db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,
+      token,address,amount,status) VALUES('BEP20','fixture',?,1,1,'test','test','1','unassigned')`);
+    seed.run(0);
+    db.exec(events);
+    seed.run(1);
+    assert.throws(()=>seed.run(0),/UNIQUE/);
+    assert.deepEqual(db.prepare("SELECT idx FROM s2_event_ids ORDER BY id").all().map(r=>r.idx),[0,1]);
+    assert.equal(db.prepare("SELECT count(*) n FROM orders").get().n,0);
+    assert.equal(db.prepare("SELECT count(*) n FROM funds WHERE available<>0 OR reserved<>0").get().n,0);
+    assert.equal(db.prepare("SELECT stage FROM launch_current").get().stage,"S1");
+    db.exec("INSERT INTO users(email,registration_method,created_at) VALUES('compat@example.test','email',2)");
+    assert.equal(accounts().length,original.length+1);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+    db.exec("ROLLBACK");
+    assert.deepEqual(schema(),before);
+    assert.deepEqual(accounts(),original);
     const guards=before.map(r=>r.name);
     for(const name of ["production_stage_guard","production_review_guard","production_credit_guard","production_correction_guard"])
       assert.ok(guards.includes(name));

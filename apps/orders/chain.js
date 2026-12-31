@@ -167,7 +167,10 @@ export async function scan(db, config, {observe,beforeApply,watchHeight,verifyPa
     const index = quantity(log.logIndex);
     if (!hashPattern.test(header.hash) || header.hash !== log.blockHash || receipt.blockHash !== header.hash ||
         quantity(header.number)!==height || receipt.transactionHash?.toLowerCase()!==tx ||
+        (network==="BEP20" && receipt.blockNumber!==log.blockNumber) ||
         quantity(receipt.status)!==1 || !receipt.logs?.some(entry =>
+          (network!=="BEP20" || (!entry.removed && entry.blockHash===header.hash &&
+            entry.blockNumber===log.blockNumber && entry.transactionHash?.toLowerCase()===tx)) &&
           quantity(entry.logIndex)===index && entry.address===log.address && entry.data===log.data &&
           JSON.stringify(entry.topics)===JSON.stringify(log.topics))) throw new ScanFailure("Unverified transfer");
     const raw = BigInt(log.data);
