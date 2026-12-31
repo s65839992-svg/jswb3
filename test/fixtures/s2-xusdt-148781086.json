@@ -1,0 +1,20 @@
+{
+  "header": {
+    "number": "0x8de381e",
+    "hash": "0x37ba800420f6d080909b6832f71385f000298fac3cf8b66a17fde4dcfd9bc2b2",
+    "timestamp": "0x6b224f7a"
+  },
+  "event": {
+    "transactionHash": "0x9eebd6c5749649b94f990aa579fdc700e6398b45df1458f63da1cf8a46825212",
+    "logIndex": "0x0",
+    "address": "0xc41dccd9e632e1cca2b992c9301e5447ad5122e2",
+    "topics": [
+      "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      "0x000000000000000000000000bd5ed5d7664b286409c120c06116f64415168293",
+      "0x000000000000000000000000c9ef170c1a5ed1012ca1ffec7bf61ef9c92bcae0"
+    ],
+    "data": "0x0000000000000000000000000000000000000000000000000c59ea48da190000",
+    "blockHash": "0x37ba800420f6d080909b6832f71385f000298fac3cf8b66a17fde4dcfd9bc2b2",
+    "blockNumber": "0x8de381e"
+  }
+}
