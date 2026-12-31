@@ -19,6 +19,17 @@ const providers = {
 
 function config({ env, url }, provider) {
   const prefix = provider.toUpperCase();
+  if (["apple", "github", "telegram"].includes(provider)) {
+    // Only the existing staging deployment predates the explicit switches.
+    const staging = url.origin === "https://jswb3-staging.bitmorgan.workers.dev";
+    if (!staging && url.origin !== "https://jswb3.dev") return;
+    const flag = env[prefix + "_OAUTH_ENABLED"];
+    if (flag !== "true" && !(staging && flag === undefined)) return;
+    if (provider === "apple") {
+      const productionClient = env.APPLE_CLIENT_ID === "dev.jswb3.production.web";
+      if (staging === productionClient) return;
+    }
+  }
   const id = env[prefix + "_CLIENT_ID"], secret = provider==="apple" ? appleSettings(env) : env[prefix + "_CLIENT_SECRET"];
   const callback = "/auth/" + provider + "/callback";
   const uri = url.origin + callback;

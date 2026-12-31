@@ -29,7 +29,7 @@ export function loginPage(next, googleEnabled, providers = []) {
   };
 }
 
-export function profilePage(user, counts, returnTo = "/my",provider=null) {
+export function profilePage(user, counts, returnTo = "/my",provider=null,production=false) {
   const name={apple:"Apple ID",github:"GitHub",telegram:"Telegram",x:"X"}[provider];
   const identity=provider?hidden("provider",provider)+hidden("expectedUser","U"+String(user.id).padStart(5,"0")):"";
   const linking=provider?`<section id="link-existing"><h2>${words("关联已有账户","Link existing account")}</h2>
@@ -54,11 +54,11 @@ export function profilePage(user, counts, returnTo = "/my",provider=null) {
     title: ["JSwb3 个人中心", "JSwb3 profile"],
     heading: ["个人中心", "My account"],
     content: `<div class="between"><strong>${words("用户名","Username")} · ${user.username ? escape(user.username) : words("未设置","Not set")}</strong><span>UID ${escape("U" + String(user.id).padStart(5, "0"))}</span></div>
-      <div class="between"><h2>${words("我的交易","My activity")}</h2><small>${words("待处理 / 总条数","Pending / Total")}</small></div>
+      <div class="between"><h2>${production?words("发布记录","Listing activity"):words("我的交易","My activity")}</h2><small>${words("待处理 / 总条数","Pending / Total")}</small></div>
       <div class="shortcuts">${[
         ["listings","我的发布","My listings"],["balance","资金中心","Balance"],
         ["orders","我的订单","My orders"],["invitations","担保邀请","Invitations"],["cases","售后记录","My cases"]
-      ].map(([key,zh,en])=>'<a href="/my/'+key+'">'+words(zh,en)+'<b>'+(counts[key]??"0/0")+'</b></a>').join("")}</div>
+      ].filter(([key])=>!production||key==="listings").map(([key,zh,en])=>'<a href="/my/'+key+'">'+words(zh,en)+'<b>'+(counts[key]??"0/0")+'</b></a>').join("")}</div>
       <div class="between"><h2>${words("账号设置","Account settings")}</h2><a href="#security">${words("账号安全","Security")}</a></div>
       ${linking}<div class="grid"><section><h2>${words("账号资料", "Profile")}</h2>${profile}</section>
       <section><h2>${provider?words("绑定新邮箱","Bind a new email"):words("邮箱绑定", "Email binding")}</h2>

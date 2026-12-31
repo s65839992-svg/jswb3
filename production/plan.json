@@ -1,0 +1,16 @@
+{
+  "environment": "production",
+  "origin": "https://jswb3.dev",
+  "worker": "jswb3-production",
+  "database": "jswb3-production",
+  "accountId": null,
+  "databaseId": null,
+  "initialStage": "S0",
+  "targetStage": "S1",
+  "workersDev": false,
+  "previewUrls": false,
+  "routes": [],
+  "schedules": [],
+  "publicAccess": false,
+  "funds": false
+}

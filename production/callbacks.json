@@ -1,0 +1,6 @@
+{
+  "GOOGLE_REDIRECT_URI": "https://jswb3.dev/auth/google/callback",
+  "APPLE_REDIRECT_URI": "https://jswb3.dev/auth/apple/callback",
+  "GITHUB_REDIRECT_URI": "https://jswb3.dev/auth/github/callback",
+  "TELEGRAM_REDIRECT_URI": "https://jswb3.dev/auth/telegram/callback"
+}
