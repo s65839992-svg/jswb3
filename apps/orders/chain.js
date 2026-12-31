@@ -112,7 +112,7 @@ async function record(db, config, event) {
     event.final ? 1 : 0,event.micros,event.decimals).run();
 }
 
-export async function scan(db, config) {
+export async function scan(db, config, {observe,beforeApply,watchHeight,verifyPage}={}) {
   const {network, token, address, start, rpc} = config;
   async function call(method, ...params) {
     const reply = await post(rpc,{jsonrpc:"2.0", id:1, method, params});
@@ -134,14 +134,27 @@ export async function scan(db, config) {
     solid = quantity((await block("finalized")).number);
   }
   if (!Number.isSafeInteger(solid) || solid < start || solid > latest) throw new ScanFailure("Invalid finality");
-  const from = Math.max(start,(cursor?.height ?? start)-32);
+  const prior=Math.max(cursor?.height??start,observe?(watchHeight??start):start);
+  const from = Math.max(start,prior-32);
   const to = Math.min(latest,from+1999);
   const finalHeight = Math.min(to,solid);
+  if ((observe||beforeApply)&&finalHeight<prior)throw new ScanFailure("Finality behind checkpoint");
   if (finalHeight < from) throw new ScanFailure("Provider behind cursor");
   const target = "0x" + address.slice(2).padStart(64,"0");
   const logs = await call("eth_getLogs", {address:token,topics:[transfer,null,target],fromBlock:hex(from),toBlock:hex(to)});
   if (!Array.isArray(logs)) throw new ScanFailure("Invalid log page");
+  const verified=[];
   let held=false;
+  async function applyEvent(event){
+    try { await record(db,config,event); }
+    catch(error){
+      if(!event.final || !/\blaunch_paused\b/.test(String(error?.message))) throw error;
+      // Keep payment evidence pending. Replay this range before expiring any order.
+      await record(db,config,{...event,final:false});
+      held=true;
+    }
+  }
+
   for (const log of logs) {
     const height = quantity(log.blockNumber);
     const tx = log.transactionHash?.toLowerCase();
@@ -161,14 +174,17 @@ export async function scan(db, config) {
     const exact = raw % scale === 0n && raw/scale <= BigInt(Number.MAX_SAFE_INTEGER);
     const event={height,tx,index,decimals,raw:raw.toString(),micros:exact?Number(raw/scale):null,
       time:quantity(header.timestamp),final:height<=solid};
-    try { await record(db,config,event); }
-    catch(error){
-      if(!event.final || !/\blaunch_paused\b/.test(String(error?.message))) throw error;
-      // Keep payment evidence pending. Replay this range before expiring any order.
-      await record(db,config,{...event,final:false});
-      held=true;
-    }
+    if(observe||beforeApply)verified.push(event);
+    else await applyEvent(event);
   }
+  const page={from,finalHeight,more:finalHeight<solid};
+  if(verifyPage)await verifyPage({prior,finalHeight,block,logs,filter:{address:token,topics:[transfer,null,target],fromBlock:hex(from),toBlock:hex(to)}});
+  if(observe){
+    for(const event of verified)await observe(event);
+    return page;
+  }
+  if(beforeApply)await beforeApply(verified,page);
+  for(const event of verified)await applyEvent(event);
   if(held) throw new ScanFailure("Automatic credit paused");
   const covered = await block(hex(finalHeight));
   if (quantity(covered.number)!==finalHeight) throw new ScanFailure("Invalid coverage");
@@ -183,6 +199,7 @@ export async function scan(db, config) {
       AND NOT EXISTS (SELECT 1 FROM listing_matches WHERE id=orders.match_id
         AND (payment_evidence_at IS NOT NULL OR paid_at IS NOT NULL))`).bind(network,token,address,time),
   ]);
+  if(beforeApply)return page;
 }
 
 export async function expireUnreserved(db) {

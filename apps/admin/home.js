@@ -31,7 +31,7 @@ const permissionNames={
   "withdrawals.manage":["处理出款","Process payouts"],"finance.read":["查看资金","View funds"]
 };
 
-function operatorPanel(admin) {
+export function operatorPanel(admin) {
   const modulesByPermission=Object.fromEntries(Object.values(modules).map(([key,...names])=>[key,names]));
   const grants=admin.permissions.filter(key=>canAdmin(admin,key)).map(key=>words(...(permissionNames[key]||modulesByPermission[key]||[key,key])));
   if(admin.owner) grants.push(words("角色管理","Role management"));

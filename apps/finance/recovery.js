@@ -1,3 +1,4 @@
+import { payoutPolicy } from "./payout-policy.js";
 import { financeAuthority } from "./authority.js";
 import { sessionDigest } from "../worker/auth/http.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
@@ -83,6 +84,7 @@ export async function recover(context,body) {
       WHERE id=?8 AND ${financeAuthority("owner",9)} AND withdrawal=?1 AND reviewer<>?2 AND decision IS NULL
       AND EXISTS(SELECT 1 FROM withdrawals w WHERE w.id=?1 AND ${eligible}
         AND (?6='reject' OR (${linked} AND w.confirmed_block IS payout_cases.block
+          AND (payout_cases.resolution NOT IN ('retry','supplement') OR ${payoutPolicy("w")})
           AND w.actual_sender IS payout_cases.sender AND w.actual_recipient IS payout_cases.recipient
           AND w.actual_micros IS payout_cases.micros AND w.transfer_index IS payout_cases.event_index
           AND NOT EXISTS(SELECT 1 FROM withdrawals x WHERE x.network=w.network AND x.tx=payout_cases.replacement)
