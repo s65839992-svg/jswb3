@@ -1,0 +1,70 @@
+{
+  "day": "2026-12-31",
+  "height": "100",
+  "network": "BEP20",
+  "asset": "USDT",
+  "complete": true,
+  "accounts": [
+    {
+      "role": "collection",
+      "id": "C",
+      "opening": "0",
+      "closing": "40000000"
+    },
+    {
+      "role": "payout",
+      "id": "P",
+      "opening": "0",
+      "closing": "10000000"
+    },
+    {
+      "role": "reserve",
+      "id": "R",
+      "opening": "10000000",
+      "closing": "10000000"
+    }
+  ],
+  "entries": [
+    {
+      "event": "a_0",
+      "from": "external",
+      "to": "collection",
+      "amount": "100000000",
+      "final": true,
+      "time": 1798675200,
+      "block": "1",
+      "raw": "100000000000000000000"
+    },
+    {
+      "event": "b_0",
+      "from": "collection",
+      "to": "payout",
+      "amount": "60000000",
+      "final": true,
+      "signers": [
+        "A",
+        "B"
+      ],
+      "time": 1798675201,
+      "block": "2",
+      "raw": "60000000000000000000"
+    },
+    {
+      "event": "c_0",
+      "from": "payout",
+      "to": "external",
+      "amount": "50000000",
+      "final": true,
+      "signers": [
+        "A",
+        "B"
+      ],
+      "time": 1798675202,
+      "block": "3",
+      "raw": "50000000000000000000"
+    }
+  ],
+  "chainId": "97",
+  "tokenId": "demoUSDT",
+  "decimals": 18
+}

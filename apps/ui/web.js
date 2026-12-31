@@ -29,6 +29,14 @@ export function loginPage(next, googleEnabled, providers = []) {
   };
 }
 
+// Read-only profile projection for the isolated account workspace.
+export function accountSummary(user,en){
+  const label=(zh,english)=>en?english:zh;
+  return `<section class="between"><strong>${label("用户名","Username")} · ${escape(user.username||label("未设置","Not set"))}</strong>
+    <span>UID ${escape("U"+String(user.id).padStart(5,"0"))}</span>
+    <p>${label("在架 / 全部发布","Open / Total listings")} · ${Number(user.opened)}/${Number(user.total)}</p></section>`;
+}
+
 export function profilePage(user, counts, returnTo = "/my",provider=null,production=false) {
   const name={apple:"Apple ID",github:"GitHub",telegram:"Telegram",x:"X"}[provider];
   const identity=provider?hidden("provider",provider)+hidden("expectedUser","U"+String(user.id).padStart(5,"0")):"";

@@ -220,3 +220,146 @@ test("0028 monitor pages only fixed names, persists retry and detects unreviewed
   assert.equal(queue.observe(stale.slice(1),5),false);
   assert.equal(inspect(path+".alerts",6,"launch").feedUnavailable,true);
 });
+
+import { payoutPolicy } from "../apps/finance/payout-policy.js";
+
+test("S2 rechecks payout eligibility on writes, even after approval or receipt lookup",t=>{
+  const {db,policy}=fixture(t);
+  policy("S2",[],1);
+  db.prepare(withdrawSql).run("one");
+  db.prepare(withdrawSql.replace("'BEP20'","'TRC20'")).run("two");
+  const issue=db.prepare(`UPDATE withdrawals SET status=? WHERE id=? AND ${payoutPolicy("withdrawals")}`);
+  const retry=db.prepare(`SELECT count(*) n FROM withdrawals w WHERE w.id=? AND ${payoutPolicy("w")}`);
+  assert.equal(issue.run("approved",1).changes,1);
+  policy("S2",["payout"]);
+  assert.equal(issue.run("processing",1).changes,0);
+  assert.equal(retry.get(1).n,0);
+  policy("S2",["withdraw"]);
+  assert.equal(retry.get(1).n,1); // stop new applications only
+  assert.equal(issue.run("approved",2).changes,0);
+  assert.equal(retry.get(2).n,0);
+  db.exec("UPDATE users SET frozen=1 WHERE id=1");
+  assert.equal(issue.run("processing",1).changes,0);
+  db.exec("UPDATE users SET frozen=0 WHERE id=1");
+  db.exec(`INSERT INTO launch_history(revision,actor,reason,stage,members,trc,stopped)
+    SELECT revision+1,1,'rotate','S2',json_set(members,'$[0]',21),0,'[]' FROM launch_current`);
+  assert.equal(issue.run("processing",1).changes,0);
+  assert.equal(retry.get(1).n,0);
+  for(const stage of ["S1","S0"]){
+    policy(stage);
+    assert.equal(issue.run("processing",1).changes,0);
+    assert.equal(retry.get(1).n,0);
+  }
+  assert.equal(db.prepare("SELECT status FROM withdrawals WHERE id=1").get().status,"approved");
+  policy("S2");
+  assert.equal(issue.run("processing",1).changes,1);
+  policy("S2",["payout"]);
+  db.exec("UPDATE withdrawals SET status='checking' WHERE id=1");
+  assert.equal(db.prepare("SELECT status FROM withdrawals WHERE id=1").get().status,"checking");
+});
+
+// All amounts below are integer micro-USDT. Keep the other five limits slack.
+for(const [name,cap] of Object.entries({single:500,buyer:1000,seller:1000,platform:5000,exposure:10000,withdraw:500,dailyWithdrawal:1000})){
+  test("round 12 exact boundary and one micro over: "+name,t=>{
+    const {policy,db,invite,accept}=fixture(t);
+    policy("S2");
+    const unit=1000000;
+    const snapshot=()=>["orders","launch_usage","withdrawals","withdrawal_events","launch_exposure"].map(table=>
+      db.prepare("SELECT * FROM "+table).all());
+    if(name==="withdraw"||name==="dailyWithdrawal"){
+      const apply=(id,amount)=>db.prepare(withdrawSql.replace("500000000","?")).run(id,amount);
+      if(name==="dailyWithdrawal"){
+        apply("a",400*unit);
+        apply("b",300*unit);
+        db.exec("UPDATE withdrawals SET status='released' WHERE id=1");
+      }
+      const last=(name==="withdraw"?500:300)*unit;
+      const before=snapshot();
+      assert.throws(()=>apply("last",last+1),/launch_limit/);
+      assert.deepEqual(snapshot(),before);
+      apply("last",last);
+      assert.equal(db.prepare("SELECT sum(amount) n FROM withdrawals").get().n,cap*unit);
+      return;
+    }
+    let id=0;
+    const add=(buyer,seller,amount)=>{
+      invite(++id,buyer,seller,amount*unit);
+      accept(id);
+    };
+    if(name==="exposure"){
+      for(let i=0;i<10;i++)add(i*2+1,i*2+2,500);
+      db.exec("UPDATE launch_usage SET day=day-2");
+    }
+    if(name==="platform"||name==="exposure"){
+      for(let i=0;i<9;i++)add(i*2+1,i*2+2,500);
+      add(19,20,200);
+      if(name==="exposure")db.exec("UPDATE launch_usage SET day=day-1 WHERE day=unixepoch()/86400");
+    }
+    if(name==="buyer"){add(1,3,400);add(1,4,300);}
+    if(name==="seller"){add(3,2,400);add(4,2,300);}
+    add(1,2,name==="single"?500:300);
+    assert.equal(db.prepare("SELECT sum(amount) n FROM launch_usage").get().n,cap*unit);
+    const atCap=snapshot();
+    assert.throws(()=>db.prepare("UPDATE orders SET original_amount=original_amount+1 WHERE id=?").run(id),/launch_limit/);
+    assert.deepEqual(snapshot(),atCap);
+    if(name==="exposure")assert.equal(db.prepare("SELECT total FROM launch_exposure").get().total,cap*unit);
+  });
+}
+
+test("round 15 eight WAL connections replay 1120 order and withdrawal requests exactly once",async t=>{
+  const {db,path,invite,policy,count}=fixture(t);
+  db.exec(`UPDATE users SET email='delivered+jswb5-'||id||'@resend.dev';
+    INSERT INTO staging_credits(user_id,amount,reference) SELECT id,10000000,'fixture-'||id FROM users WHERE id<=20;
+    INSERT INTO app_metadata VALUES('environment','s2-isolated');
+    UPDATE admin_roles SET permissions='["finance.read","launch.review"]' WHERE id=2;
+    INSERT INTO admins(username,password_hash,totp_ciphertext,last_totp_step,role_id) VALUES('reviewer','fixture','fixture',1,2);`);
+  policy("S2");
+  const overlay=readFileSync("candidate/s2/guards.sql","utf8");
+  const at=overlay.indexOf("CREATE TRIGGER s2_destination_guard ");
+  assert.ok(at>0);
+  db.exec(overlay.slice(0,at));
+  db.exec(`INSERT INTO s2_challenges(id,account,session,alias,proof,created,consumed)
+    SELECT 'seed'||id,id,'','demo-A','',unixepoch()-90000,1 FROM users WHERE id<=20;
+    INSERT INTO s2_destinations(account,challenge,alias,created)
+    SELECT id,'seed'||id,'demo-A',unixepoch()-90000 FROM users WHERE id<=20;`);
+  db.exec(overlay.slice(at));
+  db.exec("INSERT INTO s2_terms(version,zh,en) VALUES(1,'仅限模拟，不得转账','Simulation only. No transfers.')");
+  db.exec("INSERT INTO s2_acceptances(account,version,locale) SELECT id,1,'zh' FROM users");
+  db.exec(`INSERT INTO s2_closes(day,version,actor,summary,note) SELECT date('now','-1 day'),1,1,
+    json_object('day',date('now','-1 day'),'businessRows',0,'status','awaiting_review','issues',json_array()),'fixture';
+    INSERT INTO s2_reviews(close_id,reviewer,verdict,note) VALUES(1,2,'approve','fixture')`);
+  for(let i=0;i<100;i++)invite(i+1,i%10+1,i%10+11,50000000);
+  const barrier=new SharedArrayBuffer(4);
+  let ready=0;
+  const results=await Promise.all(Array.from({length:8},(_,i)=>new Promise((resolve,reject)=>{
+    const w=new Worker(`
+      const {workerData:d,parentPort}=require("node:worker_threads");
+      const db=new (require("node:sqlite").DatabaseSync)(d.path,{timeout:15000});
+      const accept=db.prepare(d.acceptSql);
+      const hold=db.prepare("INSERT INTO withdrawals(applicant,submission,network,token,sender,recipient,amount) VALUES(?,?,'BEP20','token','source','0xcccccccccccccccccccccccccccccccccccccccc',5000000) ON CONFLICT(applicant,submission) DO NOTHING");
+      const signal=new Int32Array(d.barrier);
+      parentPort.postMessage("ready");
+      Atomics.wait(signal,0,0,15000);
+      let writes=0;
+      for(let j=0;j<100;j++){
+        writes+=accept.run((j+d.i*13)%100+1).changes;
+        if(j<40)writes+=hold.run(j%20+1,"attempt-"+j).changes;
+      }
+      db.close();
+      parentPort.postMessage(writes);
+    `,{eval:true,workerData:{path,acceptSql,barrier,i}});
+    w.on("error",reject);
+    w.on("message",m=>{
+      if(m!=="ready")return resolve(m);
+      if(++ready===8){const a=new Int32Array(barrier);Atomics.store(a,0,1);Atomics.notify(a,0);}
+    });
+  })));
+  assert.equal(results.reduce((a,b)=>a+b),140);
+  assert.deepEqual([count("orders"),count("withdrawals"),count("launch_usage")],[100,40,100]);
+  assert.equal(db.prepare("SELECT total FROM launch_exposure").get().total,5000000000);
+  assert.equal(db.prepare("SELECT sum(reserved) n FROM funds").get().n,200000000);
+  assert.equal(db.prepare("SELECT sum(mismatch) n FROM s2_balances").get().n,0);
+  db.exec("UPDATE withdrawals SET status='released'");
+  assert.equal(db.prepare("SELECT sum(available) n FROM funds").get().n,200000000);
+  assert.equal(db.prepare("SELECT sum(mismatch) n FROM s2_balances").get().n,0);
+});

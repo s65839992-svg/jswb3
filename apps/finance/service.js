@@ -1,3 +1,4 @@
+import { payoutPolicy } from "./payout-policy.js";
 import { financeAuthority } from "./authority.js";
 import { sessionDigest } from "../worker/auth/http.js";
 import { clean,json,requireCondition } from "../worker/auth/http.js";
@@ -113,6 +114,7 @@ export async function handle(context,body) {
         (d.refund_tx=?4 OR (d.tx=?4 AND d.state<>'rejected')))
       AND NOT EXISTS(SELECT 1 FROM payment_corrections c WHERE c.network=withdrawals.network AND c.tx=?4)
       AND NOT EXISTS(SELECT 1 FROM chain_events e WHERE e.network=withdrawals.network AND e.tx=?4 AND e.order_id IS NOT NULL)
+      AND (?1 NOT IN ('approved','processing') OR ${payoutPolicy("withdrawals")})
       AND (?1 NOT IN ('approved','processing') OR EXISTS(SELECT 1 FROM users WHERE id=applicant AND frozen=0))
       AND NOT EXISTS(SELECT 1 FROM withdrawals w WHERE w.network=withdrawals.network AND w.tx=?4)
     RETURNING id`).bind(to,admin.id,note,tx,listingId(body.id),from,action,suggested,walletId,attempt,await sessionDigest(context.request,"admin")).first();

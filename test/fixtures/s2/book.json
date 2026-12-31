@@ -1,0 +1,78 @@
+{
+  "day": "2026-12-31",
+  "height": "100",
+  "network": "BEP20",
+  "asset": "USDT",
+  "complete": true,
+  "accounts": [
+    {
+      "role": "collection",
+      "id": "C",
+      "closing": "40000000"
+    },
+    {
+      "role": "payout",
+      "id": "P",
+      "closing": "10000000"
+    },
+    {
+      "role": "reserve",
+      "id": "R",
+      "closing": "10000000"
+    }
+  ],
+  "entries": [
+    {
+      "event": "a_0",
+      "from": "external",
+      "to": "collection",
+      "amount": "100000000",
+      "kind": "order",
+      "reference": "O1"
+    },
+    {
+      "event": "b_0",
+      "from": "collection",
+      "to": "payout",
+      "amount": "60000000",
+      "kind": "transfer",
+      "reference": "T1"
+    },
+    {
+      "event": "c_0",
+      "from": "payout",
+      "to": "external",
+      "amount": "50000000",
+      "kind": "withdrawal",
+      "reference": "W1"
+    }
+  ],
+  "buckets": {
+    "available": "20000000",
+    "frozen": "10000000",
+    "unsettled": "15000000",
+    "fees": "5000000",
+    "reserve": "10000000",
+    "unassigned": "0"
+  },
+  "custodians": [
+    {
+      "id": "A",
+      "device": "DA",
+      "active": true
+    },
+    {
+      "id": "B",
+      "device": "DB",
+      "active": true
+    },
+    {
+      "id": "C",
+      "device": "DC",
+      "active": true
+    }
+  ],
+  "chainId": "97",
+  "tokenId": "demoUSDT",
+  "decimals": 18
+}
