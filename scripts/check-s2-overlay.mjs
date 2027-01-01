@@ -50,6 +50,9 @@ export function checkOverlay(){
       "INSERT INTO s2_consent_log(account,version,step,locale,note) SELECT id,1,'withdraw','zh','test' FROM users"
     ])assert.throws(()=>db.exec(insert),/consent_closed/);
     assert.throws(()=>db.exec(consent),/already exists/);
+    db.exec(readFileSync("scripts/s2-access-review.sql","utf8"));
+    assert.equal(db.prepare("SELECT count(*) n FROM s2_eligible").get().n,0);
+    assert.throws(()=>db.exec("INSERT INTO s2_access_events(account,step,actor,version,note) SELECT id,'pause',1,1,'test' FROM users"),/access_closed/);
     const events=readFileSync("scripts/s2-event-review.sql","utf8");
     const seed=db.prepare(`INSERT INTO chain_events(network,tx,event_index,block_height,block_time,
       token,address,amount,status) VALUES('BEP20','fixture',?,1,1,'test','test','1','unassigned')`);
